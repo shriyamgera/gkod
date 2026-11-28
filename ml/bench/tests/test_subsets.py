@@ -128,3 +128,36 @@ def test_a_row_on_a_subset_asks_only_its_prompts_and_keeps_the_list(toy):
     # the same row with all the prompts, or another subset, is another row
     with pytest.raises(RowMismatch, match="subset"):
         run_row(ScriptedEngine(echo_reference), "on-mini", "dev", **kw)
+
+
+def test_the_picture_test_rule_takes_creates_outside_dev_curve_spread_over_families():
+    items = items_like_dev()
+    curve = set(subsets.choose_dev_curve(items))
+    ids = subsets.choose_picture_test(items, curve)
+    assert len(ids) == 50 and len(set(ids)) == 50 and not set(ids) & curve
+    assert ids == sorted(ids, key=order_key)
+    assert all(i.startswith(("s201-", "s202-", "s203-")) for i in ids)
+    spread = subsets.spread_of(items, ids, subsets.PICTURE_TEST_QUOTAS)
+    assert {t: spread[t]["prompts"] for t in spread} == {"t1": 17, "t2": 16, "t3": 17}
+    assert spread["t2"]["families"] == {"bracket": 4, "channel": 4, "plate": 4, "tray": 4}
+    assert sorted(spread["t3"]["families"].values()) == [5, 6, 6]
+    assert len(spread["t1"]["families"]) == 15
+    assert subsets.choose_picture_test(items, curve) == ids
+
+
+@pytest.mark.skipif(not (SETS / "dev" / "create.jsonl").exists(), reason="the frozen dev files are only on the Mac")
+def test_the_picture_test_file_is_what_its_rule_picks_and_misses_dev_curve():
+    saved = subsets.load("picture-test")
+    fresh = subsets.make_picture_test()
+    assert list(saved.ids) == fresh["ids"] and len(saved.ids) == 50
+    assert not set(saved.ids) & set(subsets.load("dev-curve").ids)
+    data = json.loads((SUBSETS / "picture-test.json").read_text())
+    assert data["seed"] == subsets.PICTURE_TEST_SEED and data["rule"] == subsets.PICTURE_TEST_RULE and data["leaves_out"] == "dev-curve"
+
+
+def test_the_committed_picture_test_file_is_dev_creates_only():
+    data = json.loads((SUBSETS / "picture-test.json").read_text())
+    assert data["split"] == "dev" and set(data["files"]) == {"dev/create.jsonl", "dev/edit.jsonl"}
+    assert len(data["ids"]) == 50 and all(i.startswith(("s201-", "s202-", "s203-")) for i in data["ids"])
+    curve = json.loads((SUBSETS / "dev-curve.json").read_text())
+    assert not set(data["ids"]) & set(curve["ids"])

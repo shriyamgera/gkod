@@ -13,6 +13,10 @@ dev-curve (rule v1, seed "dev-curve-v1"), 50 of the 400 dev prompts:
 
 The first 50 prompts in the benchmark's own order (the earlier plan) had only 5 of tier 2, so a spread is picked
 instead. The ids are kept in the benchmark's order (sha256 of the id), the order a row runs them in.
+
+picture-test (rule v1, seed "picture-test-v1"), 50 of the 300 dev create prompts, for engine tests with pictures,
+never for picking a checkpoint: only the create prompts that are not in dev-curve (so dev-curve stays clean), t1 17,
+t2 16 (4 per family), t3 17, picked inside each tier by the same systematic rule over (family, seeded order).
 """
 
 from __future__ import annotations
@@ -33,6 +37,16 @@ DEV_CURVE_RULE = (
     "family for t1, t2 and t3, and (edit kind, tier of the part edited, family) for edits. Of the n prompts of a tier, "
     "the ones at places floor((i + 0.5) * n / quota), i = 0 .. quota - 1, are taken, so every group gets its share of "
     "the quota rounded down or up."
+)
+
+
+PICTURE_TEST_SEED = "picture-test-v1"
+PICTURE_TEST_QUOTAS = {"t1": 17, "t2": 16, "t3": 17}
+PICTURE_TEST_RULE = (
+    "50 dev create prompts that are not in dev-curve, for engine tests with pictures (never for picking a checkpoint): "
+    "t1 17, t2 16 (4 per family), t3 17. Inside a tier the create prompts left out of dev-curve are sorted by family, "
+    "then by sha256('picture-test-v1:' + id); of the n prompts, the ones at places floor((i + 0.5) * n / quota), "
+    "i = 0 .. quota - 1, are taken, so every family gets its share of the quota rounded down or up."
 )
 
 
@@ -114,11 +128,19 @@ def choose_dev_curve(items: list[Item], quotas: dict = DEV_CURVE_QUOTAS, seed: s
     return [i.id for i in sorted(picked, key=lambda i: order_key(i.id))]
 
 
-def spread_of(items: list[Item], ids: list[str]) -> dict:
+def choose_picture_test(items: list[Item], exclude: set[str], quotas: dict = PICTURE_TEST_QUOTAS, seed: str = PICTURE_TEST_SEED) -> list[str]:
+    """The picture-test ids: create prompts not in `exclude` (dev-curve's ids), spread by the rule, in the benchmark's order."""
+    picked: list[Item] = []
+    for tier, quota in quotas.items():
+        picked += spread_pick([i for i in items if i.tier == tier and i.task == "create" and i.id not in exclude], quota, seed)
+    return [i.id for i in sorted(picked, key=lambda i: order_key(i.id))]
+
+
+def spread_of(items: list[Item], ids: list[str], tiers=DEV_CURVE_QUOTAS) -> dict:
     """How the picked ids spread over tiers, families and edit kinds (for the file and the printout)."""
     chosen = [i for i in items if i.id in set(ids)]
     out: dict = {}
-    for tier in DEV_CURVE_QUOTAS:
+    for tier in tiers:
         group = [i for i in chosen if i.tier == tier]
         entry = {"prompts": len(group), "families": _count(i.family for i in group)}
         if tier == "edit":
@@ -150,6 +172,31 @@ def make_dev_curve(sets_dir: Path = SETS, hashes: Path = SETS_HASHES) -> dict:
         "ids": ids,
         "spread": spread_of(items, ids),
     }
+
+
+def make_picture_test(sets_dir: Path = SETS, hashes: Path = SETS_HASHES, folder: Path = SUBSETS) -> dict:
+    """The picture-test file's contents, from the hash-checked dev files, leaving out the committed dev-curve's ids."""
+    items, files = load_split("dev", False, sets_dir, hashes)
+    curve = load("dev-curve", folder)
+    if curve.files != files:
+        raise SubsetMismatch(f"dev-curve was picked from other dev files ({curve.files}) than these ({files}).")
+    ids = choose_picture_test(items, set(curve.ids))
+    return {
+        "name": "picture-test",
+        "split": "dev",
+        "rule_version": 1,
+        "seed": PICTURE_TEST_SEED,
+        "rule": PICTURE_TEST_RULE,
+        "quotas": PICTURE_TEST_QUOTAS,
+        "leaves_out": "dev-curve",
+        "files": files,
+        "ids": ids,
+        "spread": spread_of(items, ids, PICTURE_TEST_QUOTAS),
+    }
+
+
+# the subsets that have a rule, and the function that picks each again from the dev files
+RULES = {"dev-curve": make_dev_curve, "picture-test": make_picture_test}
 
 
 def write(data: dict, folder: Path = SUBSETS) -> Path:

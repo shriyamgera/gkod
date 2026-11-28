@@ -124,7 +124,7 @@ def parser() -> argparse.ArgumentParser:
     cv.add_argument("--sets", type=Path, default=SETS)
 
     sb = sub.add_parser("subset", help="check a fixed dev subset against its rule and show its spread")
-    sb.add_argument("name", nargs="?", default="dev-curve")
+    sb.add_argument("name", nargs="?", default="dev-curve", help="dev-curve or picture-test")
     sb.add_argument("--write", action="store_true", help="pick it again by its rule and write the file")
     sb.add_argument("--sets", type=Path, default=SETS)
 
@@ -229,9 +229,9 @@ def subset_command(args: argparse.Namespace) -> int:
     """Prints the subset's spread and whether its file is what its rule picks from the dev files now."""
     from gkod_bench import subsets
 
-    if args.name != "dev-curve":
+    if args.name not in subsets.RULES:
         raise SystemExit(f"There is no rule for a subset called {args.name}.")
-    fresh = subsets.make_dev_curve(sets_dir=args.sets)
+    fresh = subsets.RULES[args.name](sets_dir=args.sets)
     if args.write:
         print(f"wrote {subsets.write(fresh)}")
     try:
