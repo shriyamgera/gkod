@@ -1,14 +1,21 @@
 """Gemini through the Interactions API, the way the site calls it (app/src/engine/gemini.ts): the same body (model,
 system instruction, input, store false, thinking level low) and the same reading of the answer from the steps.
 
+A create with pictures (a picture row) is sent as the site sends a create with a picture: the request's words as a text
+part, then each picture as an image part. The site sends one picture; a row may send more (two views), in order.
+
 Differences from the site, on purpose: there is no fallback to another model (a row is one model), and a request
 that got no answer (rate limit, busy, network) is sent again after a wait, since no answer was given; an answer,
-once received, is final. A prompt the model turns down (400, after the try without the thinking setting) is an
-answer with no code, so it counts against the row instead of dropping out of the rates. The key is read from .env when a request is sent and is never printed, logged or saved.
+once received, is final. A row may also set the temperature and seed (the site sends neither); they go into
+generation_config next to the thinking level. A prompt the model turns down (400, after the try without the thinking
+setting) is an answer with no code, so it counts against the row instead of dropping out of the rates. The key is read
+from .env when a request is sent and is never printed, logged or saved.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import socket
 import time
@@ -46,11 +53,23 @@ def read_key(env_file: Path = ENV_FILE) -> str:
     raise RuntimeError(f"{env_file.name} has no {KEY_NAME}.")
 
 
-def body(messages: Messages, model: str, thinking: bool = True) -> dict:
+def image_part(image: dict) -> dict:
+    """One picture as the site sends it: base64 data and its type. The file must still be the one the row recorded."""
+    data = Path(image["path"]).read_bytes()
+    if hashlib.sha256(data).hexdigest() != image["sha256"]:
+        raise ValueError(f"The picture {image['path']} changed since it was made.")
+    return {"type": "image", "data": base64.b64encode(data).decode(), "mime_type": image["mime_type"]}
+
+
+def body(messages: Messages, model: str, thinking: bool = True, temperature: float | None = None, seed: int | None = None) -> dict:
     """The site's request body. Few-shot examples go in as earlier turns; zero-shot sends the plain text, as the
-    site does."""
-    if len(messages.turns) == 1:
-        input_: object = messages.user
+    site does, or, with pictures, a text part and then an image part for each picture."""
+    if messages.images:
+        if len(messages.turns) != 1:
+            raise ValueError("A picture goes with a zero-shot create only.")
+        input_: object = [{"type": "text", "text": messages.user}, *(image_part(image) for image in messages.images)]
+    elif len(messages.turns) == 1:
+        input_ = messages.user
     else:
         # this API version takes earlier turns as a list of steps, shaped like the steps it answers with
         input_ = [
@@ -58,9 +77,19 @@ def body(messages: Messages, model: str, thinking: bool = True) -> dict:
             for t in messages.turns
         ]
     out = {"model": model, "system_instruction": messages.system, "input": input_, "store": False}
-    if thinking:
-        out["generation_config"] = {"thinking_level": "low"}
+    config = generation_config(thinking, temperature, seed)
+    if config:
+        out["generation_config"] = config
     return out
+
+
+def generation_config(thinking: bool = True, temperature: float | None = None, seed: int | None = None) -> dict:
+    config: dict = {"thinking_level": "low"} if thinking else {}
+    if temperature is not None:
+        config["temperature"] = temperature
+    if seed is not None:
+        config["seed"] = seed
+    return config
 
 
 def answer_text(data: object) -> str:
@@ -79,9 +108,24 @@ def answer_text(data: object) -> str:
 class GeminiEngine:
     kind = "gemini"
     with_tools = False
+    # it can send pictures with a create (a picture row)
+    takes_images = True
 
-    def __init__(self, model: str = DEFAULT_MODEL, rpm: float = 10.0, retries: int = 4, timeout: float = TIMEOUT_S, env_file: Path = ENV_FILE, sender=None, sleep=time.sleep):
+    def __init__(
+        self,
+        model: str = DEFAULT_MODEL,
+        rpm: float = 10.0,
+        retries: int = 4,
+        timeout: float = TIMEOUT_S,
+        env_file: Path = ENV_FILE,
+        sender=None,
+        sleep=time.sleep,
+        temperature: float | None = None,
+        seed: int | None = None,
+    ):
         self.model = model
+        self.temperature = temperature
+        self.seed = seed
         self.interval = 60.0 / rpm if rpm > 0 else 0.0
         self.retries = retries
         self.timeout = timeout
@@ -97,7 +141,7 @@ class GeminiEngine:
             "model": self.model,
             "api": "interactions",
             "endpoint": ENDPOINT,
-            "generation_config": {"thinking_level": "low"},
+            "generation_config": generation_config(True, self.temperature, self.seed),
             "store": False,
             "fallback_models": None,
             "requests_per_minute": round(60.0 / self.interval, 2) if self.interval else None,
@@ -135,7 +179,7 @@ class GeminiEngine:
         for attempt in range(self.retries + 1):
             self._wait_turn()
             try:
-                status, data = self._send(body(messages, self.model, thinking), key)
+                status, data = self._send(body(messages, self.model, thinking, self.temperature, self.seed), key)
             except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, OSError) as error:
                 status, data = None, {"network": type(error).__name__}
             if status == 200:

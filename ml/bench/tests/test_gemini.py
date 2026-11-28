@@ -1,10 +1,14 @@
+import base64
+import hashlib
 import json
+from pathlib import Path
 
 import pytest
 from messages import THREE, ZERO
 
 from gkod_bench.engines import gemini
 from gkod_bench.engines.gemini import GeminiEngine, GeminiStop, answer_text, body, read_key
+from gkod_bench.prompts import Messages
 
 FAKE_KEY = "AQ.fake-key-for-tests-0123456789"
 
@@ -106,3 +110,63 @@ def test_gemini_keeps_its_rate(env_file, monkeypatch):
     engine.answer(ZERO)
     engine.answer(ZERO)
     assert sleeps == [pytest.approx(10.0)]
+
+
+# ---- pictures, temperature and seed ----
+
+
+def pictured(tmp_path, views=("iso",)):
+    images = []
+    for n, view in enumerate(views):
+        path = tmp_path / f"p-{view}.png"
+        data = b"\x89PNG fake picture " + bytes([n])
+        path.write_bytes(data)
+        images.append({"view": view, "path": str(path), "mime_type": "image/png", "sha256": hashlib.sha256(data).hexdigest(), "width": 4, "height": 3})
+    return Messages(system="SYSTEM", turns=[{"role": "user", "content": "Make this part: a box\n\nA photo or sketch of the object is attached."}], images=tuple(images)), images
+
+
+def test_gemini_sends_a_picture_after_the_words_as_the_site_does(tmp_path):
+    messages, images = pictured(tmp_path)
+    sent = body(messages, "m")
+    assert sent["input"] == [
+        {"type": "text", "text": messages.user},
+        {"type": "image", "data": base64.b64encode(Path(images[0]["path"]).read_bytes()).decode(), "mime_type": "image/png"},
+    ]
+    assert sent["system_instruction"] == "SYSTEM" and sent["store"] is False and sent["generation_config"] == {"thinking_level": "low"}
+    # two views go in order, after the words
+    two, _ = pictured(tmp_path, ("iso", "side"))
+    assert [p["type"] for p in body(two, "m")["input"]] == ["text", "image", "image"]
+    # the record names the pictures, not their bytes
+    assert two.record()["images"][1]["view"] == "side" and "data" not in json.dumps(two.record())
+    assert "images" not in ZERO.record()
+
+
+def test_gemini_refuses_a_picture_that_changed_or_comes_with_examples(tmp_path):
+    messages, images = pictured(tmp_path)
+    Path(images[0]["path"]).write_bytes(b"another picture")
+    with pytest.raises(ValueError, match="changed"):
+        body(messages, "m")
+    messages, images = pictured(tmp_path)
+    with_examples = Messages(system="SYSTEM", turns=[*THREE.turns], images=tuple(images))
+    with pytest.raises(ValueError, match="zero-shot"):
+        body(with_examples, "m")
+
+
+def test_gemini_temperature_and_seed_go_with_the_thinking_level(env_file):
+    assert body(ZERO, "m", temperature=0.0, seed=7)["generation_config"] == {"thinking_level": "low", "temperature": 0.0, "seed": 7}
+    assert body(ZERO, "m", thinking=False, temperature=0.0)["generation_config"] == {"temperature": 0.0}
+    bodies = []
+
+    def sender(payload, key):
+        bodies.append(payload)
+        if "thinking_level" in payload["generation_config"]:
+            return 400, {"error": {"message": "thinking_level is not supported for this model"}}
+        return 200, reply("ok")
+
+    engine = GeminiEngine(env_file=env_file, sender=sender, sleep=lambda s: None, rpm=0, temperature=0.0, seed=1)
+    assert engine.answer(ZERO).text == "ok"
+    # dropping the thinking level keeps the temperature and seed
+    assert bodies[1]["generation_config"] == {"temperature": 0.0, "seed": 1}
+    assert engine.settings()["generation_config"] == {"thinking_level": "low", "temperature": 0.0, "seed": 1}
+    assert GeminiEngine(env_file=env_file).settings()["generation_config"] == {"thinking_level": "low"}
+    assert GeminiEngine.takes_images is True

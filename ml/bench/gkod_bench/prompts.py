@@ -1,15 +1,19 @@
 """The messages every engine gets: the site's system prompt and the site's words for the request, read from the site's
 own code through `gkod batch` (app/src/engine/prompts.ts). Few-shot rows put the fixed train examples first, as
 earlier turns: the site's words for each example's request, then its code as one block, the way training rows
-write their answers."""
+write their answers. A create with pictures (a picture row, see pictures.py) gets the site's words for a create with
+a picture attached, and the pictures go with the messages for the engine to send."""
 
 from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
 
+from pathlib import Path
+
 from gkod_bench.data import Item
 from gkod_bench.gkod import Gkod
+from gkod_bench.paths import REPO
 
 
 @dataclass(frozen=True)
@@ -18,23 +22,34 @@ class Messages:
     # the turns in order (examples first, if any), ending with the request
     turns: list[dict] = field(default_factory=list)
     shots: tuple[str, ...] = ()
+    # pictures sent after the request's words, in order: each {view, path, mime_type, sha256, width, height}
+    images: tuple[dict, ...] = ()
 
     @property
     def user(self) -> str:
         return self.turns[-1]["content"]
 
     def record(self) -> dict:
-        return {
+        out = {
             "system_sha256": hashlib.sha256(self.system.encode()).hexdigest(),
             "user": self.user,
             "shots": list(self.shots),
             "turns": len(self.turns),
         }
+        if self.images:
+            out["images"] = [{**image, "path": _shown(image["path"])} for image in self.images]
+        return out
 
 
-def request_of(task: str, row: dict) -> dict:
+def _shown(path: str) -> str:
+    """A picture's path as a record keeps it: inside the repo, relative to it."""
+    p = Path(path)
+    return str(p.relative_to(REPO)) if p.is_relative_to(REPO) else str(p)
+
+
+def request_of(task: str, row: dict, image: bool = False) -> dict:
     if task == "create":
-        return {"kind": "create", "prompt": row["request"]}
+        return {"kind": "create", "prompt": row["request"], **({"image": True} if image else {})}
     return {"kind": "edit", "instruction": row["instruction"], "code": row["a"]["code"]}
 
 
@@ -42,10 +57,17 @@ def answer_of(task: str, row: dict) -> str:
     return row["code"] if task == "create" else row["b"]["code"]
 
 
-def build(gkod: Gkod, items: list[Item], shots: dict[str, list[dict]] | None = None) -> dict[str, Messages]:
-    """Messages for every item, keyed by id. `shots` maps a task to its fixed examples (empty for zero-shot)."""
+def build(gkod: Gkod, items: list[Item], shots: dict[str, list[dict]] | None = None, pictures: dict[str, list[dict]] | None = None) -> dict[str, Messages]:
+    """Messages for every item, keyed by id. `shots` maps a task to its fixed examples (empty for zero-shot).
+    `pictures` maps a create item's id to the pictures that go with it (a picture row, zero-shot only)."""
     shots = shots or {}
-    jobs = [{"op": "prompt", "request": request_of(item.task, item.row)} for item in items]
+    pictures = pictures or {}
+    if pictures and shots:
+        raise ValueError("A picture goes with a zero-shot create only.")
+    for item in items:
+        if pictures.get(item.id) and item.task != "create":
+            raise ValueError(f"{item.id} is an edit; only a create takes a picture.")
+    jobs = [{"op": "prompt", "request": request_of(item.task, item.row, image=bool(pictures.get(item.id)))} for item in items]
     shot_jobs = {task: [{"op": "prompt", "request": request_of(task, r), "answer": answer_of(task, r)} for r in rows] for task, rows in shots.items()}
     flat = [j for js in shot_jobs.values() for j in js]
     replies = gkod.run(jobs + flat)
@@ -67,5 +89,10 @@ def build(gkod: Gkod, items: list[Item], shots: dict[str, list[dict]] | None = N
     out = {}
     for item, reply in zip(items, replies[: len(jobs)]):
         ids = tuple(r["id"] for r in shots.get(item.task, []))
-        out[item.id] = Messages(system=system, turns=[*shot_turns.get(item.task, []), {"role": "user", "content": reply["user"]}], shots=ids)
+        out[item.id] = Messages(
+            system=system,
+            turns=[*shot_turns.get(item.task, []), {"role": "user", "content": reply["user"]}],
+            shots=ids,
+            images=tuple(pictures.get(item.id) or ()),
+        )
     return out
