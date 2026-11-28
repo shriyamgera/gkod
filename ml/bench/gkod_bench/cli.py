@@ -17,7 +17,14 @@ def default_row(args: argparse.Namespace) -> str:
     if args.engine == "claude-code":
         return "claude-code-tools" + (f"-{args.model}" if args.model else "")
     if args.engine == "gemini":
-        return f"gemini-{args.model or 'gemini-3.1-flash-lite'}-{args.shots}shot".replace("gemini-gemini", "gemini")
+        name = f"gemini-{args.model or 'gemini-3.1-flash-lite'}-{args.shots}shot".replace("gemini-gemini", "gemini")
+        if getattr(args, "subset", None):
+            name += f"-{args.subset}"
+        if getattr(args, "temperature", None) is not None:
+            name += f"-t{args.temperature:g}"
+        if getattr(args, "picture", None):
+            name += f"-pic-{picture_of(args).name}"
+        return name
     name = Path(args.model).name if args.model else LOCAL_MODEL.name
     trained = "-" + Path(args.adapter).name if args.adapter else ""
     subset = f"-{args.subset}" if getattr(args, "subset", None) else ""
@@ -29,14 +36,25 @@ def make_engine(args: argparse.Namespace):
     if args.engine == "local":
         from gkod_bench.engines.local import LocalEngine
 
-        return LocalEngine(Path(args.model) if args.model else LOCAL_MODEL, adapter=args.adapter, max_tokens=args.max_tokens, temperature=args.temperature, seed=args.seed, batch_size=args.batch)
+        temperature = 0.0 if args.temperature is None else args.temperature
+        seed = 0 if args.seed is None else args.seed
+        return LocalEngine(Path(args.model) if args.model else LOCAL_MODEL, adapter=args.adapter, max_tokens=args.max_tokens, temperature=temperature, seed=seed, batch_size=args.batch)
     if args.engine == "gemini":
         from gkod_bench.engines.gemini import DEFAULT_MODEL, GeminiEngine
 
-        return GeminiEngine(args.model or DEFAULT_MODEL, rpm=args.rpm, retries=args.retries)
+        return GeminiEngine(args.model or DEFAULT_MODEL, rpm=args.rpm, retries=args.retries, temperature=args.temperature, seed=args.seed)
     from gkod_bench.engines.claude_code import ClaudeCodeEngine
 
     return ClaudeCodeEngine(model=args.model, effort=args.effort)
+
+
+def picture_of(args: argparse.Namespace):
+    """The picture source the run options ask for, or None."""
+    if not getattr(args, "picture", None):
+        return None
+    from gkod_bench.pictures import PictureSource, parse_views
+
+    return PictureSource(args.picture, views=parse_views(args.picture_views), size=args.picture_size)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -59,8 +77,8 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--model", help="local: model folder; gemini: model id; claude-code: model name")
     r.add_argument("--adapter", help="local: a trained LoRA adapter folder")
     r.add_argument("--max-tokens", type=int, default=1024)
-    r.add_argument("--temperature", type=float, default=0.0)
-    r.add_argument("--seed", type=int, default=0)
+    r.add_argument("--temperature", type=float, help="local: 0 (greedy) unless given; gemini: sent only when given (the site sends none)")
+    r.add_argument("--seed", type=int, help="local: 0 unless given; gemini: sent only when given")
     r.add_argument("--rpm", type=float, default=10.0, help="gemini: requests per minute")
     r.add_argument("--retries", type=int, default=4, help="gemini: times to send a request again that got no answer")
     r.add_argument("--effort", help="claude-code: effort level")
@@ -68,6 +86,9 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--no-slider-ends", action="store_true", help="skip compiling at both ends of every slider")
     r.add_argument("--subset", help="only the prompts of a fixed dev subset (ml/bench/subsets/<name>.json), e.g. dev-curve")
     r.add_argument("--batch", type=int, default=1, help="local: answer this many prompts at once (greedy only; may differ from one at a time, so rows for picking keep 1)")
+    r.add_argument("--picture", choices=["reference"], help="gemini: send every create with pictures; reference: the reference part drawn plain (the best case)")
+    r.add_argument("--picture-views", default="iso", help="views to send with --picture, in order, e.g. iso or iso,side")
+    r.add_argument("--picture-size", type=int, default=1024, help="picture width in pixels with --picture (at most 1024, the site's limit)")
 
     s = sub.add_parser("summarize", help="write the summary again from the saved records")
     s.add_argument("--row", required=True)
@@ -144,6 +165,7 @@ def main(argv: list[str] | None = None) -> int:
                     workers=args.workers,
                     slider_ends=not args.no_slider_ends,
                     subset=load_subset(args.subset) if args.subset else None,
+                    picture=picture_of(args),
                 )
             finally:
                 engine.close()

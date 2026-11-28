@@ -77,3 +77,15 @@ def test_default_row_names():
     assert cli.default_row(args) == "local-qwen2.5-coder-1.5b-instruct-run1-0shot"
     args = cli.parser().parse_args(["run", "--engine", "claude-code"])
     assert cli.default_row(args) == "claude-code-tools"
+    # a gemini row on a subset, with a temperature and pictures, is named apart from the plain row
+    args = cli.parser().parse_args(["run", "--engine", "gemini", "--subset", "picture-test", "--temperature", "0", "--picture", "reference", "--picture-views", "iso,side"])
+    assert cli.default_row(args) == "gemini-3.1-flash-lite-0shot-picture-test-t0-pic-reference-iso-side"
+    assert cli.picture_of(args).views == ("iso", "side") and cli.picture_of(args).size == 1024
+    assert cli.picture_of(cli.parser().parse_args(["run", "--engine", "gemini"])) is None
+
+
+def test_gemini_sends_temperature_and_seed_only_when_given_and_local_stays_greedy():
+    plain = cli.make_engine(cli.parser().parse_args(["run", "--engine", "gemini"]))
+    assert plain.settings()["generation_config"] == {"thinking_level": "low"}
+    low = cli.make_engine(cli.parser().parse_args(["run", "--engine", "gemini", "--temperature", "0", "--seed", "3"]))
+    assert low.settings()["generation_config"] == {"thinking_level": "low", "temperature": 0.0, "seed": 3}
