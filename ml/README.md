@@ -645,7 +645,10 @@ the split it is read from.
   The picture test (29 Nov) runs on `--subset picture-test`: 50 dev create prompts outside dev-curve, picked by a
   seeded rule (`picture-test-v1`; t1 17, t2 16, t3 17, spread over families like dev-curve's rule, in
   [bench/gkod_bench/subsets.py](bench/gkod_bench/subsets.py)), so dev-curve stays clean for checkpoints;
-  `gkod_bench subset picture-test` checks the file against its rule.
+  `gkod_bench subset picture-test` checks the file against its rule. Result (Gemini 3.1 Flash Lite, thinking low,
+  temperature 0): text only 6 of 50 right, with the iso picture 6 of 50 (the same 6), with iso and side pictures 8 of
+  49 (McNemar p 0.5 against text only; one prompt thought for over 90 s on every try and got no answer). Even a picture
+  of the right part gave no clear gain.
 - **Claude Code.** The session gets the site's system prompt (`--system-prompt`) plus one line saying the tools are
   there and that its last message is read as the answer (`--append-system-prompt`); the request goes in on standard
   input. Built-in tools are off (`--tools ""`), only the GKod server is loaded (`--strict-mcp-config`), no user or
