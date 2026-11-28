@@ -99,8 +99,8 @@ describe('renderMesh', () => {
     for (const edge of [1e6, 1e8, 1e20]) {
       const picture = renderMesh(cube(edge), { size: 900 });
       expect(picture.size[0] / edge).toBeCloseTo(1, 5);
-      expect(Math.log10(picture.grid) % 1).toBe(0);
-      expect(edge / picture.grid).toBeLessThan(200);
+      expect(Math.log10(picture.grid!) % 1).toBe(0);
+      expect(edge / picture.grid!).toBeLessThan(200);
     }
   });
 
@@ -120,6 +120,38 @@ describe('renderMesh', () => {
     }
     expect(inside).toBeGreaterThan(10000);
     expect(white / inside).toBeLessThan(0.05);
+  });
+
+  it('draws a plain picture with no bed, grid or size label', () => {
+    const count = (rgb: Uint8Array, hit: (r: number, g: number, b: number, i: number) => boolean) => {
+      let n = 0;
+      for (let i = 0; i < rgb.length; i += 3) if (hit(rgb[i]!, rgb[i + 1]!, rgb[i + 2]!, i / 3)) n++;
+      return n;
+    };
+    // the bed's own colour, #f7f6f2, fills most of the bed patch
+    const bed = (r: number, g: number, b: number) => r === 0xf7 && g === 0xf6 && b === 0xf2;
+    const normal = renderMesh(cube(), { size: 300 });
+    const plain = renderMesh(cube(), { size: 300, plain: true });
+    expect(normal.grid).toBe(10);
+    expect(plain.grid).toBeNull();
+    expect(plain.size).toEqual([10, 10, 10]);
+    expect(count(decodePng(normal.png).rgb, bed)).toBeGreaterThan(1000);
+    expect(count(decodePng(plain.png).rgb, bed)).toBe(0);
+
+    // a thin plate seen from the side is a sliver across the middle; the label sits under it at the bottom left
+    const plate = cube(100).map((v, i) => (i % 3 === 2 ? v / 50 : v));
+    const rowsOff = (picture: { png: Buffer }) => {
+      const { width, height, rgb } = decodePng(picture.png);
+      const dark = (row: number) => count(rgb.subarray(row * width * 3, (row + 1) * width * 3), (r, g, b) => Math.max(r, g, b) < 130);
+      const rows = [...Array(height).keys()].filter((row) => dark(row) > 0);
+      return { rows, height };
+    };
+    const side = rowsOff(renderMesh(plate, { size: 300, view: 'side', plain: true }));
+    // one band of ink rows: the plate's outline, and nothing below it
+    expect(side.rows.length).toBeGreaterThan(0);
+    expect(side.rows.at(-1)! - side.rows[0]!).toBeLessThan(15);
+    const labelled = rowsOff(renderMesh(plate, { size: 300, view: 'side' }));
+    expect(labelled.rows.at(-1)!).toBeGreaterThan(side.rows.at(-1)! + 20);
   });
 
   it('refuses a part with no triangles', () => {

@@ -82,6 +82,7 @@ describe('render options', () => {
       size: 900,
       view: 'iso',
       markOverhangs: false,
+      plain: false,
       defines: {},
       json: false,
     });
@@ -89,8 +90,8 @@ describe('render options', () => {
 
   it('reads every option', () => {
     expect(
-      parseCommand(['render', 'a.scad', '-o', 'b.png', '--size', '400', '--view', 'top', '--mark-overhangs', '-D', 'w=3', '--json']),
-    ).toEqual({ command: 'render', input: 'a.scad', out: 'b.png', size: 400, view: 'top', markOverhangs: true, defines: { w: 3 }, json: true });
+      parseCommand(['render', 'a.scad', '-o', 'b.png', '--size', '400', '--view', 'top', '--mark-overhangs', '--plain', '-D', 'w=3', '--json']),
+    ).toEqual({ command: 'render', input: 'a.scad', out: 'b.png', size: 400, view: 'top', markOverhangs: true, plain: true, defines: { w: 3 }, json: true });
   });
 
   it('refuses bad sizes, views and standard input', () => {

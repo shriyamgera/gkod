@@ -8,7 +8,7 @@ export class UsageError extends Error {}
 export const USAGE = `Usage:
   gkod compile <file.scad|-> [-o out.stl] [-D name=value ...] [--json]
   gkod check <file.stl> [--printer ${Object.keys(PRINTERS).join('|')} | --bed 220x220x250] [--json]
-  gkod render <file.stl|file.scad> [-o out.png] [--size 900] [--view ${VIEWS.join('|')}] [--mark-overhangs] [-D name=value ...] [--json]
+  gkod render <file.stl|file.scad> [-o out.png] [--size 900] [--view ${VIEWS.join('|')}] [--mark-overhangs] [--plain] [-D name=value ...] [--json]
   gkod batch [--workers 4] [--printer ${Object.keys(PRINTERS).join('|')} | --bed 220x220x250]   (jobs as JSON lines on standard input)`;
 
 export type CompileArgs = {
@@ -35,6 +35,8 @@ export type RenderArgs = {
   size: number;
   view: View;
   markOverhangs: boolean;
+  // the part alone: no bed, no grid, no size label
+  plain: boolean;
   defines: Record<string, number>;
   json: boolean;
 };
@@ -140,6 +142,7 @@ export function parseCommand(argv: string[]): Args {
       size: { type: 'string', default: '900' },
       view: { type: 'string', default: 'iso' },
       'mark-overhangs': { type: 'boolean', default: false },
+      plain: { type: 'boolean', default: false },
       define: { type: 'string', short: 'D', multiple: true },
       json: { type: 'boolean', default: false },
     });
@@ -158,6 +161,7 @@ export function parseCommand(argv: string[]): Args {
       size,
       view,
       markOverhangs: values['mark-overhangs'] === true,
+      plain: values.plain === true,
       defines: parseDefines(values.define as string[] | undefined),
       json: values.json === true,
     };

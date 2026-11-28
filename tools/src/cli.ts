@@ -92,7 +92,7 @@ async function renderCommand(args: RenderArgs): Promise<number> {
   }
   const mesh = parseStl(stl.buffer.slice(stl.byteOffset, stl.byteOffset + stl.byteLength) as ArrayBuffer);
   const marked = args.markOverhangs ? (checkStl(stl).results.find((r) => r.id === 'overhang')?.triangles ?? []) : [];
-  const picture = renderMesh(mesh.positions, { size: args.size, view: args.view, marked });
+  const picture = renderMesh(mesh.positions, { size: args.size, view: args.view, marked, plain: args.plain });
   write(args.out, picture.png);
   const size = picture.size.map((value) => Math.round(value * 10) / 10);
   if (args.json) {

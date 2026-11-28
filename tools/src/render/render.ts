@@ -27,9 +27,11 @@ const MARK_THROUGH = 0.3;
 const MIN_GRID_PX = 3;
 const MAX_GRID_LINES = 200;
 
-export type RenderOptions = { size?: number; view?: View; marked?: readonly number[] };
-// grid: millimetres between the bed's grid lines
-export type Picture = { png: Buffer; width: number; height: number; size: Vec3; triangles: number; grid: number };
+// plain: the part alone on the paper, with no bed, no grid and no size label, so the picture carries no text and no
+// scale (the benchmark's reference pictures)
+export type RenderOptions = { size?: number; view?: View; marked?: readonly number[]; plain?: boolean };
+// grid: millimetres between the bed's grid lines (null in a plain picture, which has no bed)
+export type Picture = { png: Buffer; width: number; height: number; size: Vec3; triangles: number; grid: number | null };
 
 function hex(code: string): Rgb {
   const n = Number.parseInt(code.slice(1), 16);
@@ -123,6 +125,7 @@ export function gridStep(spanMm: number, pxPerMm: number): number {
 export function renderMesh(positions: Float32Array, opts: RenderOptions = {}): Picture {
   const size = opts.size ?? 900;
   const view = opts.view ?? 'iso';
+  const plain = opts.plain === true;
   const triangles = positions.length / 9;
   if (triangles < 1) throw new Error('The part has no triangles to draw.');
   const part = bounds(positions);
@@ -133,14 +136,14 @@ export function renderMesh(positions: Float32Array, opts: RenderOptions = {}): P
   const width = size * ss;
   const labelScale = Math.max(1, Math.round(size / 300));
   const margin = Math.round(size * 0.05) * ss;
-  const bottom = (GLYPH_HEIGHT + 6) * labelScale * ss;
-  // framed on the part's box and the bed patch under it, so nothing is cut off
+  const bottom = plain ? 0 : (GLYPH_HEIGHT + 6) * labelScale * ss;
+  // framed on the part's box and the bed patch under it (the box alone in a plain picture), so nothing is cut off
   const bed = bedArea(part);
   const z = bed.min[2];
   const seen: Vec3[] = [];
   for (const x of [0, 1]) {
     for (const y of [0, 1]) {
-      seen.push([x ? bed.max[0] : bed.min[0], y ? bed.max[1] : bed.min[1], z]);
+      if (!plain) seen.push([x ? bed.max[0] : bed.min[0], y ? bed.max[1] : bed.min[1], z]);
       for (const k of [0, 1]) seen.push([x ? part.max[0] : part.min[0], y ? part.max[1] : part.min[1], k ? part.max[2] : part.min[2]]);
     }
   }
@@ -161,7 +164,7 @@ export function renderMesh(positions: Float32Array, opts: RenderOptions = {}): P
   // the bed, a little behind its true depth so the part's lowest faces win
   const flat = Math.abs(basis.back[2]) > 0.05;
   const bedPush = pixels(2);
-  if (flat) {
+  if (flat && !plain) {
     const corners = [
       [bed.min[0], bed.min[1]],
       [bed.max[0], bed.min[1]],
@@ -201,19 +204,21 @@ export function renderMesh(positions: Float32Array, opts: RenderOptions = {}): P
   // the bed grid, hidden where the part is in front of it; a coarser grid keeps a huge part as quick to draw as a small one
   const span = Math.max(bed.max[0] - bed.min[0], bed.max[1] - bed.min[1]);
   const step = gridStep(span, frame.scale / ss);
-  const gridLine = (a: Vec3, b: Vec3, color: Rgb) => raster.line(px(a), px(b), line * 0.8, color, 'pixel', bedPush / 2);
-  const first = (min: number) => Math.floor(min / step) * step + step;
-  if (Number.isFinite(span)) {
-    for (let x = first(bed.min[0]); x < bed.max[0] - step * 1e-6; x += step) gridLine([x, bed.min[1], z], [x, bed.max[1], z], GRID);
-    for (let y = first(bed.min[1]); y < bed.max[1] - step * 1e-6; y += step) gridLine([bed.min[0], y, z], [bed.max[0], y, z], GRID);
+  if (!plain) {
+    const gridLine = (a: Vec3, b: Vec3, color: Rgb) => raster.line(px(a), px(b), line * 0.8, color, 'pixel', bedPush / 2);
+    const first = (min: number) => Math.floor(min / step) * step + step;
+    if (Number.isFinite(span)) {
+      for (let x = first(bed.min[0]); x < bed.max[0] - step * 1e-6; x += step) gridLine([x, bed.min[1], z], [x, bed.max[1], z], GRID);
+      for (let y = first(bed.min[1]); y < bed.max[1] - step * 1e-6; y += step) gridLine([bed.min[0], y, z], [bed.max[0], y, z], GRID);
+    }
+    const outline: Vec3[] = [
+      [bed.min[0], bed.min[1], z],
+      [bed.max[0], bed.min[1], z],
+      [bed.max[0], bed.max[1], z],
+      [bed.min[0], bed.max[1], z],
+    ];
+    outline.forEach((p, k) => gridLine(p, outline[(k + 1) % 4]!, GRID_EDGE));
   }
-  const outline: Vec3[] = [
-    [bed.min[0], bed.min[1], z],
-    [bed.max[0], bed.min[1], z],
-    [bed.max[0], bed.max[1], z],
-    [bed.min[0], bed.max[1], z],
-  ];
-  outline.forEach((p, k) => gridLine(p, outline[(k + 1) % 4]!, GRID_EDGE));
 
   // ink on sharp creases, on the outline against the background, and on open or doubled edges
   const crease = Math.cos((EDGE_ANGLE_DEG * Math.PI) / 180);
@@ -231,9 +236,11 @@ export function renderMesh(positions: Float32Array, opts: RenderOptions = {}): P
   }
 
   const rgb = raster.shrink(ss);
-  const label = `${partSize.map(mm).join(' x ')} mm`;
   const rowsOut = height / ss;
-  const textY = rowsOut - Math.round(size * 0.05) - GLYPH_HEIGHT * labelScale;
-  drawText(rgb, size, rowsOut, label, Math.round(size * 0.05), textY, labelScale, MUTED);
-  return { png: encodePng(size, rowsOut, rgb), width: size, height: rowsOut, size: partSize, triangles, grid: step };
+  if (!plain) {
+    const label = `${partSize.map(mm).join(' x ')} mm`;
+    const textY = rowsOut - Math.round(size * 0.05) - GLYPH_HEIGHT * labelScale;
+    drawText(rgb, size, rowsOut, label, Math.round(size * 0.05), textY, labelScale, MUTED);
+  }
+  return { png: encodePng(size, rowsOut, rgb), width: size, height: rowsOut, size: partSize, triangles, grid: plain ? null : step };
 }
