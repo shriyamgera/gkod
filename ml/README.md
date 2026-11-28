@@ -580,10 +580,12 @@ ml/.venv/bin/python -m gkod_bench same-answers ROW_A ROW_B
   has none yet (a few minutes for dev's 300 create prompts, once; `run` only reads it). `compare` puts two rows side
   by side on the prompts both have answered. `fewshot` prints the fixed examples.
 - Other options: `--tiers t1,t3`, `--model` (a local model folder, a Gemini model id or a Claude Code model name),
-  `--adapter` (a trained LoRA folder for the local model), `--max-tokens` (1,024), `--temperature` (0) and `--seed`,
-  `--rpm` (Gemini requests a minute, 10) and `--retries` (4), `--effort` (Claude Code), `--workers` (compiles at once
-  while scoring, 4), `--no-slider-ends`, `--subset` (only the prompts of a fixed dev subset, such as dev-curve) and
-  `--batch` (the local model answers that many prompts at once; off by default, see "Learning curve").
+  `--adapter` (a trained LoRA folder for the local model), `--max-tokens` (1,024), `--temperature` and `--seed` (the
+  local model: 0 and 0 unless given; Gemini: sent only when given, since the site sends neither), `--rpm` (Gemini
+  requests a minute, 10) and `--retries` (4), `--effort` (Claude Code), `--workers` (compiles at once while scoring, 4),
+  `--no-slider-ends`, `--subset` (only the prompts of a fixed dev subset, such as dev-curve), `--batch` (the local
+  model answers that many prompts at once; off by default, see "Learning curve") and `--picture reference` with
+  `--picture-views` and `--picture-size` (a picture row, below).
 - `curve`, `subset` and `same-answers` are described under "Learning curve" above.
 
 **The test split stays closed.** Every command refuses `--split test` unless `--final` is given, before any engine
@@ -630,6 +632,20 @@ the split it is read from.
   saved. Unlike the site there is no fallback to another model: a row is one model. A 429, 5xx or network failure is
   sent again after a wait; a wrong key or a model the key cannot use stops the run; a prompt turned down is an answer
   with no code.
+- **Pictures (Gemini only).** A picture row (`--picture reference`) sends every create prompt the way the site sends a
+  create with a picture (`buildBody` in [app/src/engine/gemini.ts](../app/src/engine/gemini.ts)): the site's words for
+  a create with a picture attached (from `gkod batch`, so they cannot drift), as a text part, then the picture as an
+  image part; `--picture-views iso,side` sends two pictures in that order (the site sends one). The only source,
+  `reference`, is the prompt's own reference part, compiled with the site's compiler (its STL checked against the set's
+  label) and drawn by `gkod render --plain`: no bed, no grid and no size label, so no text, numbers or scale. It shows
+  the right part, so it is the best case for any picture pipeline, never what a visitor has. Pictures are PNG, 1,024
+  pixels across by default (the site's limit), drawn again each run into `results/pictures/` (the renderer gives the
+  same bytes for the same part), and each record keeps their paths and sha256. The row keeps the picture settings, so
+  it cannot resume with others. Edits stay text only; few-shot rows and the other engines refuse a picture.
+  The picture test (29 Nov) runs on `--subset picture-test`: 50 dev create prompts outside dev-curve, picked by a
+  seeded rule (`picture-test-v1`; t1 17, t2 16, t3 17, spread over families like dev-curve's rule, in
+  [bench/gkod_bench/subsets.py](bench/gkod_bench/subsets.py)), so dev-curve stays clean for checkpoints;
+  `gkod_bench subset picture-test` checks the file against its rule.
 - **Claude Code.** The session gets the site's system prompt (`--system-prompt`) plus one line saying the tools are
   there and that its last message is read as the answer (`--append-system-prompt`); the request goes in on standard
   input. Built-in tools are off (`--tools ""`), only the GKod server is loaded (`--strict-mcp-config`), no user or
@@ -875,5 +891,10 @@ row on a subset, every checkpoint scored on the same prompts as a plain row, the
 and the full-dev candidates on made-up numbers, a curve still rising at the end against one that flattens, the trend
 test, stages, a stop inside a checkpoint resumed, a run still training refused, a checkpoint that changed refused,
 step 0 borrowed from the baseline row only with the same settings, batched rows kept apart, `same-answers`, the
-batched engine's queue, and its batched answers against one-at-a-time answers on a tiny random model on the CPU. With
+batched engine's queue, and its batched answers against one-at-a-time answers on a tiny random model on the CPU; and
+picture rows with a scripted engine (the reference drawn plain in two views, the same bytes twice, a part that is not
+the set's label refused, the site's picture words and the pictures sent with each create and none with an edit, the
+settings kept in the row and the pictures in each record, other settings, few-shot and text-only engines refused), the
+Gemini image parts (after the words, in order, a changed picture refused), the temperature and seed, and the
+picture-test subset against its rule and against dev-curve. With
 `GKOD_BENCH_LOCAL=1` it also loads the local model and checks that greedy answers repeat exactly.
