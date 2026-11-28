@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { type Bed, checkStl } from '@gkod/checks';
 import { SYSTEM_INSTRUCTION, userText } from '../../app/src/engine/prompts.ts';
+import type { EngineRequest, ImageInput } from '../../app/src/engine/types.ts';
 import { answerOf } from '../../datagen/src/splits/tokens.ts';
 import { compileScad, DEFINE_NAME } from './compile.ts';
 
@@ -26,8 +27,11 @@ export type CompileJob = {
 export type PromptJob = {
   id: string;
   op: 'prompt';
-  /** a create or an edit request, as the site sends it */
-  request: { kind: 'create'; prompt: string } | { kind: 'edit'; instruction: string; code: string };
+  /**
+   * a create or an edit request, as the site sends it; `image: true` on a create means a picture goes with it, so
+   * the words are the site's words for a create with a picture (the picture itself is sent by the engine)
+   */
+  request: { kind: 'create'; prompt: string; image?: boolean } | { kind: 'edit'; instruction: string; code: string };
   /** code to write as an answer, the way a training row's answer is written */
   answer?: string;
 };
@@ -68,15 +72,24 @@ export function parseJob(line: string): { job: Job } | { id: string | null; erro
     const create = req?.kind === 'create' && typeof req.prompt === 'string';
     const edit = req?.kind === 'edit' && typeof req.instruction === 'string' && typeof req.code === 'string';
     if (!create && !edit) return { id, error: 'A prompt job needs a create request {kind, prompt} or an edit request {kind, instruction, code}.' };
+    if (create && req.image !== undefined && typeof req.image !== 'boolean') return { id, error: 'image on a create request takes true or false.' };
     if (job.answer !== undefined && typeof job.answer !== 'string') return { id, error: 'answer takes the code as a string.' };
     return { job: job as PromptJob };
   }
   return { id, error: `Unknown op ${JSON.stringify(job.op)}; use compile or prompt.` };
 }
 
+// The site words a create by whether a picture is attached, not by the picture, so a stand-in is enough here.
+const ATTACHED: ImageInput = { mimeType: 'image/png', base64: '', width: 0, height: 0 };
+
+function siteRequest(request: PromptJob['request']): EngineRequest {
+  if (request.kind === 'edit') return request;
+  return request.image ? { kind: 'create', prompt: request.prompt, image: ATTACHED } : { kind: 'create', prompt: request.prompt };
+}
+
 /** The site's system prompt and the words it sends for a request, read from the site's own code. */
 export function promptReply(job: PromptJob) {
-  const reply: Record<string, unknown> = { id: job.id, op: 'prompt', system: SYSTEM_INSTRUCTION, user: userText(job.request) };
+  const reply: Record<string, unknown> = { id: job.id, op: 'prompt', system: SYSTEM_INSTRUCTION, user: userText(siteRequest(job.request)) };
   if (job.answer !== undefined) reply.answer = answerOf(job.answer);
   return reply;
 }

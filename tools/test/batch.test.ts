@@ -41,6 +41,7 @@ describe('parseJob', () => {
     expect(parseJob('{"id": "a", "op": "compile", "code": "cube(1);", "defines": {"$fn": 48}}')).toMatchObject({ job: { defines: { $fn: 48 } } });
     expect(parseJob('{"id": "a", "op": "compile", "code": "cube(1);", "defines": {"$fa": 1}}')).toMatchObject({ error: expect.stringMatching(/defines/) });
     expect(parseJob('{"id": "a", "op": "prompt", "request": {"kind": "repair"}}')).toMatchObject({ error: expect.stringMatching(/create/) });
+    expect(parseJob('{"id": "a", "op": "prompt", "request": {"kind": "create", "prompt": "x", "image": "yes"}}')).toMatchObject({ error: expect.stringMatching(/image/) });
   });
 });
 
@@ -53,6 +54,17 @@ describe('runBatch', () => {
     expect(create).toEqual({ id: 'c', op: 'prompt', system: SYSTEM_INSTRUCTION, user: 'Make this part: A box', answer: `\`\`\`openscad\n${part.trim()}\n\`\`\`` });
     expect(edit!.user).toBe(userText({ kind: 'edit', instruction: 'make it 10 mm wider', code: part }));
     expect(edit!.answer).toBeUndefined();
+  });
+
+  it('gives the site words for a create with a picture attached', async () => {
+    const [plain, pictured] = await run([
+      { id: 'p', op: 'prompt', request: { kind: 'create', prompt: 'A box', image: false } },
+      { id: 'q', op: 'prompt', request: { kind: 'create', prompt: 'A box', image: true } },
+    ]);
+    expect(plain!.user).toBe('Make this part: A box');
+    const image = { mimeType: 'image/jpeg' as const, base64: 'x', width: 1, height: 1 };
+    expect(pictured!.user).toBe(userText({ kind: 'create', prompt: 'A box', image }));
+    expect(pictured!.user).toMatch(/^Make this part: A box\n\nA photo or sketch of the object is attached\./);
   });
 
   it('compiles, writes the STL, checks it and answers bad lines without stopping', async () => {
