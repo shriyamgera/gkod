@@ -13,6 +13,13 @@ WORKDIR /app
 COPY requirements.txt .
 RUN python -m pip install --no-deps -r requirements.txt && python -m pip check
 
+# The search model (BAAI/bge-small-en-v1.5 for fastembed, about 64 MB), fetched at build time so the API needs no
+# network for it and can run on a read-only filesystem.
+ENV FASTEMBED_CACHE_PATH=/opt/fastembed
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5', cache_dir='/opt/fastembed')" \
+    && chmod -R a+rX /opt/fastembed
+ENV HF_HUB_OFFLINE=1
+
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin gkod
 
 COPY gkod_api ./gkod_api
