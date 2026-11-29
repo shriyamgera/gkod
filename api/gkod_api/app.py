@@ -25,6 +25,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from . import __version__
 from . import model as model_server
 from .db import make_pool
+from .embed import MODEL as EMBED_MODEL
+from .embed import EmbedError, Embedder, literal
 from .load import RUN_NAME
 from .migrate import latest_version
 from .models import (
@@ -39,6 +41,8 @@ from .models import (
     PartSummary,
     Problem,
     RunStats,
+    SearchHit,
+    SearchResult,
     Stats,
 )
 from .settings import Settings, get_settings
@@ -216,6 +220,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.strays = set()
         # our model answers one request at a time
         app.state.model_lock = asyncio.Lock()
+        # the search model, loaded on the first search
+        app.state.embedder = Embedder()
         # Start even if the database is down: /health then says so, and the pool keeps trying.
         await app.state.pool.open(wait=False)
         try:
@@ -270,7 +276,7 @@ def _add_routes(app: FastAPI) -> None:
     @app.get("/", include_in_schema=False)
     async def root() -> dict:
         return {"name": "GKod API", "version": __version__,
-                "endpoints": ["/health", "/parts", "/parts/{id}", "/stats", "/make"], "docs": "/docs"}
+                "endpoints": ["/health", "/parts", "/parts/{id}", "/stats", "/search", "/make"], "docs": "/docs"}
 
     @app.get("/health", response_model=Health, responses={503: {"model": Health, "description": "Not ready."}})
     async def health(request: Request, response: Response) -> Health:
@@ -362,6 +368,41 @@ def _add_routes(app: FastAPI) -> None:
         return Part(**_summary(row), **{k: row[k] for k in ("seed", "code", "tree", "facts", "labels", "extra",
                                                             "has_embedding", "created_at")})
 
+    @app.get("/search", response_model=SearchResult, responses={
+        **ERRORS, 503: {"model": Problem, "description": "The database or the search model is not available."}})
+    async def search(
+        request: Request,
+        q: Annotated[str, Query(min_length=1, max_length=500, pattern=FAMILY_PATTERN, description="What the part is, in plain words.")],
+        k: Annotated[int, Query(ge=1, le=20, description="How many parts.")] = 5,
+        family: Annotated[str | None, Query(max_length=64, pattern=FAMILY_PATTERN, description="Only this family.")] = None,
+        code: Annotated[bool, Query(description="Also give each part's code.")] = False,
+    ) -> SearchResult:
+        """The train parts whose requests are closest in meaning to q, closest first: both are embedded by
+        BAAI/bge-small-en-v1.5 and compared by cosine similarity (pgvector, HNSW index). Only the train split is ever
+        searched, so dev and test parts never come back, and a part without an embedding is left out."""
+        if not q.strip():
+            raise HTTPException(422, "q: give some words to search for.")
+        try:
+            [vector] = await asyncio.to_thread(request.app.state.embedder.embed, [q.strip()])
+        except EmbedError as error:
+            log.warning("search model: %s", error)
+            raise HTTPException(503, str(error)) from None
+        vec = literal(vector)
+        columns = SUMMARY_COLUMNS + (", code" if code else "")
+        family_clause, params = (" AND family = %s", [family]) if family else ("", [])
+
+        async def fetch(conn: psycopg.AsyncConnection) -> list[dict]:
+            return await (await conn.execute(
+                f"SELECT {columns}, 1 - (embedding <=> %s::vector) AS similarity FROM parts"
+                f" WHERE split = 'train' AND embedding IS NOT NULL{family_clause}"
+                " ORDER BY embedding <=> %s::vector, id LIMIT %s",
+                [vec, *params, vec, k],
+            )).fetchall()
+
+        rows = await _read(request, fetch)
+        return SearchResult(query=q.strip(), model=EMBED_MODEL, items=[
+            SearchHit(**_summary(r), similarity=round(float(r["similarity"]), 6), code=r.get("code")) for r in rows])
+
     @app.get("/make", response_model=MakeStatus)
     async def make_status(request: Request) -> MakeStatus:
         """Whether our model can answer: switched on here, its server answering (within 1.5 s), and not busy."""
@@ -441,7 +482,7 @@ def _add_error_handlers(app: FastAPI) -> None:
     async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
         message = exc.detail if isinstance(exc.detail, str) else "The request failed."
         if exc.status_code == 404 and message == "Not Found":
-            message = "There is nothing at this address. Try /health, /parts, /parts/{id}, /stats or /make."
+            message = "There is nothing at this address. Try /health, /parts, /parts/{id}, /stats, /search or /make."
         elif exc.status_code == 405:
             message = "This address does not take that method."
         return problem(exc.status_code, message, getattr(exc, "headers", None))

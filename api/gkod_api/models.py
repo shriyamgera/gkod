@@ -114,3 +114,16 @@ class MakeStatus(BaseModel):
     on: bool
     ready: bool
     busy: bool
+
+
+class SearchHit(PartSummary):
+    """A train part and how close its request is in meaning to the search text (cosine similarity, -1 to 1)."""
+
+    similarity: float
+    code: str | None = None
+
+
+class SearchResult(BaseModel):
+    query: str
+    model: str = Field(description="The embedding model that compared the texts.")
+    items: list[SearchHit]

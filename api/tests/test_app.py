@@ -168,7 +168,7 @@ def test_a_long_address_is_refused():
                                 "letter or digit."),
         ("/parts?run=fixture-run'--", 422, "run: a run name is up to 64 letters, digits, '.', '_' and '-', starting "
                                            "with a letter or digit."),
-        ("/nowhere", 404, "There is nothing at this address. Try /health, /parts, /parts/{id}, /stats or /make."),
+        ("/nowhere", 404, "There is nothing at this address. Try /health, /parts, /parts/{id}, /stats, /search or /make."),
     ],
 )
 def test_bad_requests_get_plain_errors_without_touching_the_database(path, status, error):
@@ -337,7 +337,7 @@ def test_stats_count_by_family_split_and_label(api):
 
 
 def test_an_embedding_shows_in_the_part_and_the_stats(api, loaded_url):
-    sql(loaded_url, "UPDATE parts SET embedding = array_fill(0.5, ARRAY[384])::vector WHERE part_index = 2")
+    sql(loaded_url, "UPDATE parts SET embedding = array_fill(0.5, ARRAY[384])::vector, embedding_model = 'test' WHERE part_index = 2")
     part_id = api.get("/parts?limit=1&offset=2").json()["items"][0]["id"]
     assert api.get(f"/parts/{part_id}").json()["has_embedding"] is True
     assert api.get("/stats").json()["embedded"] == 1
