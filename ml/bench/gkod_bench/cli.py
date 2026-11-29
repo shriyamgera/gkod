@@ -1,4 +1,4 @@
-"""gkod-bench run | summarize | rescore | compare | fewshot | curve | subset | same-answers"""
+"""gkod-bench run | summarize | rescore | compare | failures | fewshot | curve | subset | same-answers"""
 
 from __future__ import annotations
 
@@ -104,6 +104,10 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("b")
     split_args(c)
 
+    fl = sub.add_parser("failures", help="why a row's answers miss the right part, counted by kind")
+    fl.add_argument("row")
+    split_args(fl)
+
     f = sub.add_parser("fewshot", help="show the fixed few-shot examples")
     f.add_argument("--sets", type=Path, default=SETS)
 
@@ -182,6 +186,11 @@ def main(argv: list[str] | None = None) -> int:
             from gkod_bench.compare import compare_rows, table
 
             print(table(compare_rows(args.a, args.b, args.split, final=args.final, results=args.results)))
+        elif args.command == "failures":
+            from gkod_bench.failures import failure_table
+            from gkod_bench.failures import table as failure_text
+
+            print(failure_text(failure_table(args.row, args.split, final=args.final, results=args.results)))
         elif args.command == "fewshot":
             for task in ("create", "edit"):
                 _, record = fewshot(task, sets_dir=args.sets)
