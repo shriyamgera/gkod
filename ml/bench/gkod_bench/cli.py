@@ -270,6 +270,7 @@ def headline(summary: dict) -> str:
     lines = [
         head,
         f"  right part    {pct(o['right_part'])}{ceiling(o)}",
+        *([f"  good part     {pct(o['good_part'])} (overlap {o['good_part']['iou_threshold']:g} for creates; reported, never picks)"] if "good_part" in o else []),
         f"  compiles      {pct(o['compiles'])}",
         f"  print checks  {pct(o['checks_pass'])}",
         f"  stated sizes  {pct(o['stated_sizes_match'])} match ({o['stated_sizes_match']['prompts_with_nothing_measured']} with nothing measured)",

@@ -64,6 +64,8 @@ def test_right_part_is_the_headline_and_says_what_failed():
     # every check an answer missed is counted; no part counts only as compiles
     assert o["right_part"]["failed"] == {"compiles": 1, "facts": 1, "shape": 1, "holes": 1, "sizes": 1}
     assert s["tiers"]["t1"]["right_part"]["k"] == 1 and s["tiers"]["edit"]["right_part"]["k"] == 1
+    # good part, reported beside it: b (overlap 0.95) counts too; it never replaces right part as the headline
+    assert o["good_part"]["k"] == 3 and o["good_part"]["n"] == 6 and o["good_part"]["iou_threshold"] == 0.9
 
 
 def test_stated_sizes_match_replaces_meets_request():

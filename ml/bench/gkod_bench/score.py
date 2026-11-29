@@ -60,6 +60,14 @@ OVERLAP_FN = 48
 # label were checked as well (dev references moved, turned, with a coarser $fn, or with one stated size off by 20%).
 # The counts are in ml/README.md and tests/fixtures/right_part_review.json.
 RIGHT_PART_IOU = 0.99
+# "Good part", a reported score beside right part that never picks anything: a create that does what was asked
+# without needing the sizes the request leaves out. Every right-part check, with the shape overlap lowered to this.
+# For an edit it is right part (the size block already checks what was asked). 0.9 is a round number first used on
+# the owner's dashboard on 29 Nov, after run 1's dev-curve looks; it was not tuned on any result, and because it was
+# set after those looks it only describes, it never picks (ml/PICK_RULE.md). On the 27 Nov picture review it passes
+# every right answer and near miss and 5 of the 142 wrong ones: small features it cannot see (a missing rim or raised
+# edge, holes in the wrong leg of an L, a cross slot shrunk to a nick).
+GOOD_PART_IOU = 0.9
 # the checks a right part must pass, in the order summaries list the failures
 RIGHT_PART_GATES = ("compiles", "checks", "facts", "shape", "pieces", "holes", "sizes")
 # edit values are written with a few decimals; scaled sizes are exact to 1e-6 in code B
@@ -238,12 +246,21 @@ def stated_strict_of(scores: dict) -> bool | None:
     return scores["stated_sizes_match_strict"] if "stated_sizes_match_strict" in scores else scores.get("meets_request_strict")
 
 
-def right_part(scores: dict) -> dict:
+def good_part(scores: dict) -> dict:
+    """The looser reported score (see GOOD_PART_IOU): right part's checks with the shape overlap at GOOD_PART_IOU for a
+    create; right part itself for an edit. Never picks a checkpoint or a model."""
+    if "edit" in scores:
+        return right_part(scores)
+    return right_part(scores, iou=GOOD_PART_IOU)
+
+
+def right_part(scores: dict, iou: float | None = None) -> dict:
     """The strict score: the answer is the part that was asked for. True only when it compiles, passes all four print
     checks, passes every measured stated fact, overlaps the reference part by at least RIGHT_PART_IOU (best turn), has
     as many separate pieces (shells) as the reference and as many through holes (genus, added up over its surfaces),
     and, for an edit, has the right size block. Works on any saved record's scores, so older records count too.
-    `failed` names every check it missed, in RIGHT_PART_GATES order; an answer with no part fails only "compiles"."""
+    `failed` names every check it missed, in RIGHT_PART_GATES order; an answer with no part fails only "compiles".
+    `iou` lowers or raises the overlap for good_part; the headline always uses RIGHT_PART_IOU."""
     if not scores.get("compiles"):
         return {"ok": False, "failed": ["compiles"]}
     mesh = scores.get("mesh") or {}
@@ -253,7 +270,7 @@ def right_part(scores: dict) -> dict:
         failed.append("checks")
     if any(f["status"] == "fail" for f in scores.get("facts") or []):
         failed.append("facts")
-    if not (scores.get("iou") or 0.0) >= RIGHT_PART_IOU:
+    if not (scores.get("iou") or 0.0) >= (RIGHT_PART_IOU if iou is None else iou):
         failed.append("shape")
     if mesh.get("shells") != ref.get("shells"):
         failed.append("pieces")

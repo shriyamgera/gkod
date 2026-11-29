@@ -612,3 +612,30 @@ def test_a_stated_hole_size_that_is_wrong_is_not_the_right_part(gkod):
     radius = PLATE.replace("// Hole diameter (mm)\nhole_d = 5; // [3:0.5:8]", "// Hole radius (mm)\nhole_r = 2.5; // [1.5:0.25:4]").replace("cylinder(d = hole_d,", "cylinder(r = hole_r,")
     s = score_answer(gkod, CREATE_ROW, "create", f"```openscad\n{radius}```", slider_ends=False)
     assert by_key(s["facts"])["hole_d"]["matched"] == "hole_r" and s["right_part"] is True
+
+
+def test_good_part_lowers_only_the_create_overlap():
+    from gkod_bench.score import GOOD_PART_IOU, good_part
+
+    assert good_part(right_scores(iou=0.95))["ok"] and not right_part(right_scores(iou=0.95))["ok"]
+    assert good_part(right_scores(iou=GOOD_PART_IOU))["ok"]
+    assert good_part(right_scores(iou=GOOD_PART_IOU - 1e-9))["failed"] == ["shape"]
+    # every other check still counts
+    assert good_part(right_scores(iou=0.95, checks_pass=False))["failed"] == ["checks"]
+    assert good_part(right_scores(iou=0.95, mesh={"shells": 1, "holes": 1}))["failed"] == ["holes"]
+    # an edit is right part: the overlap stays at RIGHT_PART_IOU
+    assert not good_part(right_scores(iou=0.95, edit={"sizes_ok": True}))["ok"]
+    assert good_part(right_scores(edit={"sizes_ok": True}))["ok"]
+
+
+def test_good_part_against_the_picture_review():
+    """How loose good part is, on the 27 Nov picture review: every right answer and near miss passes, and 5 of the
+    142 wrong ones do too: a missing rim or raised edge, holes in the wrong leg of an L, a cross slot shrunk to a nick."""
+    from gkod_bench.score import good_part
+
+    answers = json.loads((Path(__file__).parent / "fixtures" / "right_part_review.json").read_text())["answers"]
+    counts = {}
+    for a in answers:
+        counts.setdefault(a["verdict"], {"pass": 0, "fail": 0})["pass" if good_part(a["scores"])["ok"] else "fail"] += 1
+    assert counts == {"right": {"pass": 11, "fail": 0}, "wrong": {"pass": 5, "fail": 137}, "near miss": {"pass": 3, "fail": 0}}
+

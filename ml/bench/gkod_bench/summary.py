@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections import Counter
 
 from gkod_bench.ceiling import share
-from gkod_bench.score import RIGHT_PART_GATES, RIGHT_PART_IOU, right_part, stated_of, stated_strict_of
+from gkod_bench.score import GOOD_PART_IOU, RIGHT_PART_GATES, RIGHT_PART_IOU, good_part, right_part, stated_of, stated_strict_of
 from gkod_bench.stats import mean_ci, median, rate
 
 TIER_ORDER = ("t1", "t2", "t3", "edit")
@@ -53,6 +53,11 @@ def _group(records: list[dict], ceiling: dict | None = None) -> dict:
     compiled = [x for x in s if x["compiles"]]
     out: dict = {"prompts": n}
     out["right_part"] = _right(records)
+    out["good_part"] = {
+        **rate(sum(good_part(r["scores"])["ok"] for r in records), n),
+        "iou_threshold": GOOD_PART_IOU,
+        "note": "reported, never picks: right part's checks with the shape overlap lowered for creates (edits: right part)",
+    }
     guessed = _ceiling(records, ceiling)
     if guessed is not None:
         out["guess_ceiling"] = guessed
