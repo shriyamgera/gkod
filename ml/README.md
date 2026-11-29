@@ -144,6 +144,18 @@ rows, no generator changes.
 | Gradient checkpointing | on (without it one 2,000-token row peaked at 11.3 GB in the probe) |
 | Seed | 0 |
 
+Run 2 is [configs/run2-data.toml](configs/run2-data.toml), the Data-first plan. Everything in the table above is the
+same (LoRA, optimizer, batch, loss, length, checkpoints, seed, 5,600 rows asked for, run 1's edit mix), so the change
+between the two runs is the data:
+
+- **Rare features raised.** The 1,462 extra train parts of `datagen sets extend` (`data/sets/v1-ext`, see
+  [datagen/README.md](../datagen/README.md)) bring every (family, feature) of a training family to at least 150 parts
+  (a rim on a plate went from 12 to 150, a shaft flat on a knob from 27 to 150). All of them are used, as
+  `boost:<family>` groups (`[rows.boost]`), and the plain creates drop from 300 to 196 a family to make room.
+- **Everyday wording.** The overlay of `datagen wording` (`data/wording/everyday-1`) words 45% of the parts the way a
+  person types them ("pls make a wall shelf for my room, 138 mm wide ..."). A training create with an overlay line
+  gets that request; validation rows keep their v1 words, so run 2's validation loss compares with run 1's.
+
 ### Building the rows
 
 ```sh
@@ -195,6 +207,25 @@ Before the hold-out (builder commit `72d335e`), 34 of the 100 validation rows (1
 with a training row, 37 of the 5,600 training rows were such rows, and those 12 validation creates appeared word for
 word as code A in training edit prompts. Two builds in a row gave byte-identical `train.jsonl`, `valid.jsonl` and
 `meta.json` (the meta also names the builder's commit, so it changes when the code does).
+
+Run 2's two extra sources, each checked against its committed hashes before a row is read:
+
+- `[rows.extra]` `sets` and `hashes`: extra train parts (`data/sets/v1-ext/train/create.jsonl`, checked against
+  [datagen/sets-v1-ext.sha256](../datagen/sets-v1-ext.sha256)). They pass the same checks as v1 rows, and one whose
+  tree is already in the v1 train split is refused. `[rows.boost]` gives each family's extra parts a group of their
+  own, `boost:<family>`, with its own weight.
+- `[rows.wording]` `file` and `hashes`: the everyday wording overlay (checked against
+  [datagen/wording-everyday-1.sha256](../datagen/wording-everyday-1.sha256)). After the rows are picked, a training
+  create with an overlay line is worded again with the overlay's request through the site's own prompt words, and
+  checked again for shared lines with an example and for its length; one that comes out too long keeps its v1 words.
+  The overlay never changes which rows are picked.
+
+Measured on 29 Nov (builder commit `5acbafc`, 16 s): 10,462 rows read (9,000 v1 and 1,462 extra), all pass every
+check; 77 held out for sharing a part with a validation row, as in run 1. Run 2 gets 5,584 rows (`add` runs 10 short):
+2,940 plain creates, 1,455 of the 1,462 extra parts (the asked weights add up to 5,602, so `boost:plate` loses 1 to
+the 5,600 and 6 more to keep whole steps of 8) and 1,189 edits (add 270, remove 329, the rest as asked).
+2,016 of the 4,395 training creates (46%) are in everyday words; none came out too long. 5,049,431 tokens, of which
+2,120,696 are answer tokens.
 
 ### What the mlx-lm 0.32.2 source does (read in the installed package)
 
