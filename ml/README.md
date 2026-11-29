@@ -704,6 +704,10 @@ the split it is read from.
   picture review it passes all 11 right answers, all 3 near misses and 5 of the 142 wrong ones (a missing rim or
   raised edge, holes in the wrong leg of an L, a cross slot shrunk to a nick). 0.9 was set after run 1's dev-curve
   looks, so it describes only; `right_part` is unchanged (same verdict on all 2,599 saved dev records).
+- **Printable part** (`printable_part`, added 29 Nov; reported, never picks). The answer compiles, passes all four
+  print checks and has at least one named size for the sliders. It says nothing about the shape, so a plain block
+  passes; it is the part of the score code can check on a request that states no sizes (the real-world set). Full
+  dev: untrained 39.8%, run 1 step 699 82.5%.
 - **Compiles.** The answer's code compiles with the site's pinned OpenSCAD build and rules: warnings are errors, no
   `minkowski()` or `text()`, 10 second limit, a non-empty mesh. A compile that hits the limit is compiled once more,
   alone, so a stall of the machine does not count against the code (both tries are saved).
@@ -921,9 +925,11 @@ the source check is in `research/gkod-real-data-sources.md`; the code is
   `attribution.csv`; the files are read-only and git-ignored. `attribution.csv` has the Thingiverse id, title,
   creator, licence and URL of every part; it goes with any result made on the set.
 - **Clean room:** the builder prints counts only. Nobody who writes generator templates or few-shot examples reads the
-  rows. No model has seen them; the set is scored only in the final run, closed like the test split. The requests
-  state few sizes, so the real-world score will be what code can check (compiles, the print checks, named sizes),
-  plus a picture judge if one is added; overlap with the reference is reported only.
+  rows. No model has seen them; the set is scored only in the final run, closed like the test split.
+- **Scoring:** `gkod_bench run --split real --final` (every other command refuses `--split real` without `--final`).
+  The rows are create prompts of tier `real` with no stated facts and no guess ceiling. The headline for this set is
+  printable part (compiles, the print checks, a named size), plus a picture judge if one is added; right part needs
+  an overlap of 0.99 with a reference the request does not pin down, so it is reported only.
 
 ### The baseline rows, scored again (28 Nov)
 
