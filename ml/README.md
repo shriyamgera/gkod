@@ -844,6 +844,39 @@ counts):
   slider range gives exactly 65 and 51 for tiers 1 and 2 here too (212 in all), so the gap is the clamp, which leaks
   the true value. Tier 3 differs by one prompt, not traced.
 
+### Why answers miss (`gkod_bench failures`)
+
+```sh
+ml/.venv/bin/python -m gkod_bench failures ROW [--split dev]
+```
+
+[gkod_bench/failures.py](bench/gkod_bench/failures.py) counts, from the saved records (nothing is scored again), why
+each answer missed the right part: under the first check it missed (so the buckets add up to the misses), the answers
+that missed only one check, compile errors by kind (the message with line numbers, names and numbers taken out), the
+failed print checks, the failed stated facts by name, the overlap of the compiled misses, and right parts by family.
+For creates that missed only on shape (they compiled and passed the print checks, every stated size, the pieces and
+the holes) it reads the guess ceiling: if the reference made again with every unstated size at its train median also
+misses, the request does not pin the shape down. It writes `results/failures/<row>/<split>.json`. Reading dev failures
+is allowed by [PICK_RULE.md](PICK_RULE.md); fixes made from them are general. The test split stays closed without
+`--final`.
+
+Run 1's picked checkpoint against the untrained model, on all 400 dev prompts (29 Nov):
+
+| | Untrained, no examples | Run 1, step 699 |
+|---|---|---|
+| Right | 41 (all edits) | 98 |
+| Did not compile | 165 (syntax errors 64, no code 41, no solid 26) | 26 (unknown variable 13, 2D and 3D mixed 7) |
+| Print check failures (a part can fail more than one) | 97 (overhang 70) | 48 (overhang 32, not closed 13) |
+| New sizes (t1): missed only on shape | 1 of 100 | 75 of 100; for 68 the median guess misses too |
+| New feature pairs (t2): missed only on shape | 2 | 68; for 65 the median guess misses too |
+| New families (t3): first miss | compiles 53, checks 21, facts 23, shape 3 | compiles 17, checks 26, facts 45, shape 12 |
+| Most failed stated facts | width 64, height 50, hole count 50 | thickness 46, hole count (total) 32, length 21 |
+
+What it says: training fixed the code itself (compile failures fell from 165 to 26). On the families it was trained
+on, almost every remaining miss is a part with the right sizes where the request leaves other sizes unsaid, and a
+median guess would miss those too, so the strict score sits near the guess ceiling (t1 24 right, ceiling 27). The
+real gaps are new families (none right; stated thicknesses and hole counts wrong) and overhangs.
+
 ### The baseline rows, scored again (28 Nov)
 
 Both untrained rows were scored again from their saved answers with `rescore` (no model run), first when right part
