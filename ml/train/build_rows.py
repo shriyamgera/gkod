@@ -81,6 +81,7 @@ DEV_TREE = "its tree is in dev"
 EXAMPLE_TEXT = "text from the site's examples"
 TOO_LONG = "over the token limit"
 REPEAT = "its tree is already in the v1 train split"
+NOT_PRACTICE = "not a practice request"
 
 
 class TestSplitRefused(PermissionError):
@@ -153,11 +154,11 @@ def trees_of(task: str, row: dict) -> list:
     return [(row.get("a") or {}).get("tree_sha256"), (row.get("b") or {}).get("tree_sha256")]
 
 
-def row_problem(task: str, row: dict, dev_trees: set[str]) -> str | None:
-    """Why a train row cannot be a training row, or None. The token limit and the example text are checked after
-    the row is worded."""
-    if row.get("split") != "train" or (task == "edit" and row.get("source_tier") != "train"):
-        return NOT_TRAIN
+def row_problem(task: str, row: dict, dev_trees: set[str], split: str = "train") -> str | None:
+    """Why a train row (or, with split="practice", a self-check row) cannot be a training row, or None. The token
+    limit and the example text are checked after the row is worded."""
+    if row.get("split") != split or (task == "edit" and row.get("source_tier") != "train"):
+        return NOT_TRAIN if split == "train" else NOT_PRACTICE
     gens = [row.get("generator")] + ([(row.get("source") or {}).get("generator")] if task == "edit" else [])
     for gen in gens:
         if problem := provenance_problem(gen):
@@ -351,6 +352,95 @@ def read_extra(rows_cfg: dict, sets_dir: Path) -> tuple[list[tuple[str, dict]], 
         return [("create", json.loads(line)) for line in f if line.strip()], files
 
 
+def pass_problem(record: dict | None, item_id: str, practice_sha: str) -> str | None:
+    """Why a practice answer is not a verified answer, or None. Verified means our scorer called it the right part."""
+    if record is None:
+        return "no answer"
+    if record.get("id") != item_id or record.get("split") != "practice" or record.get("data_sha256") != practice_sha:
+        return "not this practice request"
+    if record.get("status") != "done" or record.get("engine_error"):
+        return "no finished answer"
+    scores = record.get("scores")
+    if not isinstance(scores, dict) or scores.get("right_part") is not True:
+        return "not the right part"
+    if not isinstance(record.get("code"), str) or not record["code"].strip():
+        return "no code"
+    return None
+
+
+def read_selfcheck(config: dict, sets_dir: Path) -> tuple[list[tuple[str, dict]], dict[str, str], dict[str, str], dict | None]:
+    """The self-check round's rows from `[selfcheck]`: every practice request once, with the first verified answer
+    among the passes (in the order given), or with the generator's own code when no pass has one. A pass must be a
+    finished practice row of the pinned adapter on this very practice file."""
+    cfg = config.get("selfcheck")
+    if not cfg:
+        return [], {}, {}, None
+    folder, hashes = repo_path(cfg["sets"]), repo_path(cfg["hashes"])
+    path = folder / "practice" / "create.jsonl"
+    refuse_test_path(path, sets_dir)
+    practice_sha = verify(folder, "practice/create.jsonl", hashes)
+    with path.open() as f:
+        practice = [json.loads(line) for line in f if line.strip()]
+    answers = repo_path(cfg["answers"])
+    passes = list(cfg["passes"])
+    if not passes:
+        raise ValueError("[selfcheck] passes is empty")
+    files = {f"{display(folder)}/practice/create.jsonl": practice_sha}
+    records: dict[str, dict[str, dict]] = {}
+    for name in passes:
+        row_dir = answers / "raw" / name / "practice"
+        refuse_test_path(row_dir, sets_dir)
+        run_file = row_dir / "run.json"
+        if not run_file.is_file():
+            raise ValueError(f"the practice pass {name} has no run.json in {display(answers)}")
+        run = json.loads(run_file.read_text())
+        settings = run.get("settings") or {}
+        if settings.get("engine") != "local" or settings.get("adapter_sha256") != cfg["adapter_sha256"]:
+            raise ValueError(f"the practice pass {name} is not the pinned adapter's (adapter sha256 {settings.get('adapter_sha256')})")
+        if (run.get("files") or {}).get("practice/create.jsonl") != practice_sha:
+            raise ValueError(f"the practice pass {name} answered another practice file")
+        files[f"{display(run_file)}"] = sha256_file(run_file)
+        records[name] = {}
+        for item in practice:
+            p = row_dir / f"{item['id']}.json"
+            records[name][item["id"]] = json.loads(p.read_text()) if p.is_file() else None
+        missing = sum(1 for r in records[name].values() if r is None)
+        if missing:
+            raise ValueError(f"the practice pass {name} has no answer for {missing} of {len(practice)} requests; finish it first")
+    out: list[tuple[str, dict]] = []
+    kinds: dict[str, str] = {}
+    by_pass = {name: 0 for name in passes}
+    first_from = {name: 0 for name in passes}
+    why_not: dict[str, int] = {}
+    for item in practice:
+        chosen = None
+        for name in passes:
+            problem = pass_problem(records[name][item["id"]], item["id"], practice_sha)
+            if problem is None:
+                by_pass[name] += 1
+                chosen = chosen or name
+            elif name == passes[0]:
+                why_not[problem] = why_not.get(problem, 0) + 1
+        if chosen:
+            first_from[chosen] += 1
+            out.append(("create", {**item, "code": records[chosen][item["id"]]["code"], "selfcheck": {"kind": "verified", "pass": chosen}}))
+            kinds[item["id"]] = "verified"
+        else:
+            out.append(("create", {**item, "selfcheck": {"kind": "generator"}}))
+            kinds[item["id"]] = "generator"
+    report = {
+        "practice_rows": len(practice),
+        "passes": passes,
+        "adapter_sha256": cfg["adapter_sha256"],
+        "verified_in_pass": by_pass,
+        "verified_taken_from": first_from,
+        "verified": sum(1 for k in kinds.values() if k == "verified"),
+        "generator": sum(1 for k in kinds.values() if k == "generator"),
+        "first_pass_misses": dict(sorted(why_not.items())),
+    }
+    return out, kinds, files, report
+
+
 def read_wording(rows_cfg: dict, sets_dir: Path) -> tuple[dict[str, dict], dict[str, str]]:
     """The everyday wording overlay from `[rows.wording]`, by row id, checked against its committed hashes."""
     wording = rows_cfg.get("wording")
@@ -423,7 +513,10 @@ def build(
     }
     extra_items, extra_files = read_extra(rows_cfg, sets_dir)
     extra_ids = {row.get("id") for _, row in extra_items}
-    items = items + extra_items
+    selfcheck_items, selfcheck_kinds, selfcheck_files, selfcheck_report = read_selfcheck(config, sets_dir)
+    # a practice tree is never one the model trained on before (datagen `sets practice` keeps clear of v1 and v1-ext)
+    seen_trees = v1_trees | {row.get("tree_sha256") for _, row in extra_items}
+    items = items + extra_items + selfcheck_items
     overlay, wording_files = read_wording(rows_cfg, sets_dir)
     ids = [row.get("id") for _, row in items]
     if len(set(ids)) != len(ids) or not all(isinstance(i, str) and i for i in ids):
@@ -435,9 +528,11 @@ def build(
     refused: dict[str, list[str]] = {}
     kept: list[tuple[str, dict]] = []
     for task, row in items:
-        if problem := row_problem(task, row, dev_trees):
+        if problem := row_problem(task, row, dev_trees, "practice" if row["id"] in selfcheck_kinds else "train"):
             refused.setdefault(problem, []).append(row["id"])
         elif row["id"] in extra_ids and row.get("tree_sha256") in v1_trees:
+            refused.setdefault(REPEAT, []).append(row["id"])
+        elif row["id"] in selfcheck_kinds and row.get("tree_sha256") in seen_trees:
             refused.setdefault(REPEAT, []).append(row["id"])
         else:
             kept.append((task, row))
@@ -458,7 +553,7 @@ def build(
             continue
         messages[rid] = msgs
         tokens[rid] = (prompt, total)
-        groups[rid] = f"boost:{row['family']}" if rid in extra_ids else group_of(task, row)
+        groups[rid] = f"selfcheck:{selfcheck_kinds[rid]}" if rid in selfcheck_kinds else f"boost:{row['family']}" if rid in extra_ids else group_of(task, row)
     log(f"{len(messages)} rows pass every check; refused: " + (", ".join(f"{k} {len(v)}" for k, v in sorted(refused.items())) or "none"))
 
     candidates: dict[str, list[str]] = {}
@@ -529,8 +624,9 @@ def build(
         "max_tokens": max_tokens,
         "max_seq_length": max_seq_length,
         "order": "longest first (probe only)" if longest_first else "length buckets one batch long, seeded",
-        "sources": {**train_files, **dev_files, **extra_files, **wording_files},
+        "sources": {**train_files, **dev_files, **extra_files, **wording_files, **selfcheck_files},
         "extra": {"rows_read": len(extra_items), "rows_in_train": sum(1 for i in train_ids if i in extra_ids)} if extra_items else None,
+        "selfcheck": {**selfcheck_report, "in_train": {k: sum(1 for i in train_ids if selfcheck_kinds.get(i) == k) for k in ("verified", "generator")}} if selfcheck_report else None,
         "wording": {
             "overlay_rows": len(overlay),
             "everyday_in_train": len(everyday),

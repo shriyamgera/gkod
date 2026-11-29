@@ -37,6 +37,11 @@ class Group:
     weight: Fraction
 
 
+# the self-check round's rows (build_rows.read_selfcheck): a practice request with the model's own verified answer,
+# or with the generator's code where no answer passed
+SELFCHECK_KINDS = ("verified", "generator")
+
+
 def groups_from_config(rows_cfg: dict, families: list[str]) -> list[Group]:
     """The weighted groups of a run. `[rows.create]` and `[rows.boost]` take family names, or "*" for every train
     family; `[rows.edit]` takes edit kinds. A group left out, or with weight 0, gets no rows."""
@@ -63,6 +68,16 @@ def groups_from_config(rows_cfg: dict, families: list[str]) -> list[Group]:
             raise ValueError(f"[rows.boost] {family}: a weight cannot be negative")
         if weight:
             groups.append(Group(f"boost:{family}", Fraction(weight)))
+    selfcheck = dict(rows_cfg.get("selfcheck", {}))
+    unknown = sorted(k for k in selfcheck if k not in SELFCHECK_KINDS)
+    if unknown:
+        raise ValueError(f"[rows.selfcheck] names unknown kinds: {', '.join(unknown)} (kinds: {', '.join(SELFCHECK_KINDS)})")
+    for kind in SELFCHECK_KINDS:
+        weight = selfcheck.get(kind, 0)
+        if weight < 0:
+            raise ValueError(f"[rows.selfcheck] {kind}: a weight cannot be negative")
+        if weight:
+            groups.append(Group(f"selfcheck:{kind}", Fraction(weight)))
     for kind in sorted(edit):
         if edit[kind] < 0:
             raise ValueError(f"[rows.edit] {kind}: a weight cannot be negative")

@@ -345,3 +345,68 @@ def test_the_extension_and_the_overlay_are_checked_against_their_hashes(tmp_path
         f.write("\n")
     with pytest.raises(ValueError, match="sha256"):
         build(made, tmp_path / "out", gkod, rows=24, config=tf.config(**rows_cfg))
+
+
+ADAPTER = "a" * 64
+
+
+def _practice(tmp_path: Path, made: dict) -> tuple[dict, dict]:
+    """A practice set of 6 requests and two finished passes of the pinned adapter: p0 right in the first pass, p1 only
+    in the second, p2 in neither, p3 in both, p4 right in the first and failed in the second, p5 repeats a v1 tree."""
+    train = read(made["sets"], "train/create.jsonl")
+    practice = []
+    for n in range(6):
+        row = tf.create_row(f"s106-{n:06d}", "plate", 400 + n)
+        row.update(split="practice", tier="practice")
+        practice.append(row)
+    practice[5]["tree_sha256"] = train[0]["tree_sha256"]
+    tf.write_jsonl(tmp_path / "practice" / "practice" / "create.jsonl", practice)
+    sha = hashlib.sha256((tmp_path / "practice" / "practice" / "create.jsonl").read_bytes()).hexdigest()
+    (tmp_path / "practice.sha256").write_text(f"{sha}  practice/create.jsonl\n")
+    right = {"first": {0, 3, 4, 5}, "second": {1, 3, 5}}
+    for name in ("first", "second"):
+        folder = tmp_path / "answers" / "raw" / name / "practice"
+        folder.mkdir(parents=True)
+        (folder / "run.json").write_text(json.dumps({"settings": {"engine": "local", "adapter_sha256": ADAPTER}, "files": {"practice/create.jsonl": sha}}))
+        for n, row in enumerate(practice):
+            rec = {"id": row["id"], "split": "practice", "data_sha256": sha, "status": "done", "engine_error": None,
+                   "scores": {"right_part": n in right[name]}, "code": f"// MODEL {name} {n}\ncube([{40 + n}, 20, 4]);\n"}
+            (folder / f"{row['id']}.json").write_text(json.dumps(rec))
+    source = {"sets": str(tmp_path / "practice"), "hashes": str(tmp_path / "practice.sha256"), "answers": str(tmp_path / "answers"),
+              "passes": ["first", "second"], "adapter_sha256": ADAPTER}
+    return source, {"verified": 1, "generator": 1}
+
+
+def test_self_check_rows_take_the_first_verified_answer_or_the_generators_code(tmp_path, gkod):
+    made = tf.make_set(tmp_path)
+    source, weights = _practice(tmp_path, made)
+    config = tf.config(selfcheck=weights)
+    config["selfcheck"] = source
+    meta = build(made, tmp_path / "out", gkod, rows=40, config=config)
+    sc = meta["selfcheck"]
+    assert meta["refused_ids"][br.REPEAT] == ["s106-000005"]
+    assert sc["verified"] == 5 and sc["generator"] == 1 and sc["verified_in_pass"] == {"first": 4, "second": 3}
+    assert sc["verified_taken_from"] == {"first": 4, "second": 1}
+    groups = {i: g for i, g, *_ in meta["train"]["rows_detail"]}
+    assert groups["s106-000000"] == "selfcheck:verified" and groups["s106-000002"] == "selfcheck:generator"
+    valid = {i for i, *_ in meta["valid"]["rows_detail"]}
+    assert not any(i.startswith("s106-") for i in valid)
+    answers = {r["messages"][1]["content"]: r["messages"][2]["content"] for r in read(tmp_path / "out", "train.jsonl")}
+    text = "\n".join(answers.values())
+    assert "// MODEL first 0" in text and "// MODEL second 1" in text and "// MODEL second 3" not in text
+    # p2 passed in neither pass, so its answer is the generator's code (its request is "a plate 442 mm wide")
+    assert "// MODEL" not in next(a for u, a in answers.items() if "442 mm" in u)
+    assert "// MODEL first 4" in next(a for u, a in answers.items() if "444 mm" in u)
+
+
+def test_a_practice_pass_of_another_adapter_or_unfinished_is_refused(tmp_path, gkod):
+    made = tf.make_set(tmp_path)
+    source, weights = _practice(tmp_path, made)
+    config = tf.config(selfcheck=weights)
+    config["selfcheck"] = {**source, "adapter_sha256": "b" * 64}
+    with pytest.raises(ValueError, match="not the pinned adapter"):
+        build(made, tmp_path / "out", gkod, rows=40, config=config)
+    (tmp_path / "answers" / "raw" / "second" / "practice" / "s106-000002.json").unlink()
+    config["selfcheck"] = source
+    with pytest.raises(ValueError, match="finish it first"):
+        build(made, tmp_path / "out2", gkod, rows=40, config=config)
