@@ -33,6 +33,7 @@ from .models import (
     LabelCounts,
     MakeAnswer,
     MakeRequest,
+    MakeStatus,
     Part,
     PartList,
     PartSummary,
@@ -360,6 +361,13 @@ def _add_routes(app: FastAPI) -> None:
             raise HTTPException(404, f"No part has the id {part_id}.")
         return Part(**_summary(row), **{k: row[k] for k in ("seed", "code", "tree", "facts", "labels", "extra",
                                                             "has_embedding", "created_at")})
+
+    @app.get("/make", response_model=MakeStatus)
+    async def make_status(request: Request) -> MakeStatus:
+        """Whether our model can answer: switched on here, its server answering (within 1.5 s), and not busy."""
+        s: Settings = request.app.state.settings
+        ready = bool(s.model_url) and await asyncio.to_thread(model_server.ready, s.model_url)
+        return MakeStatus(model=s.model_label, on=bool(s.model_url), ready=ready, busy=request.app.state.model_lock.locked())
 
     @app.post("/make", response_model=MakeAnswer, responses={
         422: {"model": Problem, "description": "The words are missing or too long."},

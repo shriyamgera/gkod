@@ -25,6 +25,13 @@ class Stand_in(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_GET(self):
+        body = json.dumps({"object": "list", "data": [{"id": "default_model"}]}).encode()
+        self.send_response(200 if self.path == "/v1/models" else 404)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
         server = self.server
         length = int(self.headers.get("Content-Length", 0))
@@ -171,3 +178,12 @@ def test_model_settings_from_the_environment():
     for env in ({"GKOD_MODEL_URL": "ftp://x"}, {"GKOD_MODEL_LABEL": "has space"}, {"GKOD_ALLOWED_ORIGINS": "https://a/path"}):
         with pytest.raises(SettingsError):
             get_settings({"DATABASE_URL": "x", **env})
+
+
+def test_make_status_says_whether_the_model_can_answer(stand_in):
+    with client(model_url=url_of(stand_in), model_label="run1-s699") as c:
+        assert c.get("/make").json() == {"model": "run1-s699", "on": True, "ready": True, "busy": False}
+    with client(model_url=f"http://127.0.0.1:{free_port()}") as c:
+        assert c.get("/make").json() == {"model": "gkod", "on": True, "ready": False, "busy": False}
+    with client() as c:
+        assert c.get("/make").json() == {"model": "gkod", "on": False, "ready": False, "busy": False}

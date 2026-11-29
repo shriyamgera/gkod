@@ -85,3 +85,12 @@ def ask(url: str, system: str, user: str, timeout: float) -> dict:
         "generation_tokens": number(usage.get("completion_tokens")),
         "finish": choice.get("finish_reason") if isinstance(choice.get("finish_reason"), str) else None,
     }
+
+
+def ready(url: str, timeout: float = 1.5) -> bool:
+    """Whether the model server answers its model list. Blocking: the API runs it in a thread."""
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/v1/models", timeout=timeout) as response:
+            return response.status == 200
+    except (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError, OSError, ValueError):
+        return False

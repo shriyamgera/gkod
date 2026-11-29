@@ -105,3 +105,12 @@ class MakeAnswer(BaseModel):
     prompt_tokens: int | None = None
     generation_tokens: int | None = None
     finish: str | None = None
+
+
+class MakeStatus(BaseModel):
+    """Whether /make can answer now: switched on, its model server answering, and free."""
+
+    model: str
+    on: bool
+    ready: bool
+    busy: bool
