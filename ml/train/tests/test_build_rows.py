@@ -291,3 +291,57 @@ def test_with_the_real_tokenizer_the_prompt_is_the_benchmarks_prompt_byte_for_by
         # the answer is what the loss is taken on, and it ends with the end-of-turn token
         assert tokenizer.decode(tokens[offset:]).startswith("```openscad\n")
         assert tokens[-2] == tokenizer.convert_tokens_to_ids("<|im_end|>")
+
+
+def _extra_and_overlay(tmp_path: Path, made: dict) -> tuple[dict, list[str], dict]:
+    """An extension folder (with one part that repeats a v1 tree) and an everyday wording overlay over every train
+    create (one line for another tree), each with its own hashes file."""
+    train = read(made["sets"], "train/create.jsonl")
+    extra = [tf.create_row(f"s105-{f[:2]}{n:03d}", f, 200 + n) for f in ("plate", "tray") for n in range(6)]
+    repeat = tf.create_row("s105-repeat", "plate", 300)
+    repeat["tree_sha256"] = train[0]["tree_sha256"]
+    tf.write_jsonl(tmp_path / "ext" / "train" / "create.jsonl", extra + [repeat])
+    ext_hashes = tmp_path / "ext.sha256"
+    ext_hashes.write_text(f"{hashlib.sha256((tmp_path / 'ext' / 'train' / 'create.jsonl').read_bytes()).hexdigest()}  train/create.jsonl\n")
+    overlay = []
+    for row in train + extra:
+        if row["split"] == "train" and "tree_sha256" in row:
+            overlay.append({"id": row["id"], "split": "train", "pieces": "train", "tree_sha256": row["tree_sha256"], "request": f"need a {row['family']} EVERYDAY {row['id']}", "generator": dict(tf.GEN)})
+    overlay[1]["tree_sha256"] = "0" * 64
+    tf.write_jsonl(tmp_path / "wording" / "rows.jsonl", overlay)
+    w_hashes = tmp_path / "wording.sha256"
+    w_hashes.write_text(f"{hashlib.sha256((tmp_path / 'wording' / 'rows.jsonl').read_bytes()).hexdigest()}  rows.jsonl\n")
+    rows_cfg = {
+        "extra": {"sets": str(tmp_path / "ext"), "hashes": str(ext_hashes)},
+        "wording": {"file": str(tmp_path / "wording" / "rows.jsonl"), "hashes": str(w_hashes)},
+        "boost": {"plate": 1, "tray": 1},
+    }
+    return rows_cfg, [r["id"] for r in extra], {o["id"]: o for o in overlay}
+
+
+def test_extra_parts_train_in_boost_groups_and_everyday_words_never_reach_validation(tmp_path, gkod):
+    made = tf.make_set(tmp_path)
+    rows_cfg, extra_ids, overlay = _extra_and_overlay(tmp_path, made)
+    meta = build(made, tmp_path / "out", gkod, rows=24, config=tf.config(**rows_cfg))
+    assert meta["refused_ids"][br.REPEAT] == ["s105-repeat"]
+    picked = {i for i, *_ in meta["train"]["rows_detail"]}
+    boosted = [i for i, g, *_ in meta["train"]["rows_detail"] if g.startswith("boost:")]
+    assert boosted and set(boosted) <= set(extra_ids)
+    valid = {i for i, *_ in meta["valid"]["rows_detail"]}
+    assert not valid & set(extra_ids)
+    everyday = set(meta["wording"]["everyday_ids"])
+    assert everyday and everyday <= picked and not everyday & valid
+    assert meta["wording"]["refused"] == ({"the overlay line is for another tree": 1} if list(overlay)[1] in picked else {})
+    train_users = [r["messages"][1]["content"] for r in read(tmp_path / "out", "train.jsonl")]
+    assert sum("EVERYDAY" in u for u in train_users) == len(everyday)
+    for row in read(tmp_path / "out", "valid.jsonl"):
+        assert "EVERYDAY" not in row["messages"][1]["content"]
+
+
+def test_the_extension_and_the_overlay_are_checked_against_their_hashes(tmp_path, gkod):
+    made = tf.make_set(tmp_path)
+    rows_cfg, _, _ = _extra_and_overlay(tmp_path, made)
+    with (tmp_path / "wording" / "rows.jsonl").open("a") as f:
+        f.write("\n")
+    with pytest.raises(ValueError, match="sha256"):
+        build(made, tmp_path / "out", gkod, rows=24, config=tf.config(**rows_cfg))

@@ -20,6 +20,16 @@ failed or missing label, has a tree whose hash is in dev, shares text with the s
 *.scad), or is longer than the token limit (the whole chat, counted with the model's own tokenizer, on the CPU). Any
 path under data/sets/v1/test is refused before it is opened.
 
+Run 2 on (optional, from the config):
+
+- `[rows.extra]` sets/hashes: extra train parts (`datagen sets extend`), checked against their committed hashes and
+  by every guard above, plus one more: a tree already in the v1 train split is refused. They form `boost:<family>`
+  groups, weighted by `[rows.boost]`, and are never validation rows.
+- `[rows.wording]` file/hashes: an overlay of everyday requests (`datagen wording`). A training create with an
+  overlay line is worded with it; validation rows always keep their v1 words, so validation losses stay comparable.
+  An overlay line must be a clean train line for the same tree. A row too long in its everyday words keeps its v1
+  words (counted in the meta).
+
 Row order: mlx-lm 0.32.2 sorts rows by `CacheDataset.itemlen`, which for chat rows is the length of the row's dict
 (1 key), so every row ties and batches are runs of `batch_size` rows in file order. This file is therefore written in
 length buckets one batch long: rows sorted by token count (ties by a seeded hash), cut into batches, and the batches
@@ -70,6 +80,7 @@ NO_TREE = "no tree hash"
 DEV_TREE = "its tree is in dev"
 EXAMPLE_TEXT = "text from the site's examples"
 TOO_LONG = "over the token limit"
+REPEAT = "its tree is already in the v1 train split"
 
 
 class TestSplitRefused(PermissionError):
@@ -327,6 +338,51 @@ def read_dev_trees(sets_dir: Path, hashes: Path, check_hashes: bool) -> tuple[se
     return trees, files
 
 
+def read_extra(rows_cfg: dict, sets_dir: Path) -> tuple[list[tuple[str, dict]], dict[str, str]]:
+    """Extra train parts from `[rows.extra]`, checked against their own committed hashes."""
+    extra = rows_cfg.get("extra")
+    if not extra:
+        return [], {}
+    folder, hashes = repo_path(extra["sets"]), repo_path(extra["hashes"])
+    path = folder / "train" / "create.jsonl"
+    refuse_test_path(path, sets_dir)
+    files = {f"{display(folder)}/train/create.jsonl": verify(folder, "train/create.jsonl", hashes)}
+    with path.open() as f:
+        return [("create", json.loads(line)) for line in f if line.strip()], files
+
+
+def read_wording(rows_cfg: dict, sets_dir: Path) -> tuple[dict[str, dict], dict[str, str]]:
+    """The everyday wording overlay from `[rows.wording]`, by row id, checked against its committed hashes."""
+    wording = rows_cfg.get("wording")
+    if not wording:
+        return {}, {}
+    path, hashes = repo_path(wording["file"]), repo_path(wording["hashes"])
+    refuse_test_path(path, sets_dir)
+    files = {display(path): verify(path.parent, path.name, hashes)}
+    overlay = {}
+    with path.open() as f:
+        for line in f:
+            if line.strip():
+                o = json.loads(line)
+                if o.get("id") in overlay:
+                    raise ValueError(f"the wording overlay has {o.get('id')} twice")
+                overlay[o["id"]] = o
+    return overlay, files
+
+
+def overlay_problem(o: dict, row: dict) -> str | None:
+    """Why an overlay line cannot word this row, or None."""
+    if o.get("split") != "train" or o.get("pieces") != "train":
+        return "the overlay line is not a train line with train pieces"
+    if provenance_problem(o.get("generator")):
+        return "the overlay line has no clean generator provenance"
+    if o.get("tree_sha256") != row.get("tree_sha256"):
+        return "the overlay line is for another tree"
+    if not isinstance(o.get("request"), str) or not o["request"].strip():
+        return "the overlay line has no request"
+    return None
+
+
 def build(
     config: dict,
     rows: int,
@@ -362,6 +418,13 @@ def build(
         raise ValueError("the config needs rows.salt and valid.salt")
 
     items, train_files = read_train(sets_dir, hashes, check_hashes)
+    v1_trees = {row.get("tree_sha256") for task, row in items if task == "create"} | {
+        (row.get(side) or {}).get("tree_sha256") for task, row in items if task == "edit" for side in ("a", "b")
+    }
+    extra_items, extra_files = read_extra(rows_cfg, sets_dir)
+    extra_ids = {row.get("id") for _, row in extra_items}
+    items = items + extra_items
+    overlay, wording_files = read_wording(rows_cfg, sets_dir)
     ids = [row.get("id") for _, row in items]
     if len(set(ids)) != len(ids) or not all(isinstance(i, str) and i for i in ids):
         raise ValueError("the train split has missing or repeated row ids")
@@ -374,6 +437,8 @@ def build(
     for task, row in items:
         if problem := row_problem(task, row, dev_trees):
             refused.setdefault(problem, []).append(row["id"])
+        elif row["id"] in extra_ids and row.get("tree_sha256") in v1_trees:
+            refused.setdefault(REPEAT, []).append(row["id"])
         else:
             kept.append((task, row))
 
@@ -393,7 +458,7 @@ def build(
             continue
         messages[rid] = msgs
         tokens[rid] = (prompt, total)
-        groups[rid] = group_of(task, row)
+        groups[rid] = f"boost:{row['family']}" if rid in extra_ids else group_of(task, row)
     log(f"{len(messages)} rows pass every check; refused: " + (", ".join(f"{k} {len(v)}" for k, v in sorted(refused.items())) or "none"))
 
     candidates: dict[str, list[str]] = {}
@@ -413,6 +478,31 @@ def build(
     train_ids, report = pick_rows(open_rows, weighted, rows, salt, effective)
     if taken & set(train_ids) or valid_parts & {parts[i] for i in train_ids}:
         raise AssertionError("a validation row, or a row made from its part, was picked for training")
+
+    # everyday words for the training creates that have them (never for validation rows)
+    by_id = {row["id"]: (task, row) for task, row in kept}
+    everyday, overlay_refused, too_long_everyday = [], {}, []
+    wanted = [i for i in train_ids if i in overlay and by_id[i][0] == "create"]
+    for i in wanted:
+        if problem := overlay_problem(overlay[i], by_id[i][1]):
+            overlay_refused.setdefault(problem, []).append(i)
+    wanted = [i for i in wanted if not any(i in v for v in overlay_refused.values())]
+    if wanted:
+        _, reworded = word_rows(gkod, [("create", {**by_id[i][1], "request": overlay[i]["request"]}) for i in wanted])
+        for i, (user, answer) in zip(wanted, reworded):
+            if shares_example_text(user, windows):
+                overlay_refused.setdefault(EXAMPLE_TEXT, []).append(i)
+                continue
+            msgs = chat(system, user, answer)
+            prompt, total = count_tokens(tokenizer, msgs)
+            if total > max_tokens:
+                too_long_everyday.append(i)
+                continue
+            messages[i] = msgs
+            tokens[i] = (prompt, total)
+            everyday.append(i)
+    if overlay_refused:
+        log("everyday words not used: " + ", ".join(f"{k} {len(v)}" for k, v in sorted(overlay_refused.items())))
 
     train_order = bucket_order(train_ids, {i: tokens[i][1] for i in train_ids}, batch_size, salt, longest_first)
     valid_order = bucket_order(valid_ids, {i: tokens[i][1] for i in valid_ids}, batch_size, valid_cfg["salt"])
@@ -439,7 +529,17 @@ def build(
         "max_tokens": max_tokens,
         "max_seq_length": max_seq_length,
         "order": "longest first (probe only)" if longest_first else "length buckets one batch long, seeded",
-        "sources": {**train_files, **dev_files},
+        "sources": {**train_files, **dev_files, **extra_files, **wording_files},
+        "extra": {"rows_read": len(extra_items), "rows_in_train": sum(1 for i in train_ids if i in extra_ids)} if extra_items else None,
+        "wording": {
+            "overlay_rows": len(overlay),
+            "everyday_in_train": len(everyday),
+            "kept_v1_words_too_long": len(too_long_everyday),
+            "refused": {k: len(v) for k, v in sorted(overlay_refused.items())},
+            "everyday_ids": sorted(everyday),
+        }
+        if overlay
+        else None,
         "hashes_file": {"file": display(Path(hashes)), "sha256": sha256_file(Path(hashes))},
         "examples": example_files,
         "generator_commits": commits,
@@ -466,6 +566,10 @@ def build(
     (out / "meta.json").write_text(json.dumps(meta, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
     t = meta["train"]["tokens"]
     log(f"held out of training: {len(held_out)} rows made from the same part as a validation row")
+    if extra_items:
+        log(f"extra parts in training: {meta['extra']['rows_in_train']} of {len(extra_items)}")
+    if overlay:
+        log(f"training creates in everyday words: {len(everyday)} ({len(too_long_everyday)} kept their v1 words, too long)")
     log(
         f"wrote {len(train_order)} train rows ({t['total']:,} tokens, {t['answer']:,} answer tokens, padded {t['padded_total']:,}) "
         f"and {len(valid_order)} validation rows to {display(out)}"
