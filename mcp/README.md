@@ -11,6 +11,7 @@ Lets an MCP client compile GKod parts, run the print checks on them and look at 
 | `check_part(stl_path, printer="kobra2neo")` | The print checks: closed, fits the bed, sits flat, no steep overhangs. Returns a plain-words `summary` and the `checks` as JSON, with a fix for each failed check. |
 | `render_part(code=None, stl_path=None, view="iso", mark_overhangs=True, sizes=None, printer="kobra2neo")` | A PNG picture of the part plus one line: size, triangles, and ready to print or what to fix. Give code (compiled first) or an STL path. |
 | `preview_example(name, view="iso", printer="kobra2neo")` | Compile, check and picture of one example in one call, with its sizes and code. |
+| `make_part(request, view="iso", printer="kobra2neo")` | Asks GKod's own fine-tuned model for a part through the GKod API's `/make` on this machine (`GKOD_API_URL`, default `http://127.0.0.1:8000`), with the site's own prompt words, then compiles, checks and draws the answer. Returns the picture (when it compiled), which model wrote it and how long it took, the named sizes, the check report and the code. Needs the API and the model server running ([api/README.md](../api/README.md#our-model-make)). |
 
 Views: `iso` (front right, from above, like the site's viewer), `front`, `side` (from the right) and `top`.
 
@@ -68,4 +69,4 @@ mcp/.venv/bin/python -m pip install -r mcp/requirements-dev.txt
 mcp/.venv/bin/python -m pytest mcp
 ```
 
-The tests call every tool in-process. Others start the server over stdio with the SDK's client, as a real client would: they list the tools, call `preview_example("phone_stand")`, try paths outside the repository and wrong printers, views and sizes, and start the server from another folder.
+The tests call every tool in-process; `make_part` runs against a small stand-in API over real HTTP, with a real compile, checks and picture. Others start the server over stdio with the SDK's client, as a real client would: they list the tools, call `preview_example("phone_stand")`, try paths outside the repository and wrong printers, views and sizes, and start the server from another folder.
