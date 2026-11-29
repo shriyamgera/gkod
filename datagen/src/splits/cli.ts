@@ -6,20 +6,29 @@ import { REPO, sourceOf } from '../git.ts';
 import { BUILD_MISSING } from '../run.ts';
 import { checkSets } from './check.ts';
 import { SET_VERSION } from './design.ts';
+import { EXT_SEED, EXT_TARGET, EXT_VERSION, extendSets } from './extend.ts';
 import { makeSets } from './make.ts';
 
 export const USAGE = `Usage: gkod-datagen sets make --out data/sets/${SET_VERSION} [--workers 8]
        gkod-datagen sets check [--dir data/sets/${SET_VERSION}] [--hashes datagen/sets-${SET_VERSION}.sha256]
+       gkod-datagen sets extend --out data/sets/${EXT_VERSION} [--seed ${EXT_SEED}] [--target ${EXT_TARGET}] [--workers 8]
 
 make  writes the frozen train, dev and test sets of the design in datagen/src/splits/design.ts: each split's parts
       (create.jsonl) and edit pairs (edit.jsonl), manifest.json and sets.sha256. Only from a clean commit, into a
       new folder inside data/ or outside the repo.
 check verifies every file against the committed hashes, and that no tree is in two splits, no tree has a near-copy
-      in another split, and every row follows the design. Prints counts only.`;
+      in another split, and every row follows the design. Prints counts only.
+extend writes extra training parts (train/create.jsonl, manifest.json, sets.sha256) for each (family, feature) of a
+      train family that v1 has fewer than --target parts of. The dev and test trees it must stay clear of come from
+      an in-memory replay of the v1 plan, checked against the set's manifest; no dev or test file is opened. Only
+      from a clean commit, into a new folder inside data/ or outside the repo.`;
 
 export class UsageError extends Error {}
 
-type Parsed = { command: 'make'; out: string; workers: number } | { command: 'check'; dir: string; hashes: string };
+type Parsed =
+  | { command: 'make'; out: string; workers: number }
+  | { command: 'check'; dir: string; hashes: string }
+  | { command: 'extend'; out: string; workers: number; seed: number; target: number; sets: string; hashes: string };
 
 function whole(flag: string, text: string | undefined, lo: number, hi: number): number {
   const value = Number(text);
@@ -29,8 +38,8 @@ function whole(flag: string, text: string | undefined, lo: number, hi: number): 
 
 export function parseSetOptions(argv: string[], cwd = process.cwd()): Parsed {
   const [command, ...rest] = argv;
-  if (command !== 'make' && command !== 'check') throw new UsageError('Say make or check.');
-  const flags = command === 'make' ? ['--out', '--workers'] : ['--dir', '--hashes'];
+  if (command !== 'make' && command !== 'check' && command !== 'extend') throw new UsageError('Say make, check or extend.');
+  const flags = { make: ['--out', '--workers'], check: ['--dir', '--hashes'], extend: ['--out', '--workers', '--seed', '--target'] }[command];
   const given = new Map<string, string | undefined>();
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i]!;
@@ -50,7 +59,19 @@ export function parseSetOptions(argv: string[], cwd = process.cwd()): Parsed {
   const data = join(REPO, 'data');
   // generated rows stay out of the repo's tracked files: in data/, which git ignores, or outside the repo
   if ((out + sep).startsWith(REPO) && (!(out + sep).startsWith(data + sep) || out === data)) throw new UsageError(`--out must be a folder inside ${data} or outside the repo.`);
-  return { command, out, workers: whole('--workers', given.get('--workers') ?? String(Math.min(8, availableParallelism())), 1, 64) };
+  const workers = whole('--workers', given.get('--workers') ?? String(Math.min(8, availableParallelism())), 1, 64);
+  if (command === 'extend') {
+    return {
+      command,
+      out,
+      workers,
+      seed: whole('--seed', given.get('--seed') ?? String(EXT_SEED), 0, 0xffffffff),
+      target: whole('--target', given.get('--target') ?? String(EXT_TARGET), 1, 10_000),
+      sets: join(REPO, 'data', 'sets', SET_VERSION),
+      hashes: join(REPO, 'datagen', `sets-${SET_VERSION}.sha256`),
+    };
+  }
+  return { command, out, workers };
 }
 
 const shown = (path: string) => ((path + sep).startsWith(REPO) ? relative(REPO, path) : path);
@@ -91,6 +112,20 @@ export async function main(argv: string[], build: URL = BUILD_DIR): Promise<numb
     return 2;
   }
   const started = performance.now();
+  if (options.command === 'extend') {
+    const ext = await extendSets({ ...options, generator, progress: (line) => console.error(line) });
+    const seconds = ((performance.now() - started) / 1000).toFixed(1);
+    console.log(
+      [
+        `Set ${ext.set} made in ${seconds} s at ${generator.commit.slice(0, 7)} -> ${shown(options.out)}`,
+        `${ext.rows} extra training parts from ${ext.tried} indices (seed ${ext.seed}, target ${ext.target} parts per family and feature)`,
+        `by family: ${Object.entries(ext.families).map(([k, n]) => `${k} ${n}`).join(', ')}`,
+        `still short: ${Object.entries(ext.short).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`,
+        ...Object.entries(ext.files).map(([path, file]) => `${file.sha256}  ${path}`),
+      ].join('\n'),
+    );
+    return 0;
+  }
   const manifest = await makeSets({ out: options.out, workers: options.workers, generator, progress: (line) => console.error(line) });
   const seconds = ((performance.now() - started) / 1000).toFixed(1);
   const c = manifest.counts;
