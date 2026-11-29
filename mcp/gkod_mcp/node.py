@@ -63,3 +63,24 @@ def run_gkod(args: list[str], timeout: float) -> dict[str, Any]:
         return json.loads(lines[-1])
     except json.JSONDecodeError:
         raise GkodError(f"gkod {args[0]} printed something that is not JSON: {lines[-1][:200]}") from None
+
+
+def site_words(request: str, timeout: float = 30) -> dict[str, str]:
+    """The site's system prompt and the words it sends for a create request, from the site's own code
+    (`gkod batch`, op prompt), so a model gets exactly what the site and the benchmark send."""
+    job = json.dumps({"id": "p", "op": "prompt", "request": {"kind": "create", "prompt": request}})
+    try:
+        done = subprocess.run([find_node(), str(GKOD), "batch", "--workers", "1"], input=job + "\n", capture_output=True,
+                              text=True, timeout=timeout, cwd=REPO)
+    except subprocess.TimeoutExpired:
+        raise GkodError(f"gkod batch took longer than {timeout:g} s and was stopped.") from None
+    except OSError as error:
+        raise GkodError(f"Could not start gkod: {error.strerror or error}.") from None
+    for line in done.stdout.splitlines():
+        try:
+            reply = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if reply.get("id") == "p" and isinstance(reply.get("system"), str) and isinstance(reply.get("user"), str):
+            return {"system": reply["system"], "user": reply["user"]}
+    raise GkodError("gkod batch did not give the site's words for the request.")

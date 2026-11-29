@@ -1,9 +1,13 @@
-"""GKod's MCP server: compile, check and look at 3D-printable parts written as OpenSCAD with named sizes."""
+"""GKod's MCP server: compile, check and look at 3D-printable parts written as OpenSCAD with named sizes, and ask
+GKod's own fine-tuned model to write one (make_part, through the GKod API on this machine)."""
 
 import hashlib
 import json
 import math
+import os
 import re
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -11,7 +15,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from pydantic import Field, WithJsonSchema
 
 from gkod_mcp.examples import example_source, examples
-from gkod_mcp.node import GkodError, run_gkod
+from gkod_mcp.node import GkodError, run_gkod, site_words
 from gkod_mcp.paths import REPO, out_dir
 
 VIEWS = ("iso", "front", "side", "top")
@@ -30,6 +34,11 @@ COMPILE_SECONDS = 40
 CHECK_SECONDS = 30
 RENDER_SECONDS = 60
 PICTURE_PX = 900
+# The GKod API with our model behind POST /make (api/README.md); the API itself waits up to 180 s for the model.
+API_URL = os.environ.get("GKOD_API_URL", "http://127.0.0.1:8000").rstrip("/")
+MAKE_SECONDS = 200
+MAX_REQUEST = 2000
+FENCE = re.compile(r"^[ \t]*```[ \t]*(openscad|scad)?[ \t]*\n(.*?)(?:^[ \t]*```[ \t]*$|\Z)", re.S | re.M | re.I)
 NAME = re.compile(r"^[A-Za-z_]\w*$")
 
 server = MCPServer(
@@ -40,7 +49,8 @@ server = MCPServer(
         "and render_part work on any code. The checks test that the part is closed, fits the printer bed, sits "
         "flat and has no overhang steeper than 45 degrees that would sag. Pictures show the part on a 10 mm bed "
         "grid (coarser for a part far too big to print) with its size in mm; faces that would sag are orange. minkowski() and text() are not supported: "
-        "round corners with hull(). The default printer is an Anycubic Kobra 2 Neo (220 x 220 x 250 mm)."
+        "round corners with hull(). The default printer is an Anycubic Kobra 2 Neo (220 x 220 x 250 mm). "
+        "make_part asks GKod's own fine-tuned model for a part; it needs the GKod API and its model server running."
     ),
 )
 
@@ -219,6 +229,70 @@ def render_part(
     png, drawn = _render(report["stl_path"], view, mark_overhangs)
     text = f"{_one_line(report, view, mark_overhangs, drawn.get('grid', 10))}\nSTL: {report['stl_path']}\nPicture: {png}"
     return [Image(data=png.read_bytes(), format="png"), text]
+
+
+def _ask_model(request: str) -> dict[str, Any]:
+    """Our model's answer for a request, through the GKod API's /make, with the site's own words."""
+    words = site_words(request)
+    body = json.dumps(words).encode()
+    call = urllib.request.Request(f"{API_URL}/make", data=body, headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(call, timeout=MAKE_SECONDS) as response:
+            return json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        try:
+            said = json.loads(error.read()).get("error")
+        except (ValueError, AttributeError):
+            said = None
+        raise GkodError(f"The GKod API answered {error.code}: {said or 'no message'}") from None
+    except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
+        raise GkodError(f"The GKod API is not answering at {API_URL}. Start it, and our model's server with "
+                        "ml/scripts/serve-model.sh (see api/README.md).") from None
+    except ValueError:
+        raise GkodError("The GKod API sent an answer that is not JSON.") from None
+
+
+def _code_in(text: str) -> str | None:
+    """The first OpenSCAD block in an answer (or the first block with no language), like the site reads it."""
+    blocks = [(m.group(1) or "", m.group(2)) for m in FENCE.finditer(text)]
+    picked = next((code for tag, code in blocks if tag), None) or next((code for tag, code in blocks if not tag), None)
+    return picked.strip() + "\n" if picked and picked.strip() else None
+
+
+@server.tool(structured_output=False)
+def make_part(request: str, view: View = "iso", printer: Printer = "kobra2neo") -> list[Image | str]:
+    """Asks GKod's own fine-tuned model (Qwen2.5-Coder-1.5B with GKod's LoRA adapter) for a part, then compiles,
+    checks and draws what it wrote.
+
+    request is the part in plain words, like "a wall hook for a 20 mm towel rail". It goes to the GKod API's /make on
+    this machine with the site's own prompt, so the model gets what it was trained and scored on. Needs the API and
+    its model server running (see api/README.md). The answer is checked, never trusted: the picture and the report say
+    whether it compiled and is ready to print. Returns the picture (when it compiled), the report, which model wrote
+    it and how long it took, and the code.
+    """
+    _pick(view, VIEWS, "view")
+    _pick(printer, PRINTERS, "printer")
+    request = request.strip()
+    if not request or len(request) > MAX_REQUEST:
+        raise GkodError(f"Describe the part in 1 to {MAX_REQUEST} characters.")
+    answer = _ask_model(request)
+    text, model = answer.get("text"), answer.get("model", "gkod")
+    code = _code_in(text) if isinstance(text, str) else None
+    took = f"{model} answered in {answer.get('ms', 0) / 1000:.1f} s."
+    if code is None:
+        return [f"{took} Its answer had no OpenSCAD code:\n{(text or '')[:2000]}"]
+    compiled = _compile(code, None, stem="made")
+    if not compiled["ok"]:
+        return [f"{took} Its code did not compile: {compiled['error']}\n\nCode:\n{code}"]
+    report = _check(compiled["stl_path"], printer)
+    png, drawn = _render(compiled["stl_path"], view, mark_overhangs=True)
+    sizes = "\n".join(f"- {p['name']} = {p['value']:g} ({p.get('caption', 'no caption')}; {p['min']:g} to {p['max']:g})"
+                      for p in compiled["params"]) or "none"
+    text_out = (
+        f"{took} Compiled in {compiled['ms']} ms.\n{_one_line(report, view, True, drawn.get('grid', 10))}\n\n"
+        f"Named sizes:\n{sizes}\n\n{report['summary']}\n\nSTL: {compiled['stl_path']}\nPicture: {png}\n\nCode:\n{code}"
+    )
+    return [Image(data=png.read_bytes(), format="png"), text_out]
 
 
 @server.tool(structured_output=False)
