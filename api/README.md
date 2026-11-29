@@ -1,18 +1,19 @@
 # GKod backend
 
-A small Python service (package `gkod_api`) in front of the **parts library**: the parts the GKod part generator makes, each with its request, its OpenSCAD code, its facts and the results of compiling it and running the print checks. It is FastAPI on uvicorn, with PostgreSQL 17 and pgvector, reached through psycopg 3 and its connection pool. It runs on your own machine with Docker Compose; nothing here is deployed.
+A small Python service (package `gkod_api`) in front of the **parts library** and **our fine-tuned model**: the parts the GKod part generator makes, each with its request, its OpenSCAD code, its facts and the results of compiling it and running the print checks. It is FastAPI on uvicorn, with PostgreSQL 17 and pgvector, reached through psycopg 3 and its connection pool. It runs on your own machine with Docker Compose; nothing here is deployed.
 
 ## What it does today
 
 - **Keeps the parts library** in PostgreSQL. Plain SQL migrations in [migrations/](migrations/) build it; `python -m gkod_api.migrate` applies each one once.
 - **Loads the generator's output.** `python -m gkod_api.load` reads a `parts.jsonl` file in batches. A row that does not name the generator that made it is refused, so every part in the library can be traced to its source (details below). Loading the same file again adds nothing.
 - **Answers four read-only endpoints**: health, the parts with filters, one part, and counts.
+- **Puts our model behind `/make`** (29 Nov): the site sends its own words, the API passes them to the model server on the Mac and returns the answer. Details below.
 
 ## What comes later
 
 - **Day 7:** the train, valid and test split is filled in (the `split` column is there already, empty).
 - **Day 8:** embeddings of each request from a small Hugging Face model, stored in the `embedding` column (384 numbers, pgvector), and a search endpoint over them.
-- **Day 9:** the fine-tuned GKod model behind the API. The model server (mlx-lm) runs on the Mac itself, not in Docker; the API will call it.
+- **Day 9:** the fine-tuned GKod model behind the API: done, see "Our model" below.
 
 ## Run it with Docker Compose
 
@@ -61,8 +62,37 @@ Every answer is JSON. Every error is `{"error": "<plain words>"}`. The full sche
 | `GET /parts` | Parts in load order, without their code: `items`, `total` (matching the filters), `limit`, `offset`. Filters, combined with AND: `family`, `split` (`train`, `valid`, `test`, or `none` for not split yet), `compile_ok`, `checks_ok` (`true` or `false`) and `run`. `limit` is 1 to 200 (50 by default); `offset` starts at 0. |
 | `GET /parts/{id}` | One part: everything in the list, plus its seed, code, tree, facts, labels, `extra`, whether it has an embedding, and when it was loaded. 404 if there is no such part. |
 | `GET /stats` | Counts: `total`, `embedded`, `by_family`, `by_split`, `by_label` (true, false and unknown for `compile_ok` and `checks_ok`), and each run with its parts, refused rows and hashes. |
+| `POST /make` | Our model writes a part. Body: `{"system": ..., "user": ...}`, the site's own system prompt and request text (at most 8,000 and 32,000 characters). Answer: `text` (the model's answer; the site reads the code block out of it, compiles it and checks it), `model` (the adapter's name), `ms`, `prompt_tokens`, `generation_tokens`, `finish`. 503 when our model is off or not running, 429 while it works on another request, 504 after 180 seconds, 502 if the model server's answer cannot be read. |
+| `GET /make` | Whether `/make` can answer now: `model`, `on` (switched on here), `ready` (the model server answers within 1.5 seconds), `busy`. |
 
 Limits: a query string over 2 KB is refused (414), a request body over 64 KB is refused (413), and a bad filter gets a plain 422 (`run` must be a run name as the loader allows it, and `family` may not hold control characters). All SQL is parameterised. Each statement may run for 10 seconds. `/health` answers within 2 seconds even when the database is down or has stopped answering (paused, or the network path to it gone). Every other request gives up after the wait for a connection plus the statement time limit (15 seconds with the defaults) and answers 503.
+
+## Our model (`/make`)
+
+The model server is mlx-lm's own HTTP server (`mlx_lm.server`), started on the Mac itself, not in Docker, because
+mlx runs on Apple's GPU:
+
+```sh
+ml/scripts/serve-model.sh                      # run 1's picked adapter (step 699) on 127.0.0.1:8090
+ml/scripts/serve-model.sh adapters/<run>/at/<step> 8090
+```
+
+Then point the API at it: `GKOD_MODEL_URL=http://host.docker.internal:8090` from Docker Compose (set in `.env`), or
+`http://127.0.0.1:8090` when the API runs from your own shell, and `GKOD_MODEL_LABEL` to the adapter's name. Without
+`GKOD_MODEL_URL`, `/make` answers 503 and says so.
+
+What the API adds to the model server:
+
+- **The decoding the benchmark measured:** greedy (temperature 0), at most 1,024 new tokens, the model's own chat
+  template. The site builds the same system prompt and request text as the benchmark (`app/src/engine/prompts.ts`).
+- **One answer at a time.** A second request while the model works gets 429 at once; the lock is held until the model
+  server finishes, even if the caller went away. Each answer may take up to 180 seconds (`GKOD_MODEL_TIMEOUT`).
+- **Browser access only for the site:** `GKOD_ALLOWED_ORIGINS` (the live site and the local dev and preview servers by
+  default). A preflight from another page gets 403. A preflight that asks for private-network access (Chrome, when a
+  public page calls this computer) gets it. As with the bridge, the origin is all a browser shows, so every GitHub
+  Pages site of this account counts as the site; the API is local-only and `/make` costs only this Mac's time.
+- **The model server is not open to pages.** mlx-lm lets every web page read its answers by default; the script
+  starts it with `--allowed-origins none`, so only the API (server to server) can use it.
 
 ## Run from your own shell
 
@@ -100,7 +130,8 @@ CI runs the same tests against a pgvector service container, then builds the ima
 
 ## Files
 
-- `gkod_api/app.py`: the endpoints, the request limits and the plain error answers. `models.py`: the answer shapes.
+- `gkod_api/app.py`: the endpoints, the request limits, CORS and the plain error answers. `models.py`: the answer shapes.
+- `gkod_api/model.py`: the call to our model's server for `/make`.
 - `gkod_api/load.py`: the load command. `rows.py`: how one row is read and when it is refused.
 - `gkod_api/migrate.py`: the migrate command. `migrations/`: the SQL, numbered `0001_name.sql` and never edited once applied.
 - `gkod_api/db.py`, `settings.py`: connections and settings.

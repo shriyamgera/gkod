@@ -34,6 +34,7 @@ What works today:
 - **Tests, type checks and a build** run on every push, with a deploy to GitHub Pages from `main`. CI and the deploy also slice the examples, a cube, and a bar and a column as large as the print checks allow for every printer in the picker and check each file, and one Playwright test opens the test cube on the built site, slices it for the Kobra 2 Neo, downloads the file and checks it.
 
 - **Claude Code on the owner's Mac.** A second engine, "Claude Code (on this Mac)", hands the request to Claude Code through a small local bridge. It only works on a computer where the bridge runs; see [below](#claude-code-engine-on-your-own-mac).
+- **Our own model on the owner's Mac.** A third engine, "GKod model (on this Mac)", sends the request to the fine-tuned 1.5B model through the GKod API's `/make` (words only, no photos). It only works where the API and the model server run; see [api/README.md](api/README.md#our-model-make).
 
 The Gemini engine uses **your own free Gemini key**. It stays in your browser: in memory by default, or on your device only if you tick "Remember on this device". It is sent only to Google, in a request header. Parts you make are kept in the browser tab that made them. Gemini's output is shown to you only; it is never used to train the GKod model.
 
@@ -126,7 +127,8 @@ GKod returns **OpenSCAD code with named sizes**. Saying "make it 10 mm wider" ch
 | Local bridge | [FastAPI](https://fastapi.tiangolo.com) and [uvicorn](https://www.uvicorn.org) | MIT and BSD-3-Clause | In use (owner only) |
 | 3D viewer | [three.js](https://threejs.org) with [react-three-fiber](https://github.com/pmndrs/react-three-fiber) | MIT | In use |
 | Slicer | [Kiri:Moto](https://github.com/GridSpace/grid-apps) engine, built from a pinned commit | MIT | In use |
-| Training | [MLX LM](https://github.com/ml-explore/mlx-lm) | MIT | Planned |
+| Engine option on the owner's Mac | Our fine-tuned model: [Qwen2.5-Coder-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct) with our LoRA adapter, behind the GKod API | Apache-2.0 (base model) | In use (owner only) |
+| Training and the model server | [MLX LM](https://github.com/ml-explore/mlx-lm) | MIT | In use (on the Mac) |
 
 The print checks are our own code, in [checks/](checks/). The pieces that are in the site today are listed, with exact versions and source links, in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
