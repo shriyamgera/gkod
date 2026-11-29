@@ -323,6 +323,32 @@ def test_a_crashed_run_resumes_and_ends_where_an_unbroken_run_ends(tmp_path, mlx
     assert [r["loss"] for r in log_rows(broken, "train")] == pytest.approx([r["loss"] for r in log_rows(tmp_path / "whole", "train")], rel=1e-5)
 
 
+def test_a_second_round_starts_from_a_pinned_adapter_with_a_fresh_optimizer(tmp_path, mlx_cpu):
+    data = tf.make_data(tmp_path / "rows", tf.FakeTokenizer(every=1, vocab=97))
+    first = tmp_path / "first"
+    train_tiny(tiny_plan(data), data, first)
+    start = first / tr.checkpoint_name(4)
+    sha = tr.sha256_file(start)
+    config = tf.train_config()
+    config["train"]["init_adapter"] = str(start)
+    with pytest.raises(tr.PlanError, match="go together"):
+        tr.make_plan(config, json.loads((data / "meta.json").read_text()), {})
+    config["train"]["init_adapter_sha256"] = sha
+    plan = tr.make_plan(config, json.loads((data / "meta.json").read_text()), {})
+    assert plan.init_adapter == str(start) and plan.init_adapter_sha256 == sha
+    second = tmp_path / "second"
+    record = train_tiny(plan, data, second)
+    assert record["status"] == "finished"
+    # step 0 of the second round is the first run's last checkpoint: the same validation loss
+    assert log_rows(second, "val")[0]["loss"] == pytest.approx(log_rows(first, "val")[-1]["loss"], rel=1e-5)
+    begun = log_rows(second, "start")[0]
+    assert begun["init_adapter"] == str(start) and begun["init_adapter_sha256"] == sha
+    # a starting adapter that is not the pinned file is refused
+    config["train"]["init_adapter_sha256"] = "0" * 64
+    with pytest.raises(tr.PlanError, match="not the pinned"):
+        train_tiny(tr.make_plan(config, json.loads((data / "meta.json").read_text()), {}), data, tmp_path / "third")
+
+
 def test_a_resume_with_other_settings_is_refused(tmp_path, mlx_cpu):
     data = tf.make_data(tmp_path / "rows", tf.FakeTokenizer(every=1, vocab=97))
     out = tmp_path / "run"

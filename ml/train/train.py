@@ -123,6 +123,10 @@ class Plan:
     eval_every: int
     seed: int
     peak_memory_cap_gb: float
+    # a second round (the self-check run) starts from an earlier run's adapter, pinned by its sha256; the optimizer
+    # starts fresh
+    init_adapter: str | None = None
+    init_adapter_sha256: str | None = None
 
     def lora_parameters(self) -> dict:
         return {"rank": self.rank, "scale": self.scale, "dropout": self.dropout}
@@ -251,6 +255,10 @@ def make_plan(config: dict, meta: dict, overrides: dict | None = None) -> Plan:
     decay_to = float(train["decay_to"])
     if not 0 <= decay_to <= 1:
         raise PlanError("train.decay_to is a fraction of the peak learning rate, from 0 to 1")
+    init_adapter = train.get("init_adapter")
+    init_sha = train.get("init_adapter_sha256")
+    if bool(init_adapter) != bool(init_sha):
+        raise PlanError("train.init_adapter and train.init_adapter_sha256 go together: the starting adapter is pinned by its sha256")
     return Plan(
         name=str(config.get("name", "run")),
         model=str(model["path"]),
@@ -280,7 +288,25 @@ def make_plan(config: dict, meta: dict, overrides: dict | None = None) -> Plan:
         eval_every=eval_every,
         seed=int(train.get("seed", 0)),
         peak_memory_cap_gb=float(train.get("peak_memory_cap_gb", 0)),
+        init_adapter=str(init_adapter) if init_adapter else None,
+        init_adapter_sha256=str(init_sha) if init_sha else None,
     )
+
+
+def load_init_adapter(path: Path, sha256: str, names: set[str]) -> dict:
+    """An earlier run's LoRA weights to start from: the file must have the pinned sha256 and hold exactly this plan's
+    LoRA weights (same layers, rank and projections)."""
+    import mlx.core as mx
+
+    if not path.is_file():
+        raise PlanError(f"the starting adapter {path} does not exist")
+    got = hashlib.sha256(path.read_bytes()).hexdigest()
+    if got != sha256:
+        raise PlanError(f"the starting adapter {path.name} has sha256 {got}, not the pinned {sha256}")
+    loaded = mx.load(str(path))
+    if set(loaded) != names:
+        raise PlanError(f"{path.name} does not hold this plan's LoRA weights")
+    return loaded
 
 
 def lora_parameter_count(model_config: dict, num_layers: int, rank: int) -> int:
@@ -642,6 +668,11 @@ def run_training(
             optimizer.state["step"] = mx.array(start, mx.uint64)
             echo(f"resuming from step {start}: weights loaded; no optimizer state was saved there, so it starts fresh at the same schedule step")
         folder.log({"kind": "resume", "step": start, "time": segment["started"], "optimizer_state": state_file.is_file()})
+    elif plan.init_adapter:
+        loaded = load_init_adapter(repo_path(plan.init_adapter), plan.init_adapter_sha256, set(trainable))
+        model.load_weights(list(loaded.items()), strict=False)
+        echo(f"starting from {plan.init_adapter} (sha256 {plan.init_adapter_sha256[:12]}), with a fresh optimizer")
+        folder.log({"kind": "start", "step": 0, "time": segment["started"], "init_adapter": plan.init_adapter, "init_adapter_sha256": plan.init_adapter_sha256})
     else:
         folder.log({"kind": "start", "step": 0, "time": segment["started"]})
 
