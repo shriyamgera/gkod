@@ -62,8 +62,8 @@ def parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
 
     def split_args(q: argparse.ArgumentParser) -> None:
-        q.add_argument("--split", default="dev", choices=["dev", "test"])
-        q.add_argument("--final", action="store_true", help="the final run only: opens the test split")
+        q.add_argument("--split", default="dev", choices=["dev", "test", "real"])
+        q.add_argument("--final", action="store_true", help="the final run only: opens the test split and the real-world set")
         q.add_argument("--results", type=Path, default=RESULTS)
         q.add_argument("--sets", type=Path, default=SETS)
 
@@ -289,6 +289,7 @@ def headline(summary: dict) -> str:
         head,
         f"  right part    {pct(o['right_part'])}{ceiling(o)}",
         *([f"  good part     {pct(o['good_part'])} (overlap {o['good_part']['iou_threshold']:g} for creates; reported, never picks)"] if "good_part" in o else []),
+        *([f"  printable     {pct(o['printable_part'])} (compiles, print checks, a named size; reported, never picks)"] if "printable_part" in o else []),
         f"  compiles      {pct(o['compiles'])}",
         f"  print checks  {pct(o['checks_pass'])}",
         f"  stated sizes  {pct(o['stated_sizes_match'])} match ({o['stated_sizes_match']['prompts_with_nothing_measured']} with nothing measured)",

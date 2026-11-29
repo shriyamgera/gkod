@@ -1,5 +1,5 @@
-"""The frozen sets, as the benchmark reads them. The test split stays closed: nothing here opens a test file unless
-it is called with final=True, which only the day 10 run passes (as --final)."""
+"""The frozen sets, as the benchmark reads them. The test split and the real-world set stay closed: nothing here opens
+them unless it is called with final=True, which only the final run passes (as --final)."""
 
 from __future__ import annotations
 
@@ -8,12 +8,15 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from gkod_bench.paths import SETS, SETS_HASHES
+from gkod_bench.paths import REAL_HASHES, REAL_SETS, SETS, SETS_HASHES
 
 FROZEN = "The test split is frozen until the final run. Only the final run passes --final to read it."
-SPLITS = ("dev", "test")
+REAL_FROZEN = "The real-world set is scored only in the final run. Only the final run passes --final to read it."
+# real: 200 Thingiverse parts made by people (gkod_bench/realset.py), create prompts only, tier "real"
+SPLITS = ("dev", "test", "real")
+REAL_FILE = "real-1/test.jsonl"
 TASKS = ("create", "edit")
-TIERS = ("t1", "t2", "t3", "edit")
+TIERS = ("t1", "t2", "t3", "edit", "real")
 
 # The fixed few-shot examples, all from the train split. For each family (or edit kind), in this order, the first
 # row of train/<task>.jsonl that fits: a part with exactly one feature; an edit whose code A is at most 40 lines.
@@ -42,8 +45,10 @@ def check_open(split: str, final: bool = False) -> None:
     """Refuses the test split without final; refuses anything that is not a benchmark split."""
     if split == "test" and final is not True:
         raise SplitClosed(FROZEN)
+    if split == "real" and final is not True:
+        raise SplitClosed(REAL_FROZEN)
     if split not in SPLITS:
-        raise ValueError(f"The benchmark scores the dev or test split, not {split!r}.")
+        raise ValueError(f"The benchmark scores the dev or test split or the real-world set, not {split!r}.")
 
 
 def sha256_file(path: Path) -> str:
@@ -84,10 +89,14 @@ def order_key(item_id: str) -> str:
     return hashlib.sha256(item_id.encode()).hexdigest()
 
 
-def load_split(split: str, final: bool = False, sets_dir: Path = SETS, hashes: Path = SETS_HASHES, check_hashes: bool = True) -> tuple[list[Item], dict]:
+def load_split(split: str, final: bool = False, sets_dir: Path = SETS, hashes: Path = SETS_HASHES, check_hashes: bool = True,
+               real_dir: Path | None = None, real_hashes: Path | None = None) -> tuple[list[Item], dict]:
     """Every prompt of a split in the fixed order, and the sha256 of each file read. The guard runs before any
     file is touched."""
     check_open(split, final)
+    if split == "real":
+        # read at call time, so a test can point the module at its own set
+        return _load_real(real_dir or REAL_SETS, real_hashes or REAL_HASHES, check_hashes)
     items: list[Item] = []
     files = {}
     for task in TASKS:
@@ -99,6 +108,25 @@ def load_split(split: str, final: bool = False, sets_dir: Path = SETS, hashes: P
             items.append(Item(id=row["id"], task=task, tier=row["tier"], family=row["family"], row=row))
     items.sort(key=lambda item: order_key(item.id))
     return items, files
+
+
+def file_of(split: str, task: str) -> str:
+    """The set file a split's prompts of a task come from, as named in its hash list."""
+    return REAL_FILE if split == "real" else f"{split}/{task}.jsonl"
+
+
+def _load_real(real_dir: Path, real_hashes: Path, check_hashes: bool) -> tuple[list[Item], dict]:
+    """The real-world set: create prompts with no stated facts. Its reference's sha256 is kept under `reference`;
+    the scorer reads it from `labels`, as for the generated rows."""
+    digest = verify(real_dir, REAL_FILE, real_hashes) if check_hashes else sha256_file(real_dir / REAL_FILE)
+    items = []
+    for row in _read_jsonl(real_dir / REAL_FILE):
+        if row.get("split") != "real" or row.get("task") != "create":
+            raise ValueError(f"{REAL_FILE} holds a row that is not a real-world create prompt ({row.get('id')}).")
+        row = {**row, "labels": {"stl_sha256": (row.get("reference") or {}).get("stl_sha256")}}
+        items.append(Item(id=row["id"], task="create", tier="real", family=row["family"], row=row))
+    items.sort(key=lambda item: order_key(item.id))
+    return items, {REAL_FILE: digest}
 
 
 def fewshot(task: str, sets_dir: Path = SETS, hashes: Path = SETS_HASHES, check_hashes: bool = True) -> tuple[list[dict], dict]:

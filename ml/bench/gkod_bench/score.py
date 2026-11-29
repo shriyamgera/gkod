@@ -254,6 +254,23 @@ def good_part(scores: dict) -> dict:
     return right_part(scores, iou=GOOD_PART_IOU)
 
 
+PRINTABLE_GATES = ("compiles", "checks", "named_sizes")
+
+
+def printable_part(scores: dict) -> dict:
+    """What code can check on a request that states no sizes (the real-world set): the answer compiles, passes all
+    four print checks and has at least one named size for the sliders. Reported for every row; never picks. It says
+    nothing about whether the part is the one asked for; that needs right part, or a look at the picture."""
+    failed = []
+    if not scores.get("compiles"):
+        return {"ok": False, "failed": ["compiles"]}
+    if not scores.get("checks_pass"):
+        failed.append("checks")
+    if not ((scores.get("compile") or {}).get("params") or 0) >= 1:
+        failed.append("named_sizes")
+    return {"ok": not failed, "failed": failed}
+
+
 def right_part(scores: dict, iou: float | None = None) -> dict:
     """The strict score: the answer is the part that was asked for. True only when it compiles, passes all four print
     checks, passes every measured stated fact, overlaps the reference part by at least RIGHT_PART_IOU (best turn), has

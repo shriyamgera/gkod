@@ -8,7 +8,7 @@ from pathlib import Path
 from gkod_bench.data import check_open
 from gkod_bench.paths import RESULTS
 from gkod_bench.run import read_records, write_json
-from gkod_bench.score import good_part, right_part, stated_of, stated_strict_of
+from gkod_bench.score import good_part, printable_part, right_part, stated_of, stated_strict_of
 from gkod_bench.stats import paired_means, paired_rates
 from gkod_bench.summary import TIER_ORDER
 
@@ -17,6 +17,7 @@ BOOLEAN = {
     "right_part": lambda s: right_part(s)["ok"],
     # reported beside it, never picks
     "good_part": lambda s: good_part(s)["ok"],
+    "printable_part": lambda s: printable_part(s)["ok"],
     "compiles": lambda s: s["compiles"],
     "checks_pass": lambda s: s["checks_pass"],
     # a prompt with nothing measured counts as not matched here, the same on both sides

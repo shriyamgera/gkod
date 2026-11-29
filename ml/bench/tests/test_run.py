@@ -184,3 +184,31 @@ def test_the_test_split_is_refused_before_anything_runs(fake):
     with pytest.raises(SplitClosed):
         summarize_row("peek", "test", results=fake["results"])
     assert engine.calls == [] and not fake["results"].exists()
+
+
+def test_a_row_on_the_real_world_set_needs_final_and_reports_printable_parts(fake, tmp_path, monkeypatch):
+    from fake_set import plate
+
+    from gkod_bench import data
+
+    rows = [{"id": f"r1-0000000{i}", "split": "real", "task": "create", "tier": "real", "family": "real",
+             "request": f"A plate {50 + 10 * i} mm wide and 30 mm deep with 2 holes", "facts": [], "code": plate(50 + 10 * i),
+             "reference": {"stl_sha256": None}} for i in range(2)]
+    real = tmp_path / "real"
+    (real / "real-1").mkdir(parents=True)
+    (real / "real-1" / "test.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    import hashlib
+
+    digest = hashlib.sha256((real / "real-1" / "test.jsonl").read_bytes()).hexdigest()
+    (real / "real-1.sha256").write_text(f"{digest}  real-1/test.jsonl\n")
+    monkeypatch.setattr(data, "REAL_SETS", real)
+    monkeypatch.setattr(data, "REAL_HASHES", real / "real-1.sha256")
+    with pytest.raises(SplitClosed):
+        run_row(ScriptedEngine(echo_reference), "realrow", "real", **fake)
+    summary = run_row(ScriptedEngine(echo_reference), "realrow", "real", final=True, slider_ends=False, **fake)
+    assert summary["overall"]["prompts"] == 2 and list(summary["tiers"]) == ["real"]
+    assert summary["overall"]["printable_part"]["k"] == 2 and "guess_ceiling" not in summary["overall"]
+    records = read_records(fake["results"], "realrow", "real")
+    assert {r["tier"] for r in records} == {"real"} and all(r["scores"]["iou"] == 1.0 for r in records)
+    again = summarize_row("realrow", "real", final=True, results=fake["results"], sets_dir=fake["sets_dir"], hashes=fake["hashes"])
+    assert again["overall"]["printable_part"]["k"] == 2

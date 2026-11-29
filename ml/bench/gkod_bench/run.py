@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from gkod_bench import __version__, ceiling
-from gkod_bench.data import Item, check_open, fewshot, load_split
+from gkod_bench.data import Item, check_open, fewshot, file_of, load_split
 from gkod_bench.engines.base import Engine
 from gkod_bench.gkod import Gkod
 from gkod_bench.paths import REPO, RESULTS, SETS, SETS_HASHES
@@ -127,7 +127,7 @@ def _check_same_files(config: dict, files: dict) -> None:
 
 def _current(records: list[dict], files: dict) -> list[dict]:
     """The records whose prompt came from these set files (a record from another version of the set is left out)."""
-    return [r for r in records if r.get("data_sha256") is None or r["data_sha256"] == files.get(f"{r['split']}/{r['task']}.jsonl")]
+    return [r for r in records if r.get("data_sha256") is None or r["data_sha256"] == files.get(file_of(r["split"], r["task"]))]
 
 
 def expected_of(items: list[Item]) -> list[dict]:
@@ -235,7 +235,7 @@ def run_row(
                 "family": item.family,
                 "held_out_pair": item.row.get("held_out_pair"),
                 "source_tier": item.row.get("source_tier"),
-                "data_sha256": files[f"{split}/{item.task}.jsonl"],
+                "data_sha256": files[file_of(split, item.task)],
                 "prompt": msgs.record(),
                 "answer": answer.text,
                 "engine_error": answer.error,
@@ -285,7 +285,9 @@ def summarize_row(row: str, split: str, *, final: bool = False, results: Path = 
     config = json.loads(config_path.read_text())
     items, files = load_split(split, final, sets_dir, hashes)
     _check_same_files(config, files)
-    ceiling.ensure(results, split, items, files, sets_dir=sets_dir, hashes=hashes)
+    # the real-world set has no feature trees, so no guess ceiling
+    if split != "real":
+        ceiling.ensure(results, split, items, files, sets_dir=sets_dir, hashes=hashes)
     if config.get("tiers"):
         items = [i for i in items if i.tier in config["tiers"]]
     if config.get("subset"):

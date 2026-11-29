@@ -106,3 +106,27 @@ def test_the_real_fewshot_examples_are_train_rows_and_not_hook_or_clip():
         picked, record = fewshot(task)
         assert len(picked) == 3 and all(r["split"] == "train" for r in picked)
         assert not {"hook", "clip"} & set(record["families"])
+
+
+def test_the_real_world_set_is_closed_without_final_and_read_from_its_own_file(tmp_path, monkeypatch):
+    from gkod_bench import data
+    from gkod_bench.data import REAL_FROZEN
+
+    with pytest.raises(SplitClosed, match="real-world set is scored only in the final run"):
+        load_split("real", real_dir=tmp_path / "nowhere", real_hashes=tmp_path / "none.sha256")
+    assert "--final" in REAL_FROZEN
+    rows = [{"id": f"r1-{i:08d}", "split": "real", "task": "create", "tier": "real", "family": "real", "request": "Make a part: x.",
+             "facts": [], "code": "cube(1);", "reference": {"stl_sha256": f"s{i}"}} for i in range(5)]
+    (tmp_path / "real-1").mkdir()
+    (tmp_path / "real-1" / "test.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    digest = hashlib.sha256((tmp_path / "real-1" / "test.jsonl").read_bytes()).hexdigest()
+    (tmp_path / "real-1.sha256").write_text(f"{digest}  real-1/test.jsonl\n")
+    monkeypatch.setattr(data, "REAL_SETS", tmp_path)
+    monkeypatch.setattr(data, "REAL_HASHES", tmp_path / "real-1.sha256")
+    items, files = load_split("real", final=True)
+    assert files == {"real-1/test.jsonl": digest} and len(items) == 5
+    assert {(i.task, i.tier) for i in items} == {("create", "real")}
+    assert items[0].row["labels"] == {"stl_sha256": items[0].row["reference"]["stl_sha256"]}
+    (tmp_path / "real-1" / "test.jsonl").write_text(json.dumps(rows[0]) + "\n")
+    with pytest.raises(ValueError, match="frozen"):
+        load_split("real", final=True)

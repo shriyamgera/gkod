@@ -639,3 +639,12 @@ def test_good_part_against_the_picture_review():
         counts.setdefault(a["verdict"], {"pass": 0, "fail": 0})["pass" if good_part(a["scores"])["ok"] else "fail"] += 1
     assert counts == {"right": {"pass": 11, "fail": 0}, "wrong": {"pass": 5, "fail": 137}, "near miss": {"pass": 3, "fail": 0}}
 
+
+
+def test_printable_part_needs_a_compile_the_print_checks_and_a_named_size():
+    from gkod_bench.score import printable_part
+
+    ok = {"compiles": True, "checks_pass": True, "compile": {"params": 3}}
+    assert printable_part(ok) == {"ok": True, "failed": []}
+    assert printable_part({**ok, "checks_pass": False, "compile": {"params": 0}}) == {"ok": False, "failed": ["checks", "named_sizes"]}
+    assert printable_part({"compiles": False, "checks_pass": False, "compile": None}) == {"ok": False, "failed": ["compiles"]}

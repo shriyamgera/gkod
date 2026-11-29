@@ -8,10 +8,10 @@ from __future__ import annotations
 from collections import Counter
 
 from gkod_bench.ceiling import share
-from gkod_bench.score import GOOD_PART_IOU, RIGHT_PART_GATES, RIGHT_PART_IOU, good_part, right_part, stated_of, stated_strict_of
+from gkod_bench.score import GOOD_PART_IOU, RIGHT_PART_GATES, RIGHT_PART_IOU, good_part, printable_part, right_part, stated_of, stated_strict_of
 from gkod_bench.stats import mean_ci, median, rate
 
-TIER_ORDER = ("t1", "t2", "t3", "edit")
+TIER_ORDER = ("t1", "t2", "t3", "edit", "real")
 CEILING_NOTE = (
     "create prompts only: the share whose reference, made again with every size the request leaves out at its train "
     "median, still reaches the right-part overlap; not a hard limit, a better guesser can beat it"
@@ -30,7 +30,8 @@ def _right(records: list[dict]) -> dict:
 
 
 def _ceiling(records: list[dict], ceiling: dict | None) -> dict | None:
-    creates = [r for r in records if r["task"] == "create"]
+    # the real-world set has no feature trees to guess from, so it has no ceiling
+    creates = [r for r in records if r["task"] == "create" and r.get("tier") != "real"]
     if not creates:
         return None
     if ceiling is None:
@@ -57,6 +58,10 @@ def _group(records: list[dict], ceiling: dict | None = None) -> dict:
         **rate(sum(good_part(r["scores"])["ok"] for r in records), n),
         "iou_threshold": GOOD_PART_IOU,
         "note": "reported, never picks: right part's checks with the shape overlap lowered for creates (edits: right part)",
+    }
+    out["printable_part"] = {
+        **rate(sum(printable_part(r["scores"])["ok"] for r in records), n),
+        "note": "reported, never picks: compiles, passes the four print checks, has a named size; says nothing about the shape",
     }
     guessed = _ceiling(records, ceiling)
     if guessed is not None:
