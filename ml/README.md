@@ -883,6 +883,48 @@ on, almost every remaining miss is a part with the right sizes where the request
 median guess would miss those too, so the strict score sits near the guess ceiling (t1 24 right, ceiling 27). The
 real gaps are new families (none right; stated thicknesses and hole counts wrong) and overhangs.
 
+### The real-world test set (`gkod_bench realset`, made once on 29 Nov)
+
+```sh
+ml/.venv/bin/python -m gkod_bench realset --dry-run   # read and filter, print counts, write nothing
+ml/.venv/bin/python -m gkod_bench realset             # compile, check, write data/sets/real-1 (refuses if it exists)
+```
+
+200 Thingiverse Customizer parts made by people, from the
+[redcathode/thingiverse-openscad](https://huggingface.co/datasets/redcathode/thingiverse-openscad) dataset at revision
+`2b4206a`, so GKod has a score on real parts next to the program-made test set. The rules are the owner's (28 Nov) and
+the source check is in `research/gkod-real-data-sources.md`; the code is
+[gkod_bench/realset.py](bench/gkod_bench/realset.py).
+
+- **The Gemini-written column is never downloaded.** The parquet file is read with HTTP range requests: first exactly
+  its footer, then only the byte ranges of the 7 allowed columns (id, title, description, licence, creator, upload
+  date, code). Every range is checked against the `fakeprompt` chunks before it is fetched. Fetched: 18.1 MB of the
+  26.5 MB file, 0 bytes of the 8.1 MB `fakeprompt` column. The footer itself holds a short min/max sample of each
+  column; it is parsed in memory and never looked at or kept. A test writes a parquet file with a marker in the banned
+  column and checks the marker is in none of the fetched bytes.
+- **Rules, in order** (rows dropped, of 7,378): licence not CC BY, CC0 or BSD 4,023; more than one file 177; no
+  Customizer line (`name = number; // [`) 1,567; `include`/`use` 173; uploaded on or after 30 Nov 2022 132; same code
+  as an earlier upload 3. Pool: 1,303. The `scad` column holds each file under a `name.scad:` line inside a markdown
+  fence; both are taken off.
+- **Split by creator.** Creators in sha256 order of a fixed salt and their name; of each, the first 4 things in id
+  order are compiled and at most 2 stay. All 384 creators looked at are listed in `creators.txt`, so none of their
+  things can go into training later.
+- **Only printable references.** Each reference is compiled by the site's compiler and must pass all four print checks
+  at its default sizes: 200 of 541 did. The other 341: an overhang only 69, other print checks 61, `text()` (no font
+  in the site's compiler) 86, `minkowski()` (not allowed on the site) 49, other compile errors 76.
+- **Requests by rules, never by a model:** `Make a part: <title>. <first paragraph of the description>`, with HTML,
+  markdown and links taken out and paragraphs about print settings, thanks, updates or remixes skipped, cut at a
+  sentence end to at most 300 characters. 198 of 200 have a paragraph; median 186 characters.
+- **What is in it:** 172 creators, uploads 2011-2022, CC BY 185, CC0 10, BSD 5; the references have 1 to 32 named
+  sizes (median 7) and 12 to 1,016 lines (median 100).
+- **Locked:** `datagen/real-1.sha256` (in git) holds the sha256 of `test.jsonl`, `creators.txt` and
+  `attribution.csv`; the files are read-only and git-ignored. `attribution.csv` has the Thingiverse id, title,
+  creator, licence and URL of every part; it goes with any result made on the set.
+- **Clean room:** the builder prints counts only. Nobody who writes generator templates or few-shot examples reads the
+  rows. No model has seen them; the set is scored only in the final run, closed like the test split. The requests
+  state few sizes, so the real-world score will be what code can check (compiles, the print checks, named sizes),
+  plus a picture judge if one is added; overlap with the reference is reported only.
+
 ### The baseline rows, scored again (28 Nov)
 
 Both untrained rows were scored again from their saved answers with `rescore` (no model run), first when right part
