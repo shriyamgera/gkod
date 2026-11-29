@@ -168,7 +168,7 @@ def test_a_long_address_is_refused():
                                 "letter or digit."),
         ("/parts?run=fixture-run'--", 422, "run: a run name is up to 64 letters, digits, '.', '_' and '-', starting "
                                            "with a letter or digit."),
-        ("/nowhere", 404, "There is nothing at this address. Try /health, /parts, /parts/{id} or /stats."),
+        ("/nowhere", 404, "There is nothing at this address. Try /health, /parts, /parts/{id}, /stats or /make."),
     ],
 )
 def test_bad_requests_get_plain_errors_without_touching_the_database(path, status, error):

@@ -1,9 +1,10 @@
-"""The HTTP API in front of the parts library.
+"""The HTTP API in front of the parts library and our model.
 
     uvicorn gkod_api.app:app --host 127.0.0.1 --port 8000
 
-Read-only for now: health, the parts with filters, one part, and counts. Every answer is JSON, and every
-error is {"error": "<plain words>"}.
+Health, the parts with filters, one part, counts, and /make: our fine-tuned model writes a part (gkod_api/model.py).
+Every answer is JSON, and every error is {"error": "<plain words>"}. Web pages on the allowed origins may call it from
+a browser (CORS, with the private-network answer Chrome asks for when a public page calls this machine).
 """
 
 import asyncio
@@ -17,14 +18,28 @@ from fastapi import FastAPI, Path, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
+from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import __version__
+from . import model as model_server
 from .db import make_pool
 from .load import RUN_NAME
 from .migrate import latest_version
-from .models import Generator, Health, LabelCounts, Part, PartList, PartSummary, Problem, RunStats, Stats
+from .models import (
+    Generator,
+    Health,
+    LabelCounts,
+    MakeAnswer,
+    MakeRequest,
+    Part,
+    PartList,
+    PartSummary,
+    Problem,
+    RunStats,
+    Stats,
+)
 from .settings import Settings, get_settings
 
 log = logging.getLogger("uvicorn.error")
@@ -96,6 +111,51 @@ class _BodyTooLarge(Exception):
     pass
 
 
+class Cors:
+    """Lets the allowed web pages call the API from a browser. A preflight from an allowed page gets the methods and
+    headers the API takes, and the private-network yes when Chrome asks for it (a public page calling this machine);
+    from any other page it is refused. Answers to allowed pages carry Access-Control-Allow-Origin. Origins come from
+    the settings, read when the app starts."""
+
+    METHODS = "GET, POST"
+    HEADERS = "Content-Type"
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = dict(scope["headers"])
+        origin = headers.get(b"origin", b"").decode("latin-1")
+        settings = getattr(scope["app"].state, "settings", None)
+        allowed = bool(origin) and settings is not None and origin in settings.allowed_origins
+        if scope["method"] == "OPTIONS" and b"access-control-request-method" in headers:
+            if not allowed:
+                return await _plain(send, 403, "This web page may not call the GKod API.")
+            answer = {
+                "Access-Control-Allow-Origin": origin,
+                "Vary": "Origin",
+                "Access-Control-Allow-Methods": self.METHODS,
+                "Access-Control-Allow-Headers": self.HEADERS,
+                "Access-Control-Max-Age": "600",
+            }
+            if headers.get(b"access-control-request-private-network") == b"true":
+                answer["Access-Control-Allow-Private-Network"] = "true"
+            return await Response(status_code=204, headers=answer)(scope, receive, send)
+        if not allowed:
+            return await self.app(scope, receive, send)
+
+        async def send_with_origin(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                out = MutableHeaders(scope=message)
+                out["Access-Control-Allow-Origin"] = origin
+                out.append("Vary", "Origin")
+            await send(message)
+
+        await self.app(scope, receive, send_with_origin)
+
+
 class DatabaseTimeout(Exception):
     """The database did not answer within the time limit."""
 
@@ -153,6 +213,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.schema_expected = latest_version(s.migrations_dir)
         app.state.pool = make_pool(s)
         app.state.strays = set()
+        # our model answers one request at a time
+        app.state.model_lock = asyncio.Lock()
         # Start even if the database is down: /health then says so, and the pool keeps trying.
         await app.state.pool.open(wait=False)
         try:
@@ -169,6 +231,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.add_middleware(LimitRequestSize)
+    # outside the size limit, so its refusals carry the CORS header too
+    app.add_middleware(Cors)
     _add_error_handlers(app)
     _add_routes(app)
     return app
@@ -204,8 +268,8 @@ def _summary(row: dict) -> dict:
 def _add_routes(app: FastAPI) -> None:
     @app.get("/", include_in_schema=False)
     async def root() -> dict:
-        return {"name": "GKod API", "version": __version__, "endpoints": ["/health", "/parts", "/parts/{id}", "/stats"],
-                "docs": "/docs"}
+        return {"name": "GKod API", "version": __version__,
+                "endpoints": ["/health", "/parts", "/parts/{id}", "/stats", "/make"], "docs": "/docs"}
 
     @app.get("/health", response_model=Health, responses={503: {"model": Health, "description": "Not ready."}})
     async def health(request: Request, response: Response) -> Health:
@@ -297,6 +361,39 @@ def _add_routes(app: FastAPI) -> None:
         return Part(**_summary(row), **{k: row[k] for k in ("seed", "code", "tree", "facts", "labels", "extra",
                                                             "has_embedding", "created_at")})
 
+    @app.post("/make", response_model=MakeAnswer, responses={
+        422: {"model": Problem, "description": "The words are missing or too long."},
+        429: {"model": Problem, "description": "Our model is busy with another request."},
+        502: {"model": Problem, "description": "The model server's answer could not be read."},
+        503: {"model": Problem, "description": "Our model is not running."},
+        504: {"model": Problem, "description": "Our model took too long."},
+    })
+    async def make(request: Request, words: MakeRequest) -> MakeAnswer:
+        """Our fine-tuned model answers the site's words with OpenSCAD code (greedy, at most 1,024 new tokens).
+        One request at a time; a second one while it works is told to try again."""
+        s: Settings = request.app.state.settings
+        if not s.model_url:
+            raise HTTPException(503, "Our model is not switched on for this API (GKOD_MODEL_URL is not set).")
+        lock: asyncio.Lock = request.app.state.model_lock
+        if lock.locked():
+            raise HTTPException(429, "Our model is busy with another part. Try again in a moment.")
+        await lock.acquire()
+        work = asyncio.ensure_future(asyncio.to_thread(model_server.ask, s.model_url, words.system, words.user, s.model_timeout))
+
+        def finished(task: asyncio.Future) -> None:
+            # the lock is held until the model server is done, even if the caller went away
+            lock.release()
+            if not task.cancelled():
+                task.exception()
+
+        work.add_done_callback(finished)
+        try:
+            answer = await asyncio.shield(work)
+        except model_server.ModelError as error:
+            log.warning("model server: %s", error.message)
+            raise HTTPException(error.status, error.message) from None
+        return MakeAnswer(**answer, model=s.model_label)
+
     @app.get("/stats", response_model=Stats, responses={503: ERRORS[503]})
     async def stats(request: Request) -> Stats:
         """Counts of parts by family, split and label, and the runs they came from."""
@@ -336,7 +433,7 @@ def _add_error_handlers(app: FastAPI) -> None:
     async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
         message = exc.detail if isinstance(exc.detail, str) else "The request failed."
         if exc.status_code == 404 and message == "Not Found":
-            message = "There is nothing at this address. Try /health, /parts, /parts/{id} or /stats."
+            message = "There is nothing at this address. Try /health, /parts, /parts/{id}, /stats or /make."
         elif exc.status_code == 405:
             message = "This address does not take that method."
         return problem(exc.status_code, message, getattr(exc, "headers", None))

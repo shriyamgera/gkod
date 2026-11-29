@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 Split = Literal["train", "valid", "test"]
 
@@ -86,3 +86,22 @@ class Stats(BaseModel):
     by_split: dict[str, int] = Field(description="Parts per split; parts not split yet count as 'none'.")
     by_label: dict[str, LabelCounts] = Field(description="compile_ok and checks_ok: true, false or unknown.")
     runs: list[RunStats]
+
+
+class MakeRequest(BaseModel):
+    """The site's words for one request: its system prompt and the request text it builds (app/src/engine/prompts.ts)."""
+
+    model_config = ConfigDict(extra="forbid")
+    system: str = Field(min_length=1, max_length=8_000)
+    user: str = Field(min_length=1, max_length=32_000)
+
+
+class MakeAnswer(BaseModel):
+    """Our model's answer, as text: the site reads the code block out of it, compiles and checks it."""
+
+    text: str
+    model: str
+    ms: float
+    prompt_tokens: int | None = None
+    generation_tokens: int | None = None
+    finish: str | None = None
