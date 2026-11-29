@@ -7,6 +7,7 @@ import math
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Annotated, Any
@@ -50,7 +51,8 @@ server = MCPServer(
         "flat and has no overhang steeper than 45 degrees that would sag. Pictures show the part on a 10 mm bed "
         "grid (coarser for a part far too big to print) with its size in mm; faces that would sag are orange. minkowski() and text() are not supported: "
         "round corners with hull(). The default printer is an Anycubic Kobra 2 Neo (220 x 220 x 250 mm). "
-        "make_part asks GKod's own fine-tuned model for a part; it needs the GKod API and its model server running."
+        "make_part asks GKod's own fine-tuned model for a part; it needs the GKod API and its model server running. "
+        "search_parts finds training parts like a request in the GKod API's parts library, with their code."
     ),
 )
 
@@ -293,6 +295,36 @@ def make_part(request: str, view: View = "iso", printer: Printer = "kobra2neo") 
         f"Named sizes:\n{sizes}\n\n{report['summary']}\n\nSTL: {compiled['stl_path']}\nPicture: {png}\n\nCode:\n{code}"
     )
     return [Image(data=png.read_bytes(), format="png"), text_out]
+
+
+@server.tool()
+def search_parts(request: str, k: int = 3, family: str | None = None, with_code: bool = True) -> dict[str, Any]:
+    """Finds the parts in GKod's training library whose requests are closest in meaning to a request, closest first.
+
+    Uses the GKod API's /search on this machine (BAAI/bge-small-en-v1.5 embeddings in PostgreSQL with pgvector). Only
+    training parts are searched. k is 1 to 20; family limits it to one family (for example "hook"); with_code also
+    gives each part's OpenSCAD code, a worked example to start from. Returns each part's id, family, request,
+    similarity (cosine, -1 to 1) and, with with_code, its code.
+    """
+    request = request.strip()
+    if not request or len(request) > 500:
+        raise GkodError("Describe the part in 1 to 500 characters.")
+    if not 1 <= k <= 20:
+        raise GkodError("k is 1 to 20.")
+    query = urllib.parse.urlencode({"q": request, "k": k, "code": "true" if with_code else "false", **({"family": family} if family else {})})
+    try:
+        with urllib.request.urlopen(f"{API_URL}/search?{query}", timeout=60) as response:
+            found = json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        try:
+            said = json.loads(error.read()).get("error")
+        except (ValueError, AttributeError):
+            said = None
+        raise GkodError(f"The GKod API answered {error.code}: {said or 'no message'}") from None
+    except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
+        raise GkodError(f"The GKod API is not answering at {API_URL}. Start it (see api/README.md).") from None
+    keep = ("id", "family", "request", "similarity") + (("code",) if with_code else ())
+    return {"query": found.get("query"), "model": found.get("model"), "parts": [{k2: item.get(k2) for k2 in keep} for item in found.get("items", [])]}
 
 
 @server.tool(structured_output=False)

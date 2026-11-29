@@ -7,7 +7,7 @@ from mcp import Client, StdioServerParameters
 
 from gkod_mcp.paths import REPO
 
-TOOLS = {"list_examples", "compile_part", "check_part", "render_part", "preview_example", "make_part"}
+TOOLS = {"list_examples", "compile_part", "check_part", "render_part", "preview_example", "make_part", "search_parts"}
 FIXTURE = REPO / "checks" / "test" / "fixtures" / "cable_clip.stl"
 
 
