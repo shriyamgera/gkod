@@ -29,7 +29,8 @@ def default_row(args: argparse.Namespace) -> str:
     trained = "-" + Path(args.adapter).name if args.adapter else ""
     subset = f"-{args.subset}" if getattr(args, "subset", None) else ""
     batch = f"-b{args.batch}" if getattr(args, "batch", 1) > 1 else ""
-    return f"local-{name}{trained}-{args.shots}shot{subset}{batch}"
+    rag = f"-rag{args.rag}" if getattr(args, "rag", 0) else ""
+    return f"local-{name}{trained}-{args.shots}shot{rag}{subset}{batch}"
 
 
 def make_engine(args: argparse.Namespace):
@@ -72,6 +73,8 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--row", help="the row's name (default from the engine, model and shots)")
     split_args(r)
     r.add_argument("--shots", type=int, default=0, choices=[0, 3], help="0, or the 3 fixed train examples")
+    r.add_argument("--rag", type=int, default=0, help="with --shots 3: each create gets the K train parts the GKod API's search finds as its examples")
+    r.add_argument("--rag-api", default=None, help="the GKod API for --rag (default http://127.0.0.1:8000)")
     r.add_argument("--limit", type=int, help="run at most this many prompts now (the rest on a later run)")
     r.add_argument("--tiers", help="only these tiers, e.g. t1,t3 (a row keeps the tiers it began with)")
     r.add_argument("--model", help="local: model folder; gemini: model id; claude-code: model name")
@@ -174,6 +177,8 @@ def main(argv: list[str] | None = None) -> int:
                     slider_ends=not args.no_slider_ends,
                     subset=load_subset(args.subset) if args.subset else None,
                     picture=picture_of(args),
+                    rag=args.rag,
+                    rag_api=args.rag_api,
                 )
             finally:
                 engine.close()

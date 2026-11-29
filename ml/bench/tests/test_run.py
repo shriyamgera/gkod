@@ -212,3 +212,43 @@ def test_a_row_on_the_real_world_set_needs_final_and_reports_printable_parts(fak
     assert {r["tier"] for r in records} == {"real"} and all(r["scores"]["iou"] == 1.0 for r in records)
     again = summarize_row("realrow", "real", final=True, results=fake["results"], sets_dir=fake["sets_dir"], hashes=fake["hashes"])
     assert again["overall"]["printable_part"]["k"] == 2
+
+
+def test_a_rag_row_gives_each_create_the_parts_the_search_found(fake):
+    from fake_set import plate
+
+    asked = []
+
+    def fetch(api, text, k):
+        asked.append((api, text, k))
+        return {"query": text, "model": "BAAI/bge-small-en-v1.5", "items": [
+            {"id": 10 + i, "run_id": "v1-train", "part_index": i, "split": "train", "family": "plate", "request": f"A plate {40 + i} mm wide",
+             "code": plate(40 + i), "similarity": 0.9 - i / 10} for i in range(k)]}
+
+    engine = ScriptedEngine(echo_reference)
+    summary = run_row(engine, "rag", "dev", shots=3, rag=2, rag_api="http://api", rag_fetch=fetch, slider_ends=False, **fake)
+    assert summary["done"] == 4
+    creates = [m for m in engine.calls if m.user.startswith("Make this part:")]
+    edits = [m for m in engine.calls if not m.user.startswith("Make this part:")]
+    assert len(asked) == 3 and {a[0] for a in asked} == {"http://api"} and {a[2] for a in asked} == {2}
+    # two found examples (a request and its code each) before the request
+    assert all(len(m.turns) == 5 and m.shots == ("v1-train#0", "v1-train#1") for m in creates)
+    assert "A plate 40 mm wide" in creates[0].turns[0]["content"]
+    # edits keep the 3 fixed edit examples
+    assert all(len(m.turns) == 7 and m.shots == ("tre-size", "tre-add", "tre-remove") for m in edits)
+    config = json.loads((row_dir(fake["results"], "rag", "dev") / "run.json").read_text())
+    assert config["rag"] == {"k": 2, "model": "BAAI/bge-small-en-v1.5", "runs": ["v1-train"], "api": "http://api"}
+    record = next(r for r in read_records(fake["results"], "rag", "dev") if r["task"] == "create")
+    assert [n["part"] for n in record["rag"]] == ["v1-train#0", "v1-train#1"] and record["rag"][0]["similarity"] == 0.9
+    with pytest.raises(ValueError, match="RAG row uses --shots 3"):
+        run_row(engine, "rag0", "dev", shots=0, rag=2, rag_fetch=fetch, **fake)
+
+
+def test_a_rag_row_stops_on_a_part_that_is_not_from_train(fake):
+    from gkod_bench.rag import RagError
+
+    def fetch(api, text, k):
+        return {"model": "m", "items": [{"id": 1, "run_id": "x", "part_index": 0, "split": "valid", "request": "r", "code": "c", "similarity": 1.0}] * k}
+
+    with pytest.raises(RagError, match="not a train part"):
+        run_row(ScriptedEngine(echo_reference), "ragbad", "dev", shots=3, rag=1, rag_fetch=fetch, **fake)

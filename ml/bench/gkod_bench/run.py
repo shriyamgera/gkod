@@ -159,10 +159,15 @@ def run_row(
     workers: int = 4,
     slider_ends: bool = True,
     max_errors: int = 3,
+    rag: int = 0,
+    rag_api: str | None = None,
+    rag_fetch: Callable[[str, str, int], dict] | None = None,
     log: Callable[[str], None] = say,
 ) -> dict:
     """`subset` (a fixed list of dev prompt ids, see subsets.py) runs only those prompts; the row keeps the list.
-    `picture` sends every create prompt with pictures made by that source (a picture row)."""
+    `picture` sends every create prompt with pictures made by that source (a picture row). `rag` k > 0 gives each
+    create prompt the k train parts found by the GKod API's search as its examples (see rag.py; needs shots=3, whose
+    edit examples stay)."""
     check_open(split, final)
     if shots not in (0, 3):
         raise ValueError("Rows are zero-shot or use the 3 fixed examples.")
@@ -172,6 +177,8 @@ def run_row(
         raise ValueError("A picture row is zero-shot only.")
     if picture is not None and not getattr(engine, "takes_images", False):
         raise ValueError(f"The {engine.kind} engine cannot take a picture.")
+    if rag and (shots != 3 or picture is not None or engine.with_tools):
+        raise ValueError("A RAG row uses --shots 3 (its edits keep the fixed examples), with no picture and no tools.")
     items, files = load_split(split, final, sets_dir, hashes)
     if tiers:
         items = [i for i in items if i.tier in tiers]
@@ -195,7 +202,17 @@ def run_row(
             # drawn before any prompt is asked, so a part that cannot be drawn stops the row before it starts
             folder = picture.folder(results, split)
             pictures = {i.id: picture.make(gkod, i, folder) for i in todo if i.task == "create"}
-        messages = build(gkod, todo or items[:1], shot_rows, pictures)
+        rag_rows, rag_notes, rag_info = {}, {}, None
+        if rag:
+            from gkod_bench import rag as rag_mod
+
+            kwargs = {"fetch": rag_fetch} if rag_fetch is not None else {}
+            rag_rows, rag_notes, rag_info = rag_mod.retrieve(todo or items[:1], rag, rag_api or rag_mod.API_URL, **kwargs)
+            if not rag_info["model"]:
+                # nothing left to run: the saved settings are kept as they are
+                rag_info = (json.loads(config_path.read_text()).get("rag") if config_path.exists() else None) or rag_info
+            rag_info = {k: v for k, v in rag_info.items() if k != "api"} | {"api": rag_api or rag_mod.API_URL}
+        messages = build(gkod, todo or items[:1], shot_rows, pictures, per_item=rag_rows)
         any_messages = next(iter(messages.values()))
         config = {
             "row": row,
@@ -207,6 +224,7 @@ def run_row(
             "tiers": list(tiers) if tiers else None,
             "subset": subset.record() if subset is not None else None,
             "picture": picture.settings() if picture is not None else None,
+            **({"rag": rag_info} if rag else {}),
             "data": {"dir": str(sets_dir.relative_to(REPO)) if sets_dir.is_relative_to(REPO) else str(sets_dir), "files": files},
             "scoring": {"printer": gkod.printer, "size_tolerance_mm": 0.5, "slider_ends": slider_ends, "compile_limit_s": 10},
             "harness": harness_source(),
@@ -237,6 +255,7 @@ def run_row(
                 "source_tier": item.row.get("source_tier"),
                 "data_sha256": files[file_of(split, item.task)],
                 "prompt": msgs.record(),
+                **({"rag": rag_notes[item.id]} if item.id in rag_notes else {}),
                 "answer": answer.text,
                 "engine_error": answer.error,
                 "engine_meta": answer.meta,

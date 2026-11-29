@@ -57,11 +57,14 @@ def answer_of(task: str, row: dict) -> str:
     return row["code"] if task == "create" else row["b"]["code"]
 
 
-def build(gkod: Gkod, items: list[Item], shots: dict[str, list[dict]] | None = None, pictures: dict[str, list[dict]] | None = None) -> dict[str, Messages]:
+def build(gkod: Gkod, items: list[Item], shots: dict[str, list[dict]] | None = None, pictures: dict[str, list[dict]] | None = None,
+          per_item: dict[str, list[dict]] | None = None) -> dict[str, Messages]:
     """Messages for every item, keyed by id. `shots` maps a task to its fixed examples (empty for zero-shot).
-    `pictures` maps a create item's id to the pictures that go with it (a picture row, zero-shot only)."""
+    `pictures` maps a create item's id to the pictures that go with it (a picture row, zero-shot only). `per_item`
+    maps a create item's id to its own examples (found by search, see rag.py), used in place of the fixed ones."""
     shots = shots or {}
     pictures = pictures or {}
+    per_item = per_item or {}
     if pictures and shots:
         raise ValueError("A picture goes with a zero-shot create only.")
     for item in items:
@@ -70,7 +73,8 @@ def build(gkod: Gkod, items: list[Item], shots: dict[str, list[dict]] | None = N
     jobs = [{"op": "prompt", "request": request_of(item.task, item.row, image=bool(pictures.get(item.id)))} for item in items]
     shot_jobs = {task: [{"op": "prompt", "request": request_of(task, r), "answer": answer_of(task, r)} for r in rows] for task, rows in shots.items()}
     flat = [j for js in shot_jobs.values() for j in js]
-    replies = gkod.run(jobs + flat)
+    item_jobs = {iid: [{"op": "prompt", "request": request_of("create", r), "answer": answer_of("create", r)} for r in rows] for iid, rows in per_item.items()}
+    replies = gkod.run(jobs + flat + [j for js in item_jobs.values() for j in js])
     for reply in replies:
         if "system" not in reply:
             raise RuntimeError(f"gkod batch could not word a prompt: {reply.get('error')}")
@@ -86,12 +90,20 @@ def build(gkod: Gkod, items: list[Item], shots: dict[str, list[dict]] | None = N
             turns += [{"role": "user", "content": reply["user"]}, {"role": "assistant", "content": reply["answer"]}]
         shot_turns[task] = turns
         at += len(js)
+    item_turns: dict[str, list[dict]] = {}
+    for iid, js in item_jobs.items():
+        turns = []
+        for reply in replies[at : at + len(js)]:
+            turns += [{"role": "user", "content": reply["user"]}, {"role": "assistant", "content": reply["answer"]}]
+        item_turns[iid] = turns
+        at += len(js)
     out = {}
     for item, reply in zip(items, replies[: len(jobs)]):
-        ids = tuple(r["id"] for r in shots.get(item.task, []))
+        own = item.id in per_item
+        ids = tuple(r["id"] for r in (per_item[item.id] if own else shots.get(item.task, [])))
         out[item.id] = Messages(
             system=system,
-            turns=[*shot_turns.get(item.task, []), {"role": "user", "content": reply["user"]}],
+            turns=[*(item_turns[item.id] if own else shot_turns.get(item.task, [])), {"role": "user", "content": reply["user"]}],
             shots=ids,
             images=tuple(pictures.get(item.id) or ()),
         )
