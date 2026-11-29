@@ -129,6 +129,7 @@ GKod returns **OpenSCAD code with named sizes**. Saying "make it 10 mm wider" ch
 | Slicer | [Kiri:Moto](https://github.com/GridSpace/grid-apps) engine, built from a pinned commit | MIT | In use |
 | Engine option on the owner's Mac | Our fine-tuned model: [Qwen2.5-Coder-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct) with our LoRA adapter, behind the GKod API | Apache-2.0 (base model) | In use (owner only) |
 | Training and the model server | [MLX LM](https://github.com/ml-explore/mlx-lm) | MIT | In use (on the Mac) |
+| Search by meaning (API) | [fastembed](https://github.com/qdrant/fastembed) with [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5), [pgvector](https://github.com/pgvector/pgvector) in PostgreSQL | Apache-2.0, MIT, PostgreSQL | In use (local backend) |
 
 The print checks are our own code, in [checks/](checks/). The pieces that are in the site today are listed, with exact versions and source links, in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

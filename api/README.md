@@ -7,12 +7,13 @@ A small Python service (package `gkod_api`) in front of the **parts library** an
 - **Keeps the parts library** in PostgreSQL. Plain SQL migrations in [migrations/](migrations/) build it; `python -m gkod_api.migrate` applies each one once.
 - **Loads the generator's output.** `python -m gkod_api.load` reads a `parts.jsonl` file in batches. A row that does not name the generator that made it is refused, so every part in the library can be traced to its source (details below). Loading the same file again adds nothing.
 - **Answers four read-only endpoints**: health, the parts with filters, one part, and counts.
+- **Searches by meaning** (29 Nov): the requests of the train parts are embedded with BAAI/bge-small-en-v1.5 (fastembed, ONNX Runtime on the CPU) and stored in pgvector; `GET /search` finds the train parts closest to a text. Details below.
 - **Puts our model behind `/make`** (29 Nov): the site sends its own words, the API passes them to the model server on the Mac and returns the answer. Details below.
 
 ## What comes later
 
 - **Day 7:** the train, valid and test split is filled in (the `split` column is there already, empty).
-- **Day 8:** embeddings of each request from a small Hugging Face model, stored in the `embedding` column (384 numbers, pgvector), and a search endpoint over them.
+- **Day 8:** embeddings of each request from a small Hugging Face model, stored in the `embedding` column (384 numbers, pgvector), and a search endpoint over them: done on 29 Nov, see "Search by meaning" below.
 - **Day 9:** the fine-tuned GKod model behind the API: done, see "Our model" below.
 
 ## Run it with Docker Compose
@@ -62,10 +63,34 @@ Every answer is JSON. Every error is `{"error": "<plain words>"}`. The full sche
 | `GET /parts` | Parts in load order, without their code: `items`, `total` (matching the filters), `limit`, `offset`. Filters, combined with AND: `family`, `split` (`train`, `valid`, `test`, or `none` for not split yet), `compile_ok`, `checks_ok` (`true` or `false`) and `run`. `limit` is 1 to 200 (50 by default); `offset` starts at 0. |
 | `GET /parts/{id}` | One part: everything in the list, plus its seed, code, tree, facts, labels, `extra`, whether it has an embedding, and when it was loaded. 404 if there is no such part. |
 | `GET /stats` | Counts: `total`, `embedded`, `by_family`, `by_split`, `by_label` (true, false and unknown for `compile_ok` and `checks_ok`), and each run with its parts, refused rows and hashes. |
+| `GET /search` | The train parts whose requests are closest in meaning to `q` (1 to 500 characters), closest first: `query`, `model`, and `items` (each part's summary plus `similarity`, the cosine similarity, and with `code=true` its code). `k` is 1 to 20 (5 by default); `family` keeps one family. Only the train split is searched. 503 if the search model cannot be loaded. |
 | `POST /make` | Our model writes a part. Body: `{"system": ..., "user": ...}`, the site's own system prompt and request text (at most 8,000 and 32,000 characters). Answer: `text` (the model's answer; the site reads the code block out of it, compiles it and checks it), `model` (the adapter's name), `ms`, `prompt_tokens`, `generation_tokens`, `finish`. 503 when our model is off or not running, 429 while it works on another request, 504 after 180 seconds, 502 if the model server's answer cannot be read. |
 | `GET /make` | Whether `/make` can answer now: `model`, `on` (switched on here), `ready` (the model server answers within 1.5 seconds), `busy`. |
 
 Limits: a query string over 2 KB is refused (414), a request body over 64 KB is refused (413), and a bad filter gets a plain 422 (`run` must be a run name as the loader allows it, and `family` may not hold control characters). All SQL is parameterised. Each statement may run for 10 seconds. `/health` answers within 2 seconds even when the database is down or has stopped answering (paused, or the network path to it gone). Every other request gives up after the wait for a connection plus the statement time limit (15 seconds with the defaults) and answers 503.
+
+## Search by meaning (`/search`)
+
+```sh
+api/.venv/bin/python -m gkod_api.migrate                       # 0002 adds embedding_model and an HNSW index
+api/.venv/bin/python -m gkod_api.load data/sets/v1/train/create.jsonl --run v1-train --no-manifest
+api/.venv/bin/python -m gkod_api.split --run v1-train          # the rows' own split field into the split column
+api/.venv/bin/python -m gkod_api.embed --run v1-train          # fills the embeddings that are missing
+```
+
+- **Model:** BAAI/bge-small-en-v1.5 through fastembed (ONNX Runtime, CPU): 384 numbers per text, unit length, no
+  instruction prefix, since the parts' requests and the search text are both short requests. `embedding_model`
+  keeps its name; a check makes both columns empty or both filled.
+- **Index:** pgvector HNSW on cosine distance. `/search` orders by `embedding <=> query`, then id.
+- **Train only.** `/search` reads `split = 'train'` and nothing else, and only the train split is loaded, so no dev
+  or test part can reach a search result or a RAG prompt. `gkod_api.split` copies each row's own split (`dev` is
+  stored as `valid`) and refuses names it does not know.
+- **Measured (29 Nov, on the Mac while a training run used the GPU):** 6,000 train requests embedded in 4 minutes;
+  the 300 dev create requests searched in 10 seconds. A trained family's request finds three parts of its own family;
+  a new family's request finds the nearest known ones (a comb finds channels and clips).
+- **Docker:** the image fetches the model at build time (`FASTEMBED_CACHE_PATH=/opt/fastembed`) and runs with
+  `HF_HUB_OFFLINE=1`, so the API needs no network for it; checked on the read-only, no-capabilities container. The
+  image grew from 248 MB to 653 MB (ONNX Runtime, numpy and the 64 MB model).
 
 ## Our model (`/make`)
 
@@ -132,6 +157,7 @@ CI runs the same tests against a pgvector service container, then builds the ima
 
 - `gkod_api/app.py`: the endpoints, the request limits, CORS and the plain error answers. `models.py`: the answer shapes.
 - `gkod_api/model.py`: the call to our model's server for `/make`.
+- `gkod_api/embed.py`, `split.py`: the embed and split commands; `migrations/0002_search.sql`: the search columns and index.
 - `gkod_api/load.py`: the load command. `rows.py`: how one row is read and when it is refused.
 - `gkod_api/migrate.py`: the migrate command. `migrations/`: the SQL, numbered `0001_name.sql` and never edited once applied.
 - `gkod_api/db.py`, `settings.py`: connections and settings.

@@ -887,6 +887,21 @@ on, almost every remaining miss is a part with the right sizes where the request
 median guess would miss those too, so the strict score sits near the guess ceiling (t1 24 right, ceiling 27). The
 real gaps are new families (none right; stated thicknesses and hole counts wrong) and overhangs.
 
+### Examples found by search (`--rag K`, built 29 Nov)
+
+```sh
+ml/.venv/bin/python -m gkod_bench run --engine local --shots 3 --rag 3      # needs the GKod API with the train split embedded
+```
+
+A RAG row gives each create prompt the K train parts whose requests are closest in meaning, found by the GKod API's
+`/search` (BAAI/bge-small-en-v1.5 embeddings in pgvector, train split only; see api/README.md), as its examples, in
+place of the 3 fixed create examples ([gkod_bench/rag.py](bench/gkod_bench/rag.py)). Edits keep the 3 fixed edit
+examples, so against the 3-shot row the only change is which create examples come first. Each record keeps what was
+found (the part as `run#index`, its family, the similarity); the row keeps K, the API, the embedding model and the runs
+searched. A hit that is not a train part with code stops the row. Retrieval on dev: for every t1 and t2 prompt the
+three parts come from its own family; for t3 (families no train part has) they come from the nearest known families.
+The row itself has not run yet: it needs the GPU (about 2 hours for the untrained model on full dev).
+
 ### The real-world test set (`gkod_bench realset`, made once on 29 Nov)
 
 ```sh
