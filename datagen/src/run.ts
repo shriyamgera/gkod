@@ -109,7 +109,7 @@ export function plan(seed: number, index: number, generator: Source): Planned {
 
 const AXES = { x: 0, y: 1, z: 2 } as const;
 
-function factsMatch(facts: Fact[], size: number[]): boolean {
+export function factsMatch(facts: Fact[], size: number[]): boolean {
   return facts.every((fact) => {
     if (!fact.axis) return true;
     const axes = fact.axis === 'xy' ? (['x', 'y'] as const) : [fact.axis];
