@@ -130,3 +130,27 @@ def test_the_real_world_set_is_closed_without_final_and_read_from_its_own_file(t
     (tmp_path / "real-1" / "test.jsonl").write_text(json.dumps(rows[0]) + "\n")
     with pytest.raises(ValueError, match="frozen"):
         load_split("real", final=True)
+
+
+def test_practice_requests_are_open_and_read_from_their_own_set(tmp_path, monkeypatch):
+    from gkod_bench import data
+
+    rows = [{"id": f"s106-{i:06d}", "split": "practice", "tier": "practice", "family": "plate", "request": "Make a plate.",
+             "facts": [], "code": "cube(1);", "labels": {"stl_sha256": f"s{i}"}} for i in range(4)]
+    (tmp_path / "practice").mkdir()
+    (tmp_path / "practice" / "create.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    digest = hashlib.sha256((tmp_path / "practice" / "create.jsonl").read_bytes()).hexdigest()
+    (tmp_path / "practice.sha256").write_text(f"{digest}  practice/create.jsonl\n")
+    monkeypatch.setattr(data, "PRACTICE_SETS", tmp_path)
+    monkeypatch.setattr(data, "PRACTICE_HASHES", tmp_path / "practice.sha256")
+    items, files = load_split("practice")
+    assert files == {"practice/create.jsonl": digest} and len(items) == 4
+    assert {(i.task, i.tier) for i in items} == {("create", "practice")}
+    bad = {**rows[0], "split": "train"}
+    (tmp_path / "practice" / "create.jsonl").write_text(json.dumps(bad) + "\n")
+    with pytest.raises(ValueError, match="frozen"):
+        load_split("practice")
+    digest = hashlib.sha256((tmp_path / "practice" / "create.jsonl").read_bytes()).hexdigest()
+    (tmp_path / "practice.sha256").write_text(f"{digest}  practice/create.jsonl\n")
+    with pytest.raises(ValueError, match="not a practice request"):
+        load_split("practice")

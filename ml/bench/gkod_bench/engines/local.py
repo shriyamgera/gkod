@@ -56,10 +56,10 @@ class LocalEngine:
     kind = "local"
     with_tools = False
 
-    def __init__(self, model: Path = LOCAL_MODEL, adapter: Path | None = None, max_tokens: int = MAX_TOKENS, temperature: float = 0.0, seed: int = 0, batch_size: int = 1):
+    def __init__(self, model: Path = LOCAL_MODEL, adapter: Path | None = None, max_tokens: int = MAX_TOKENS, temperature: float = 0.0, seed: int = 0, batch_size: int = 1, sampling_batch_ok: bool = False):
         if batch_size < 1:
             raise ValueError("The batch size is 1 (one prompt at a time) or more.")
-        if batch_size > 1 and temperature:
+        if batch_size > 1 and temperature and not sampling_batch_ok:
             raise ValueError("Batched answers are for greedy decoding only: with a temperature the random draws depend on the batch.")
         model = Path(model)
         weights = model / "model.safetensors"
@@ -102,6 +102,10 @@ class LocalEngine:
             # only when batched, so plain rows keep the settings they always had
             self._settings["batch_size"] = batch_size
             self._settings["generation"] = f"mlx-lm batch_generate, up to {batch_size} prompts at once"
+            if temperature:
+                # practice requests only: the draws depend on the batch, so the answers are kept exactly as made
+                self._settings["sampling"] = "batched: random draws seeded per batch (seed + batch number); not the same draws as one at a time"
+        self._batches = 0
 
     def settings(self) -> dict:
         return dict(self._settings)
@@ -142,6 +146,9 @@ class LocalEngine:
         from mlx_lm import batch_generate
 
         prompts = [self._tokens(self.prompt_text(m)) for m in chunk]
+        if self.temperature:
+            self._mx.random.seed(self.seed + self._batches)
+        self._batches += 1
         started = time.perf_counter()
         out = batch_generate(
             self.model,

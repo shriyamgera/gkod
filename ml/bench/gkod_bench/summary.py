@@ -11,7 +11,7 @@ from gkod_bench.ceiling import share
 from gkod_bench.score import GOOD_PART_IOU, RIGHT_PART_GATES, RIGHT_PART_IOU, good_part, printable_part, right_part, stated_of, stated_strict_of
 from gkod_bench.stats import mean_ci, median, rate
 
-TIER_ORDER = ("t1", "t2", "t3", "edit", "real")
+TIER_ORDER = ("t1", "t2", "t3", "edit", "real", "practice")
 CEILING_NOTE = (
     "create prompts only: the share whose reference, made again with every size the request leaves out at its train "
     "median, still reaches the right-part overlap; not a hard limit, a better guesser can beat it"

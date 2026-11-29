@@ -39,7 +39,9 @@ def make_engine(args: argparse.Namespace):
 
         temperature = 0.0 if args.temperature is None else args.temperature
         seed = 0 if args.seed is None else args.seed
-        return LocalEngine(Path(args.model) if args.model else LOCAL_MODEL, adapter=args.adapter, max_tokens=args.max_tokens, temperature=temperature, seed=seed, batch_size=args.batch)
+        # batched sampling only for practice requests: their answers are training material, saved as made
+        sampling_batch_ok = getattr(args, "split", None) == "practice"
+        return LocalEngine(Path(args.model) if args.model else LOCAL_MODEL, adapter=args.adapter, max_tokens=args.max_tokens, temperature=temperature, seed=seed, batch_size=args.batch, sampling_batch_ok=sampling_batch_ok)
     if args.engine == "gemini":
         from gkod_bench.engines.gemini import DEFAULT_MODEL, GeminiEngine
 
@@ -63,7 +65,7 @@ def parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
 
     def split_args(q: argparse.ArgumentParser) -> None:
-        q.add_argument("--split", default="dev", choices=["dev", "test", "real"])
+        q.add_argument("--split", default="dev", choices=["dev", "test", "real", "practice"])
         q.add_argument("--final", action="store_true", help="the final run only: opens the test split and the real-world set")
         q.add_argument("--results", type=Path, default=RESULTS)
         q.add_argument("--sets", type=Path, default=SETS)

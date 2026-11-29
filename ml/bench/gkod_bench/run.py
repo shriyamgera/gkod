@@ -304,8 +304,8 @@ def summarize_row(row: str, split: str, *, final: bool = False, results: Path = 
     config = json.loads(config_path.read_text())
     items, files = load_split(split, final, sets_dir, hashes)
     _check_same_files(config, files)
-    # the real-world set has no feature trees, so no guess ceiling
-    if split != "real":
+    # the real-world set has no feature trees, so no guess ceiling; practice requests are never a reported row
+    if split not in ("real", "practice"):
         ceiling.ensure(results, split, items, files, sets_dir=sets_dir, hashes=hashes)
     if config.get("tiers"):
         items = [i for i in items if i.tier in config["tiers"]]

@@ -9,6 +9,9 @@ SETS_HASHES = REPO / "datagen" / "sets-v1.sha256"
 # the real-world test set (gkod_bench/realset.py): data/sets/real-1/test.jsonl, frozen in datagen/real-1.sha256
 REAL_SETS = REPO / "data" / "sets"
 REAL_HASHES = REPO / "datagen" / "real-1.sha256"
+# practice requests for the self-check round (datagen `sets practice`): training material, not a benchmark split
+PRACTICE_SETS = REPO / "data" / "sets" / "v1-practice"
+PRACTICE_HASHES = REPO / "datagen" / "sets-v1-practice.sha256"
 RESULTS = REPO / "results"
 ENV_FILE = REPO / ".env"
 MCP_PYTHON = REPO / "mcp" / ".venv" / "bin" / "python"

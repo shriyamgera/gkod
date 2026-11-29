@@ -40,7 +40,7 @@ model.eval()
 tok = load_tokenizer(Path(sys.argv[1]))
 engine = LocalEngine.__new__(LocalEngine)
 engine.model, engine.tokenizer, engine.max_tokens, engine.temperature, engine.seed = model, tok, 14, 0.0, 0
-engine.sampler, engine._mx, engine._queue, engine._ready = make_sampler(temp=0.0), mx, [], {}
+engine.sampler, engine._mx, engine._queue, engine._ready, engine._batches = make_sampler(temp=0.0), mx, [], {}, 0
 msgs = [Messages(system="SYSTEM", turns=[{"role": "user", "content": f"Make this part: a plate {w} mm wide"}]) for w in (40, 55, 70, 85)]
 # a token the second answer writes early is made a stop token, so some answers stop before the limit
 tokens = [r.token for r in stream_generate(model, tok, engine.prompt_text(msgs[1]), max_tokens=14, sampler=engine.sampler)]
@@ -82,6 +82,9 @@ def test_batched_answers_need_greedy_decoding(tmp_path):
 
     with pytest.raises(ValueError, match="greedy"):
         LocalEngine(tmp_path, batch_size=4, temperature=0.7)
+    # practice requests may be sampled in batches: past the check, it stops only at the missing weights
+    with pytest.raises(FileNotFoundError):
+        LocalEngine(tmp_path, batch_size=4, temperature=0.7, sampling_batch_ok=True)
     with pytest.raises(ValueError, match="1"):
         LocalEngine(tmp_path, batch_size=0)
 
