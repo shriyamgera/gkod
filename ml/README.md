@@ -698,6 +698,12 @@ the split it is read from.
   rule is `right_part` in [score.py](bench/gkod_bench/score.py), and summaries and `compare` work it out again from
   each record's saved measurements, so records scored before it existed count too. The threshold is one constant,
   `RIGHT_PART_IOU`; how it was picked and what it cannot see are below.
+- **Good part** (`good_part`, added 29 Nov; reported, never picks). For a create: every right-part check, with the
+  shape overlap lowered to 0.9 (`GOOD_PART_IOU`), so a part with every stated size right but a different guess for a
+  size the request leaves out still counts. For an edit it is right part. It is looser than right part: on the 27 Nov
+  picture review it passes all 11 right answers, all 3 near misses and 5 of the 142 wrong ones (a missing rim or
+  raised edge, holes in the wrong leg of an L, a cross slot shrunk to a nick). 0.9 was set after run 1's dev-curve
+  looks, so it describes only; `right_part` is unchanged (same verdict on all 2,599 saved dev records).
 - **Compiles.** The answer's code compiles with the site's pinned OpenSCAD build and rules: warnings are errors, no
   `minkowski()` or `text()`, 10 second limit, a non-empty mesh. A compile that hits the limit is compiled once more,
   alone, so a stall of the machine does not count against the code (both tries are saved).
