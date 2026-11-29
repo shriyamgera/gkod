@@ -493,7 +493,9 @@ It keeps the plain path's rules: the prompt tokens by
 `stream_generate`'s rule, the greedy sampler, the model's stop tokens, the same token limit (a stop token is counted
 in the token count, as `stream_generate` counts it), and the text put together by the same streaming detokenizer. A
 temperature with batches is refused. The batch size goes into the row's settings and its name (`-b8`), so batched and
-one-at-a-time answers never mix and a row cannot change mode when resumed.
+one-at-a-time answers never mix and a row cannot change mode when resumed. The one exception is the practice requests of the self-check round (`--split practice`, below):
+there a temperature with batches is allowed, the draws are seeded per batch (seed + batch number), and the answers
+are kept exactly as made, because they are training material and never a reported row.
 
 **Can batched greedy answers differ from one-at-a-time answers? Yes** (read in the source, not measured):
 
@@ -525,6 +527,35 @@ right parts and compiles at every checkpoint), but 15 answers say little. So bat
 curve numbers in any write-up come from the plain rows, and full-dev rows for picking always use the plain path. A
 batched row is for a quick look only, and its name says so (`-b5`). To check again on other rows: `gkod_bench
 same-answers ROW ROW-b8` and `gkod_bench compare` on the same two rows.
+
+## Run 3: the self-check round (built 30 Nov)
+
+The fourth method of `ml/PICK_RULE.md` ("Self-check"): the trained model answers fresh practice requests, our own
+scorer judges every answer, and a second short training round teaches it its verified answers. The design follows
+`research/gkod-finetune-approaches.md` (approach 3, the rejection-sampling default).
+
+1. **Practice requests.** `gkod-datagen sets practice --out data/sets/v1-practice` makes 1,600 fresh create requests of
+   the training families (seed 106, commit `58f5f99`, frozen in `datagen/sets-v1-practice.sha256`). No tree is in
+   train, the v1-ext extension, dev or test, and none is within 0.5 mm of a dev or test tree. The dev and test trees
+   come from the same in-memory replay as `sets extend`, so no dev or test file is opened. Plain generator wording, as in
+   v1 train.
+2. **Practice answers.** Run 1's picked checkpoint (step 699) answers every practice request twice through the
+   benchmark (`--split practice`): once greedy and once at temperature 0.8 (seed 1), 16 prompts at a time
+   (about 4 s a prompt with scoring, against about 17 s one at a time). They are written to `data/selfcheck/`, not
+   `results/`: they are training material, never a reported row and never compared with anything.
+3. **The verifier is the benchmark's own scorer.** An answer is kept only when it is the right part (`right_part`:
+   compiles, passes the four print checks, every stated size, an overlap of at least 0.99 with the generator's
+   reference part, the same pieces and holes). Anything else, including an engine or scoring error, is never used as
+   an answer.
+4. **Round 2 rows** (`ml/configs/run3-selfcheck.toml`, written before training): for each practice request, a verified
+   answer if one pass has one (the greedy one when both do), else the generator's own code; plus v1 train edit rows,
+   so the edits run 1 learned are kept. Training starts from run 1's step-699 adapter with a fresh optimizer and a
+   lower learning rate.
+5. **Picking.** Like every run: one dev-curve look per checkpoint, at most two full-dev looks, and as the most complex
+   method it must beat run 1 by a real margin (McNemar p < 0.05) to become the final model.
+
+What goes into training: requests our generator wrote, our own model's answers that our scorer verified, and our
+generator's code. No dev or test row, and no answer from any other model.
 
 ## Tonight: baseline rows on the dev set
 
