@@ -230,6 +230,33 @@ What these numbers do not show: every row, test included, comes from this genera
 
 `npm test` covers the design (every family in one split, the level mix, the pairs), near-copies, each split rule, the shares, picking the same parts twice, edit pairs inside a split, a small set made twice with different worker counts and byte-identical, the token count against the site's prompt, the check passing a good set and failing a changed, extra or missing file, a tree in two splits and a training part with a held-out pair, the closed test split and the command's options.
 
+## Extra training parts for rare features
+
+```sh
+node datagen/bin/gkod-datagen.mjs sets extend --out data/sets/v1-ext [--seed 105] [--target 150] [--workers 8]
+```
+
+Some features are rare in v1's training parts within their family (a rim on 12 plates, a shaft flat on 27 knobs, base slots on 16 brackets). `extend` adds training parts until every (family, feature) of a training family has at least `--target` parts. The v1 files are never changed: the extra parts go to a new folder and the row builder reads both.
+
+It keeps them clear of dev and test **without opening the test files**. It plans set v1 again in memory, from the same seeds and code (the parts, their tiers and the edit pairs, in the order `make` used), and checks each split's tree hashes against `manifest.json` (train 8,998, dev 400, test 400 trees: all matched). The rules ledger built from that replay refuses any new part that is a tree of another split, a near-copy of one, or has a held-out pair. Candidates come from their own seed (105), and one is taken only when it has a (family, feature) that is still short. Each is compiled, checked and labelled like a v1 part; one that fails three times is skipped and counted.
+
+**v1-ext,** made at commit `49d80d5` with a clean tree: 1,462 parts from 128,110 candidates: 48,363 passed over for a family of another split, 76,005 for having no feature still short, 2,061 for a held-out pair and 219 for an invalid tree (features too close together and the like). Nothing is still short. By family: plate 658, tray 250, bracket 216, channel 177, knob 123, spacer 29, cup 8, clip 1. A rim on a plate went from 12 to 150 parts, a notch on a plate from 16 to 150, base slots on a bracket from 16 to 150, a shaft flat on a knob from 27 to 150, tabs on a tray from 38 to 150. The hashes are in [sets-v1-ext.sha256](sets-v1-ext.sha256).
+
+## Everyday wording
+
+```sh
+node datagen/bin/gkod-datagen.mjs wording --in data/sets/v1/train/create.jsonl --in data/sets/v1-ext/train/create.jsonl \
+  --out data/wording/everyday-1/rows.jsonl [--share 0.45] [--seed 107] [--pieces train|held]
+```
+
+v1 requests read like a spec ("A wall shelf, 138 mm wide, ..."). People type "pls make a wall shelf for my room, 138 mm wide". [src/voice.ts](src/voice.ts) says the same part in everyday words from the same phrase pieces, with these changes, each by its own chance: a casual opener ("need", "can you make") and ending ("thx"), what the part is for ("for my desk", which never changes the shape), sizes in cm (a size of 20 mm or more on a whole 5 mm), "about" before one size, a radius for a round part's diameter, a screw size for a clearance hole ("holes for M4 screws" for 4.5 mm), at most two overall sizes, all lowercase, no full stop, and a rare typo (two letters swapped inside a word, never in a number or unit). Short word pieces only, no whole sentences and nothing written by a model.
+
+Some pieces are held back (`--pieces held`): training wording never uses them, so a later visitor-style dev set can test words the model has not seen.
+
+`wording` writes an overlay, one line per reworded part (id, the new request and the facts it states), never a changed copy of the frozen files. A part is picked by its own seed, and each new request's overall sizes are checked against the part's mesh. It refuses a path under a test split before opening it and runs only from a clean commit.
+
+**everyday-1,** made at commit `619f222`: 3,377 of 7,462 training parts reworded (45%). Changes: what it is for 1,177, fewer sizes 580, "about" 529, screw size 219, radius 141, cm 116, typo 106. The hashes are in [wording-everyday-1.sha256](wording-everyday-1.sha256).
+
 ## Tests
 
 `npm test` covers the random number generator, the expression and code printer, the rules, the slider ranges, each family's valid-tree rate, a fixing on every bracket and hook, the size block format (read the way the customizer reads it), one part per family through the real compiler at its default sizes and at both ends of every slider, the request facts against the tree, the title's hole count, the wording rules on two seeds, the tree hash, the byte-identical end-to-end run with different worker counts, and the refusal to start when the OpenSCAD build is missing.
