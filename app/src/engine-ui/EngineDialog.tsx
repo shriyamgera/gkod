@@ -7,9 +7,12 @@ import {
   ENGINES,
   type EngineId,
   engineSettings,
+  modelStatus,
+  type ModelState,
   useBridgeStatus,
   useEngineChoice,
   useEngineModel,
+  useModelStatus,
 } from '../engine';
 import { KeyPanel } from './KeyPanel';
 import { PairingPanel } from './PairingPanel';
@@ -35,6 +38,8 @@ export function EngineDialog({ open, onClose }: Props) {
       element.showModal();
       // on this computer's own pages, or once found before, the bridge is looked for at once
       if (bridgeStatus.mayLookOnItsOwn() && bridgeStatus.snapshot().status !== 'checking') void bridgeStatus.check();
+      // the same for the GKod API with our model
+      if (modelStatus.mayLookOnItsOwn() && modelStatus.snapshot().status !== 'checking') void modelStatus.check();
       // with no key or code yet the field is what the visitor came for; otherwise the title is read first
       const field = element.querySelector<HTMLInputElement>(CODE_FIELD);
       if (!engineReady(engineSettings.engine()) && field) field.focus();
@@ -103,9 +108,17 @@ export function EngineDialog({ open, onClose }: Props) {
 function EngineChoice({ dialog }: { dialog: RefObject<HTMLDialogElement | null> }) {
   const engine = useEngineChoice();
   const bridge = useBridgeStatus();
+  const model = useModelStatus();
   const id = useId();
-  // Claude Code is offered once the bridge answers on this computer (or while it is the engine in use)
-  const shown = ENGINE_CHOICES.filter((choice) => choice.id === 'gemini' || bridge.status === 'found' || choice.id === engine);
+  // Claude Code is offered once the bridge answers on this computer, our model once the GKod API does (or either
+  // while it is the engine in use)
+  const shown = ENGINE_CHOICES.filter(
+    (choice) =>
+      choice.id === 'gemini' ||
+      choice.id === engine ||
+      (choice.id === 'claude-code' && bridge.status === 'found') ||
+      (choice.id === 'gkod' && model.status === 'found'),
+  );
 
   // picking an engine that still needs a key or a code goes straight to its field, once that field is on the page
   const focusField = useRef(false);
@@ -140,7 +153,9 @@ function EngineChoice({ dialog }: { dialog: RefObject<HTMLDialogElement | null> 
               <p id={`${id}-${choice.id}-note`} className="muted model-note">
                 {choice.id === 'gemini'
                   ? 'Your own free key, sent only to Google.'
-                  : 'Your own Claude Code, through the GKod bridge running on this Mac.'}
+                  : choice.id === 'claude-code'
+                    ? 'Your own Claude Code, through the GKod bridge running on this Mac.'
+                    : 'Our own fine-tuned model, through the GKod API on this Mac. Words only, no photos.'}
               </p>
             </div>
           ))}
@@ -149,11 +164,14 @@ function EngineChoice({ dialog }: { dialog: RefObject<HTMLDialogElement | null> 
       <BridgeLine bridge={bridge} engine={engine} />
       {engine === 'claude-code' ? (
         <PairingPanel title="Pair with the bridge on this Mac" titleAs="h3" />
+      ) : engine === 'gkod' ? (
+        <ModelLine model={model} />
       ) : (
         <KeyPanel title="GKod uses your own free Gemini key" titleAs="h3" />
       )}
       <ModelMenu engine={engine} />
       <BridgeLook bridge={bridge} />
+      <ModelLook model={model} />
     </>
   );
 }
@@ -209,6 +227,56 @@ function BridgeLook({ bridge }: { bridge: BridgeState }) {
   );
 }
 
+// What is known about the GKod API and our model behind it, while our model is the engine.
+function ModelLine({ model }: { model: ModelState }) {
+  if (model.status === 'checking') {
+    return (
+      <p role="status" className="muted bridge-line">
+        Looking for the GKod model on this computer…
+      </p>
+    );
+  }
+  if (model.status === 'absent') {
+    return (
+      <p role="status" className="key-message bridge-line">
+        No GKod API answered on this computer. Our model only runs on the owner’s own Mac.
+      </p>
+    );
+  }
+  if (model.status !== 'found') return null;
+  const { health } = model;
+  const problem = !health.on
+    ? 'The GKod API is running, but our model is not switched on in it (GKOD_MODEL_URL).'
+    : !health.ready
+      ? 'The GKod API is running, but its model server is not answering. Start ml/scripts/serve-model.sh.'
+      : null;
+  return (
+    <p role="status" className={problem ? 'key-message bridge-line' : 'muted bridge-line'}>
+      {problem ?? `GKod model found: ${health.model}${health.busy ? ', busy with another part' : ''}.`}
+    </p>
+  );
+}
+
+// Like the bridge's button: on the public site only for the owner (?bridge), or once found before.
+function ModelLook({ model }: { model: ModelState }) {
+  if (model.status === 'found') return null;
+  if (!modelStatus.mayOffer()) return null;
+  if (modelStatus.mayLookOnItsOwn() && model.status !== 'absent') return null;
+  const checking = model.status === 'checking';
+  return (
+    <div className="bridge-look">
+      <button
+        type="button"
+        className="eu-quiet"
+        aria-disabled={checking ? true : undefined}
+        onClick={checking ? undefined : () => void modelStatus.check()}
+      >
+        Look for the GKod model on this Mac
+      </button>
+    </div>
+  );
+}
+
 function ModelMenu({ engine }: { engine: EngineId }) {
   const chosen = useEngineModel(engine);
   const id = useId();
@@ -240,7 +308,9 @@ function ModelMenu({ engine }: { engine: EngineId }) {
       <p className="muted model-fallback">
         {engine === 'gemini'
           ? 'If the chosen model is busy, the next one on the list is tried.'
-          : 'Uses your own Claude plan. Answers are checked here like any other.'}
+          : engine === 'claude-code'
+            ? 'Uses your own Claude plan. Answers are checked here like any other.'
+            : 'Runs on this computer. Answers are checked here like any other.'}
       </p>
     </fieldset>
   );
