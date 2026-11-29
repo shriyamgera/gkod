@@ -1,4 +1,4 @@
-"""gkod-bench run | summarize | rescore | compare | failures | fewshot | curve | subset | same-answers"""
+"""gkod-bench run | summarize | rescore | compare | failures | fewshot | curve | subset | same-answers | realset"""
 
 from __future__ import annotations
 
@@ -108,6 +108,10 @@ def parser() -> argparse.ArgumentParser:
     fl.add_argument("row")
     split_args(fl)
 
+    rl = sub.add_parser("realset", help="make the real-world test set from Thingiverse parts (once; prints counts only)")
+    rl.add_argument("--dry-run", action="store_true", help="read and filter, print the counts, compile nothing, write nothing")
+    rl.add_argument("--workers", type=int, default=3)
+
     f = sub.add_parser("fewshot", help="show the fixed few-shot examples")
     f.add_argument("--sets", type=Path, default=SETS)
 
@@ -191,6 +195,20 @@ def main(argv: list[str] | None = None) -> int:
             from gkod_bench.failures import table as failure_text
 
             print(failure_text(failure_table(args.row, args.split, final=args.final, results=args.results)))
+        elif args.command == "realset":
+            from gkod_bench import realset
+
+            rows, note = realset.read_allowed(realset.hub_fetcher())
+            if args.dry_run:
+                print(json.dumps({"fetch": note, **realset.explore(rows)}, indent=1))
+                return 0
+            from gkod_bench.gkod import Gkod
+
+            with Gkod(workers=args.workers) as gkod:
+                result = realset.build(rows, lambda codes: gkod.compile_many([{"code": c} for c in codes]), note)
+            digests = realset.write(result)
+            print(json.dumps(result["report"], indent=1))
+            print("\n".join(f"{d}  {n}" for n, d in digests.items()))
         elif args.command == "fewshot":
             for task in ("create", "edit"):
                 _, record = fewshot(task, sets_dir=args.sets)
