@@ -35,7 +35,7 @@ const lp = (text: string, ...facts: Fact[]): Phrase => ({ text, facts, lead: tru
 const a = (text: string) => `${article(text)} ${text}`;
 
 /** Clearance holes and the metric screw each one is for. */
-const SCREW_FOR: Record<number, number> = { 3.5: 3, 4.5: 4, 5.5: 5, 6.5: 6, 9: 8 };
+export const SCREW_FOR: Record<number, number> = { 3.5: 3, 4.5: 4, 5.5: 5, 6.5: 6, 9: 8 };
 
 // ---- the body: its outer sizes
 

@@ -37,7 +37,18 @@ export const ASKS = ['', '', '', 'Make ', 'I need ', 'Design ', 'Create ', 'Prin
 export const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 
 /** How one request writes its numbers: the same way all through, as a person would. */
-export type Style = { mm: ' mm' | 'mm'; words: boolean; by: ' x ' | ' by ' | 'x' };
+export type Style = { mm: ' mm' | 'mm'; words: boolean; by: ' x ' | ' by ' | 'x'; cm?: Cm };
+
+/**
+ * Everyday wording only (src/voice.ts): sizes of 20 mm or more on a whole 5 mm may be said in centimetres, each with
+ * this chance, from a generator of their own so the phrases pick the same words with or without it. v1 requests never
+ * set it.
+ */
+export type Cm = { rng: Rng; chance: number; unit: ' cm' | 'cm' };
+
+/** 85 mm as "8.5 cm", only for 20 mm or more on a whole 5 mm. */
+const inCm = (s: Style, values: number[]) =>
+  s.cm !== undefined && values.every((v) => v >= 20 && Math.abs(v / 5 - Math.round(v / 5)) < 1e-9) && s.cm.rng.chance(s.cm.chance);
 
 export function styleOf(rng: Rng): Style {
   return {
@@ -47,14 +58,16 @@ export function styleOf(rng: Rng): Style {
   };
 }
 
-export const mm = (s: Style, value: number) => `${num(value)}${s.mm}`;
+export const mm = (s: Style, value: number) => (inCm(s, [value]) ? `${num(value / 10)}${s.cm!.unit}` : `${num(value)}${s.mm}`);
 
 export const count = (s: Style, n: number) => (s.words && n < NUMBER_WORDS.length ? NUMBER_WORDS[n]! : String(n));
 
 /** "80 x 50 mm", "80 by 50 mm" or "80x50mm". */
-export const pair = (s: Style, a: number, b: number) => `${num(a)}${s.by}${num(b)}${s.mm}`;
+export const pair = (s: Style, a: number, b: number) =>
+  inCm(s, [a, b]) ? `${num(a / 10)}${s.by}${num(b / 10)}${s.cm!.unit}` : `${num(a)}${s.by}${num(b)}${s.mm}`;
 
-export const triple = (s: Style, a: number, b: number, c: number) => `${num(a)}${s.by}${num(b)}${s.by}${num(c)}${s.mm}`;
+export const triple = (s: Style, a: number, b: number, c: number) =>
+  inCm(s, [a, b, c]) ? `${num(a / 10)}${s.by}${num(b / 10)}${s.by}${num(c / 10)}${s.cm!.unit}` : `${num(a)}${s.by}${num(b)}${s.by}${num(c)}${s.mm}`;
 
 /** "a" or "an" for the word that follows, numbers included (an 80 mm, an 11 mm, an L bracket, a U channel). */
 export function article(next: string): string {
