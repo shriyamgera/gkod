@@ -1,0 +1,65 @@
+# Run 2: Data-first SFT (approach 1 in research/gkod-finetune-approaches.md). The same learning settings, size and
+# edit mix as run 1, so the change between the two runs is the data:
+#
+# - rare features raised: the extra train parts of `datagen sets extend` (data/sets/v1-ext, 1,462 parts at 49d80d5),
+#   which bring every (family, feature) of a train family to at least 150 parts; all of them are used, as boost:
+#   groups, and the plain creates per family drop from 300 to about 196 to make room.
+# - everyday wording: the overlay of `datagen wording` (data/wording/everyday-1, 45% of the parts at 619f222) words a
+#   training create the way a person types it; validation rows keep their v1 words, so the validation loss compares
+#   with run 1's.
+#
+# Rows: 5,600, 700 updates of 8, as run 1 (about 6.5 hours).
+
+extends = "base.toml"
+name = "run2-data"
+method = "data-first"
+
+[rows]
+salt = "sft-v1"
+count = 5600
+
+[rows.create]
+"*" = 196                 # 15 families: 2,940 plain creates
+
+[rows.boost]
+# every extra part (datagen sets extend at 49d80d5): 1,462 in all
+bracket = 216
+channel = 177
+clip = 1
+cup = 8
+knob = 123
+plate = 658
+spacer = 29
+tray = 250
+
+[rows.edit]
+# run 1's edit mix, 1,200 rows
+add = 280
+remove = 330
+count = 260
+scale = 160
+size = 100
+move = 40
+hole_d = 30
+
+[rows.extra]
+sets = "data/sets/v1-ext"
+hashes = "datagen/sets-v1-ext.sha256"
+
+[rows.wording]
+file = "data/wording/everyday-1/rows.jsonl"
+hashes = "datagen/wording-everyday-1.sha256"
+
+[lora]
+scale = 20.0              # as run 1: scale x learning rate = 4e-4
+
+[train]
+batch_size = 1
+grad_checkpoint = true
+save_every = 50           # 14 checkpoints, 15 points on the learning curve with step 0
+eval_every = 50
+optimizer = "adam"
+learning_rate = 2e-5
+warmup_fraction = 0.05
+warmup_init = 1e-6
+decay_to = 0.1
