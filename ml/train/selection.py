@@ -1,6 +1,7 @@
 """Which train rows a run uses. Rule, not judgement: nothing here looks at how well a row trains.
 
-- Every row belongs to one group: `create:<family>` or `edit:<kind>`.
+- Every row belongs to one group: `create:<family>` or `edit:<kind>`, or `boost:<family>` for the extra parts of
+  `datagen sets extend` (never validation rows).
 - The validation rows are picked first, by their own salt, the same for every run, so validation losses of different
   runs are comparable. They are never trained on.
 - A run's config gives each group a weight. `--rows N` (rounded down to a whole number of updates) is shared out in
@@ -37,13 +38,15 @@ class Group:
 
 
 def groups_from_config(rows_cfg: dict, families: list[str]) -> list[Group]:
-    """The weighted groups of a run. `[rows.create]` takes family names, or "*" for every train family;
-    `[rows.edit]` takes edit kinds. A group left out, or with weight 0, gets no rows."""
+    """The weighted groups of a run. `[rows.create]` and `[rows.boost]` take family names, or "*" for every train
+    family; `[rows.edit]` takes edit kinds. A group left out, or with weight 0, gets no rows."""
     create = dict(rows_cfg.get("create", {}))
+    boost = dict(rows_cfg.get("boost", {}))
     edit = dict(rows_cfg.get("edit", {}))
-    unknown = sorted(k for k in create if k != "*" and k not in families)
-    if unknown:
-        raise ValueError(f"[rows.create] names families that are not in the train split: {', '.join(unknown)}")
+    for name, table in (("create", create), ("boost", boost)):
+        unknown = sorted(k for k in table if k != "*" and k not in families)
+        if unknown:
+            raise ValueError(f"[rows.{name}] names families that are not in the train split: {', '.join(unknown)}")
     unknown = sorted(k for k in edit if k not in EDIT_KINDS)
     if unknown:
         raise ValueError(f"[rows.edit] names unknown edit kinds: {', '.join(unknown)} (kinds: {', '.join(EDIT_KINDS)})")
@@ -54,6 +57,12 @@ def groups_from_config(rows_cfg: dict, families: list[str]) -> list[Group]:
             raise ValueError(f"[rows.create] {family}: a weight cannot be negative")
         if weight:
             groups.append(Group(f"create:{family}", Fraction(weight)))
+    for family in sorted(families):
+        weight = boost.get(family, boost.get("*", 0))
+        if weight < 0:
+            raise ValueError(f"[rows.boost] {family}: a weight cannot be negative")
+        if weight:
+            groups.append(Group(f"boost:{family}", Fraction(weight)))
     for kind in sorted(edit):
         if edit[kind] < 0:
             raise ValueError(f"[rows.edit] {kind}: a weight cannot be negative")
