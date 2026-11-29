@@ -15,7 +15,7 @@ def row(i, *, creator="ann", licence="Creative Commons - Attribution", added="20
         "license": licence,
         "creator_name": creator,
         "added": added,
-        "scad": code if code is not None else f"width = {10 + i}; // [5:1:40]\ncube([width, width, 2]);",
+        "scad": f"part_{i}.scad:\n```\n" + (code if code is not None else f"width = {10 + i}; // [5:1:40]\ncube([width, width, 2]);") + "\n```",
     }
 
 
@@ -75,11 +75,18 @@ def test_rule_filters_and_copies():
         row(8, code="width = 11; // [5:1:40]\n// a comment\ncube([width,  width, 2]);", added="2016-01-01T00:00:00+00:00"),
         row(9, licence="BSD License", added="2014-01-01T00:00:00Z"),
         row(10, licence="Creative Commons - Public Domain Dedication", added="2022-11-29T23:59:00+00:00"),
+        row(11, code="w = 2; // [1:3]\ncube(w);\nlid.scad:\ncube(3);"),
+        {**row(12), "scad": "w = 2; // [1:3]\ncube(w);"},
     ]
     pool, counts = rs.candidates(rows)
-    assert counts == {"rows": 10, "licence": 2, "date": 1, "no_customizer_line": 1, "include_or_use": 1, "no_creator": 1, "copies": 1, "pool": 3}
+    assert counts == {"rows": 12, "licence": 2, "date": 1, "more_than_one_file": 1, "no_file_line": 1, "no_customizer_line": 1, "include_or_use": 1, "no_creator": 1, "copies": 1, "pool": 3}
     # row 8 is row 1's code with other comments and spaces, uploaded later: row 1 stays
     assert sorted(r["thingiverse_id"] for r in pool) == [1, 9, 10]
+    first = next(r for r in pool if r["thingiverse_id"] == 1)
+    assert first["scad"].startswith("width = 11;") and first["_file"] == "part_1.scad"
+    assert rs.files("a.scad:\r\nx = 1;\r\nB.SCAD:\ncube(1);") == [("a.scad", "x = 1;\n"), ("B.SCAD", "cube(1);\n")]
+    assert rs.files("x = 1;\na.scad:\ncube(1);") == []
+    assert rs.files("a.scad:\n```\nx = 1;\n```\nb.scad:\n```openscad\ncube(1);\n```\n") == [("a.scad", "x = 1;\n"), ("b.scad", "cube(1);\n")]
     assert rs.licence("Public Domain") == "CC0" and rs.licence("Creative Commons - Attribution - Share Alike") is None
 
 
@@ -130,7 +137,10 @@ def test_build_splits_by_creator_and_keeps_only_printable_parts():
 
 
 def test_write_freezes_and_refuses_to_overwrite(tmp_path):
-    result = {"items": [{"id": "r1-00000001", "source": {"thingiverse_id": 1, "title": "T", "creator": "c", "licence": "CC BY", "url": "u"}}], "creators": ["c"], "report": {"rows": 1}}
+    result = {"items": [{"id": "r1-00000001", "source": {"thingiverse_id": 1, "title": "T", "creator": "c", "licence": "CC BY", "url": "u"}}], "creators": ["c"], "report": {"rows": 1, "rules": {"size": 1}}}
+    with pytest.raises(ValueError):
+        rs.write({**result, "report": {"rules": {"size": 2}}}, out=tmp_path / "small", hashes=tmp_path / "small.sha256")
+    assert not (tmp_path / "small").exists()
     digests = rs.write(result, out=tmp_path / "real-1", hashes=tmp_path / "real-1.sha256")
     assert set(digests) == {"real-1/test.jsonl", "real-1/creators.txt", "real-1/attribution.csv"}
     assert (tmp_path / "real-1.sha256").read_text().count("\n") == 3

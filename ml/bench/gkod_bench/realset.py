@@ -7,6 +7,8 @@ The rules (owner decision 28 Nov 2026; research/gkod-real-data-sources.md):
   are fetched. The `fakeprompt` column (written by Gemini) is never downloaded: every range is checked against that
   column's chunks before it is fetched, and the build fails if one would touch them. The footer (the file's table of
   contents) is read whole; it can carry a short min/max sample per column, which is never looked at or kept.
+- The `scad` column holds each file under a `name.scad:` line, inside a markdown code fence; a thing with more than one
+  file is left out (which file is the part is not known), and the line and the fence are taken off the one file.
 - Kept: licence CC BY, CC0 or BSD (no share-alike, no non-commercial); uploaded before 30 Nov 2022; at least one
   Customizer line (`name = number; // [`); no `include <` or `use <`; one row per normalized code (remixes are common,
   the earliest upload stays).
@@ -49,6 +51,7 @@ BEFORE = datetime(2022, 11, 30, tzinfo=timezone.utc)
 OUT = REPO / "data" / "sets" / NAME
 HASHES = REPO / "datagen" / f"{NAME}.sha256"
 
+FILE_LINE = re.compile(r"^[^\s]+\.scad:[ \t]*$", re.M | re.I)
 CUSTOMIZER = re.compile(r"^\s*[A-Za-z_]\w*\s*=\s*-?\d+(\.\d+)?\s*;\s*//\s*\[", re.M)
 LIBRARY = re.compile(r"^\s*(include|use)\s*<", re.M)
 MAX_PARAGRAPH = 300
@@ -262,6 +265,29 @@ def uploaded(value) -> datetime | None:
     return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
 
 
+def files(scad: str) -> list[tuple[str, str]]:
+    """The files of a thing: (name, code) for each `name.scad:` line and the code below it, with Unix line ends."""
+    text = (scad or "").replace("\r\n", "\n").replace("\r", "\n")
+    marks = list(FILE_LINE.finditer(text))
+    if not marks or text[: marks[0].start()].strip():
+        return []
+    out = []
+    for i, m in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
+        out.append((m.group(0).strip().rstrip(":"), unfence(text[m.end():end])))
+    return out
+
+
+def unfence(block: str) -> str:
+    """The code inside a markdown fence (```, or ```openscad), or the block as it is if it has no fence."""
+    lines = block.strip("\n").split("\n")
+    if lines and lines[0].lstrip().startswith("```"):
+        lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+    return "\n".join(lines).strip("\n") + "\n"
+
+
 def normalized(code: str) -> str:
     """The code without comments and whitespace, for finding copies."""
     code = re.sub(r"/\*.*?\*/", "", code, flags=re.S)
@@ -332,7 +358,12 @@ def candidates(rows: list[dict]) -> tuple[list[dict], dict]:
         if when is None or when >= BEFORE:
             counts["date"] = counts.get("date", 0) + 1
             continue
-        code = r["scad"] or ""
+        parts = files(r["scad"])
+        if len(parts) != 1:
+            key = "no_file_line" if not parts else "more_than_one_file"
+            counts[key] = counts.get(key, 0) + 1
+            continue
+        code = parts[0][1]
         if not CUSTOMIZER.search(code):
             counts["no_customizer_line"] = counts.get("no_customizer_line", 0) + 1
             continue
@@ -342,7 +373,7 @@ def candidates(rows: list[dict]) -> tuple[list[dict], dict]:
         if not (r["creator_name"] or "").strip():
             counts["no_creator"] = counts.get("no_creator", 0) + 1
             continue
-        kept.append({**r, "_when": when})
+        kept.append({**r, "scad": code, "_file": parts[0][0], "_when": when})
     seen: dict[str, dict] = {}
     for r in sorted(kept, key=lambda r: (r["_when"], r["thingiverse_id"])):
         seen.setdefault(hashlib.sha256(normalized(r["scad"]).encode()).hexdigest(), r)
@@ -412,7 +443,7 @@ def build(rows: list[dict], compile_many, note: dict | None = None, size: int = 
             "code": r["scad"],
             "reference": {"params": len(reply.get("params") or []), "triangles": reply.get("triangles"), "stl_sha256": reply.get("stl_sha256")},
             "source": {
-                "dataset": DATASET, "revision": REVISION, "thingiverse_id": tid, "title": r["name"],
+                "dataset": DATASET, "revision": REVISION, "thingiverse_id": tid, "title": r["name"], "file": r["_file"],
                 "creator": r["creator_name"].strip(), "licence": licence(r["license"]),
                 "uploaded": r["_when"].date().isoformat(), "url": f"https://www.thingiverse.com/thing:{tid}",
             },
@@ -431,6 +462,8 @@ def build(rows: list[dict], compile_many, note: dict | None = None, size: int = 
 
 def write(result: dict, out: Path = OUT, hashes: Path = HASHES) -> dict[str, str]:
     """Writes the set and its sha256 list. Refuses to overwrite a set that already exists."""
+    if len(result["items"]) < result["report"].get("rules", {}).get("size", 0):
+        raise ValueError(f"only {len(result['items'])} rows, not the {result['report']['rules']['size']} asked for; nothing written.")
     if out.exists() and any(out.iterdir()):
         raise FileExistsError(f"{out} already exists; a frozen set is never made again in place.")
     out.mkdir(parents=True, exist_ok=True)
