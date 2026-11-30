@@ -1,0 +1,64 @@
+# Run 3: the self-check round (approach 3 in research/gkod-finetune-approaches.md, with its rejection-sampling
+# default; ml/README.md, "Run 3"). A second, short training round that starts from run 1's picked checkpoint (step 699,
+# pinned below by its sha256) with a fresh optimizer.
+#
+# Its creates are the 1,600 practice requests of data/sets/v1-practice (datagen `sets practice`, seed 106), each once:
+# - verified: one of run 1's own answers that the benchmark's scorer called the right part. Two passes over the
+#   practice requests (30 Nov): greedy (392 right) and temperature 0.8, seed 1 (341 right); 452 requests have a right
+#   answer in at least one pass (the greedy one is taken when both do).
+# - generator: the other 1,148 requests, with the generator's own code.
+# Its edits are run 1's edit mix at a third of its size (400 of 1,200); with salt sft-v1 these are edit rows run 1
+# trained on, so the edits it learned are kept.
+#
+# Rows: 2,000, 250 updates of 8 (about 2 to 2.5 hours with 11 validations).
+
+extends = "base.toml"
+name = "run3-selfcheck"
+method = "self-check"
+
+[selfcheck]
+sets = "data/sets/v1-practice"
+hashes = "datagen/sets-v1-practice.sha256"
+answers = "data/selfcheck"
+passes = ["practice-run1-s699-greedy-b16", "practice-run1-s699-t08-s1-b16"]
+# adapters/run1-insurance/0000699_adapters.safetensors, the adapter both passes ran
+adapter_sha256 = "8497eff685bcd78ed3d96207a2ae2b700586a057c7689bcbe8622e0dcadb2406"
+
+[rows]
+salt = "sft-v1"
+count = 2000
+
+[rows.create]
+"*" = 0                   # no v1 creates: the practice requests are this round's creates
+
+[rows.selfcheck]
+verified = 452            # every practice request with a verified answer
+generator = 1148          # every other practice request, with the generator's code
+
+[rows.edit]
+# run 1's edit mix at a third (run 1: add 280, remove 330, count 260, scale 160, size 100, move 40, hole size 30)
+add = 94
+remove = 110
+count = 87
+scale = 53
+size = 33
+move = 13
+hole_d = 10               # hole size
+
+[lora]
+scale = 20.0              # as run 1: the starting adapter's weights mean the same only at the same scale
+
+[train]
+# run 1's settings, except a lower peak learning rate for a second round (half of run 1's) and a checkpoint every
+# 25 updates (10 checkpoints, 11 points on the learning curve with step 0, which is run 1's step 699)
+batch_size = 1
+grad_checkpoint = true
+save_every = 25
+eval_every = 25
+optimizer = "adam"
+learning_rate = 1e-5
+warmup_fraction = 0.05
+warmup_init = 1e-6
+decay_to = 0.1
+init_adapter = "adapters/run1-insurance/0000699_adapters.safetensors"
+init_adapter_sha256 = "8497eff685bcd78ed3d96207a2ae2b700586a057c7689bcbe8622e0dcadb2406"
