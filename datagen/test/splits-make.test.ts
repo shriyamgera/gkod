@@ -180,7 +180,11 @@ describe('the sets command', () => {
     expect(() => parseSetOptions(['make'], REPO)).toThrow(UsageError);
     expect(() => parseSetOptions(['make', '--out', 'datagen/sets'], REPO)).toThrow(/inside/);
     expect(() => parseSetOptions(['check', '--out', 'x'], REPO)).toThrow(/Unknown option/);
-    expect(() => parseSetOptions(['frobnicate'], REPO)).toThrow(/make, check or extend/);
+    expect(() => parseSetOptions(['frobnicate'], REPO)).toThrow(/make, check, extend or practice/);
+    const practice = parseSetOptions(['practice', '--out', 'data/sets/p', '--count', '40'], REPO);
+    expect(practice).toMatchObject({ command: 'practice', out: join(REPO, 'data/sets/p'), seed: 106, count: 40, ext: join(REPO, 'data/sets/v1-ext') });
+    expect(() => parseSetOptions(['practice', '--out', 'data/sets/p', '--target', '3'], REPO)).toThrow(/Unknown option/);
+    expect(() => parseSetOptions(['practice', '--out', 'data/sets/p', '--count', '0'], REPO)).toThrow(/whole number/);
   });
 
   it('exits 0 for a good set, 1 for a bad one and 2 for wrong options', async () => {
