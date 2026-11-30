@@ -413,3 +413,45 @@ def test_a_practice_pass_of_another_adapter_or_unfinished_is_refused(tmp_path, g
     config["selfcheck"] = source
     with pytest.raises(ValueError, match="finish it first"):
         build(made, tmp_path / "out2", gkod, rows=40, config=config)
+
+
+def _plans(tmp_path: Path, made: dict) -> dict:
+    """A plan overlay for every train create (two plan lines under the title), one of which changes the code too."""
+    train = [r for r in read(made["sets"], "train/create.jsonl") if r["split"] == "train" and "tree_sha256" in r]
+    lines = []
+    for n, row in enumerate(train):
+        first, rest = row["code"].split("\n", 1)
+        code = f"{first}\n// Plan: make plate().\n// Sizes the request leaves open: none.\n{rest}"
+        if n == 1:
+            code = code.replace("cube", "sphere", 1) if "cube" in code else code + "\n// changed"
+        lines.append({"id": row["id"], "split": "train", "plan": "plan-1", "tree_sha256": row["tree_sha256"], "code": code, "generator": dict(tf.GEN)})
+    tf.write_jsonl(tmp_path / "plans" / "rows.jsonl", lines)
+    hashes = tmp_path / "plans.sha256"
+    hashes.write_text(f"{hashlib.sha256((tmp_path / 'plans' / 'rows.jsonl').read_bytes()).hexdigest()}  rows.jsonl\n")
+    return {"plan": {"file": str(tmp_path / "plans" / "rows.jsonl"), "hashes": str(hashes)}, "_changed": lines[1]["id"]}
+
+
+def test_plan_first_answers_reach_training_creates_only_and_never_validation(tmp_path, gkod):
+    made = tf.make_set(tmp_path)
+    rows_cfg = _plans(tmp_path, made)
+    changed = rows_cfg.pop("_changed")
+    meta = build(made, tmp_path / "out", gkod, rows=24, config=tf.config(**rows_cfg))
+    planned = set(meta["plan"]["planned_ids"])
+    picked = {i for i, *_ in meta["train"]["rows_detail"]}
+    valid = {i for i, *_ in meta["valid"]["rows_detail"]}
+    assert planned and planned <= picked and not planned & valid and changed not in planned
+    if changed in picked:
+        assert meta["plan"]["refused"] == {"the plan line changes more than the plan comments": 1}
+    train_answers = [r["messages"][2]["content"] for r in read(tmp_path / "out", "train.jsonl")]
+    assert sum("// Plan: make plate()." in a for a in train_answers) == len(planned)
+    for row in read(tmp_path / "out", "valid.jsonl"):
+        assert "// Plan:" not in row["messages"][2]["content"]
+
+
+def test_plans_and_everyday_words_together_are_refused(tmp_path, gkod):
+    made = tf.make_set(tmp_path)
+    rows_cfg = _plans(tmp_path, made)
+    rows_cfg.pop("_changed")
+    words, _, _ = _extra_and_overlay(tmp_path, made)
+    with pytest.raises(ValueError, match="not built yet"):
+        build(made, tmp_path / "out", gkod, rows=24, config=tf.config(plan=rows_cfg["plan"], wording=words["wording"]))

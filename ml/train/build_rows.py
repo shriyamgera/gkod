@@ -461,6 +461,43 @@ def read_wording(rows_cfg: dict, sets_dir: Path) -> tuple[dict[str, dict], dict[
     return overlay, files
 
 
+def read_plans(rows_cfg: dict, sets_dir: Path) -> tuple[dict[str, dict], dict[str, str]]:
+    """The Plan-first overlay from `[rows.plan]` (datagen `plans`), by row id, checked against its committed hashes."""
+    plans = rows_cfg.get("plan")
+    if not plans:
+        return {}, {}
+    path, hashes = repo_path(plans["file"]), repo_path(plans["hashes"])
+    refuse_test_path(path, sets_dir)
+    files = {display(path): verify(path.parent, path.name, hashes)}
+    overlay = {}
+    with path.open() as f:
+        for line in f:
+            if line.strip():
+                o = json.loads(line)
+                if o.get("id") in overlay:
+                    raise ValueError(f"the plan overlay has {o.get('id')} twice")
+                overlay[o["id"]] = o
+    return overlay, files
+
+
+def plan_problem(o: dict, row: dict) -> str | None:
+    """Why a plan line cannot give this row its answer, or None. The planned code must be the row's own code with
+    exactly two plan comment lines under the title line, nothing else changed."""
+    if o.get("split") != "train":
+        return "the plan line is not a train line"
+    if provenance_problem(o.get("generator")):
+        return "the plan line has no clean generator provenance"
+    if o.get("tree_sha256") != row.get("tree_sha256"):
+        return "the plan line is for another tree"
+    code = o.get("code")
+    lines = code.split("\n") if isinstance(code, str) else []
+    if len(lines) < 3 or not lines[1].startswith("// Plan: ") or not lines[2].startswith("// Sizes the request leaves open: "):
+        return "the plan line has no plan under the title"
+    if "\n".join(lines[:1] + lines[3:]) != row.get("code"):
+        return "the plan line changes more than the plan comments"
+    return None
+
+
 def overlay_problem(o: dict, row: dict) -> str | None:
     """Why an overlay line cannot word this row, or None."""
     if o.get("split") != "train" or o.get("pieces") != "train":
@@ -519,6 +556,9 @@ def build(
     seen_trees = v1_trees | {row.get("tree_sha256") for _, row in extra_items}
     items = items + extra_items + selfcheck_items
     overlay, wording_files = read_wording(rows_cfg, sets_dir)
+    plans, plan_files = read_plans(rows_cfg, sets_dir)
+    if overlay and plans:
+        raise ValueError("[rows.wording] and [rows.plan] together are not built yet: everyday words over a planned answer need their own check")
     ids = [row.get("id") for _, row in items]
     if len(set(ids)) != len(ids) or not all(isinstance(i, str) and i for i in ids):
         raise ValueError("the train split has missing or repeated row ids")
@@ -600,6 +640,27 @@ def build(
     if overlay_refused:
         log("everyday words not used: " + ", ".join(f"{k} {len(v)}" for k, v in sorted(overlay_refused.items())))
 
+    # Plan-first answers for the training creates (never for validation rows, which keep their v1 answers)
+    planned, plan_refused, too_long_plan = [], {}, []
+    wanted = [i for i in train_ids if i in plans and by_id[i][0] == "create"]
+    for i in wanted:
+        if problem := plan_problem(plans[i], by_id[i][1]):
+            plan_refused.setdefault(problem, []).append(i)
+    wanted = [i for i in wanted if not any(i in v for v in plan_refused.values())]
+    if wanted:
+        _, reworded = word_rows(gkod, [("create", {**by_id[i][1], "code": plans[i]["code"]}) for i in wanted])
+        for i, (user, answer) in zip(wanted, reworded):
+            msgs = chat(system, user, answer)
+            prompt, total = count_tokens(tokenizer, msgs)
+            if total > max_tokens:
+                too_long_plan.append(i)
+                continue
+            messages[i] = msgs
+            tokens[i] = (prompt, total)
+            planned.append(i)
+    if plan_refused:
+        log("plans not used: " + ", ".join(f"{k} {len(v)}" for k, v in sorted(plan_refused.items())))
+
     train_order = bucket_order(train_ids, {i: tokens[i][1] for i in train_ids}, batch_size, salt, longest_first)
     valid_order = bucket_order(valid_ids, {i: tokens[i][1] for i in valid_ids}, batch_size, valid_cfg["salt"])
 
@@ -625,7 +686,7 @@ def build(
         "max_tokens": max_tokens,
         "max_seq_length": max_seq_length,
         "order": "longest first (probe only)" if longest_first else "length buckets one batch long, seeded",
-        "sources": {**train_files, **dev_files, **extra_files, **wording_files, **selfcheck_files},
+        "sources": {**train_files, **dev_files, **extra_files, **wording_files, **selfcheck_files, **plan_files},
         "extra": {"rows_read": len(extra_items), "rows_in_train": sum(1 for i in train_ids if i in extra_ids)} if extra_items else None,
         "selfcheck": {**selfcheck_report, "in_train": {k: sum(1 for i in train_ids if selfcheck_kinds.get(i) == k) for k in ("verified", "generator")}} if selfcheck_report else None,
         "wording": {
@@ -636,6 +697,15 @@ def build(
             "everyday_ids": sorted(everyday),
         }
         if overlay
+        else None,
+        "plan": {
+            "overlay_rows": len(plans),
+            "planned_in_train": len(planned),
+            "kept_v1_answer_too_long": len(too_long_plan),
+            "refused": {k: len(v) for k, v in sorted(plan_refused.items())},
+            "planned_ids": sorted(planned),
+        }
+        if plans
         else None,
         "hashes_file": {"file": display(Path(hashes)), "sha256": sha256_file(Path(hashes))},
         "examples": example_files,
