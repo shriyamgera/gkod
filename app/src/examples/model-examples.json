@@ -1,0 +1,155 @@
+{
+  "about": "Saved answers of the GKod model (Qwen2.5-Coder-1.5B-Instruct with our LoRA, run 1, step 699) on dev requests, picked by ml/scripts/demo-examples.py: per family the first right part in a fixed order, and for each family it never trained on the first printable answer.",
+  "row": "full-dev-run1-insurance-s0000699",
+  "adapter_sha256": "8497eff685bcd78ed3d96207a2ae2b700586a057c7689bcbe8622e0dcadb2406",
+  "dev_files": {
+    "dev/create.jsonl": "68407e5748a00e031693b861a1d02bb936f832e8ec376d66a726e61152fa5388",
+    "dev/edit.jsonl": "0a2bcf9f14ee69d0c9d73a6ad8e85f30dce1b545589e82383da412158ed4753e"
+  },
+  "salt": "demo-1",
+  "examples": [
+    {
+      "id": "gkod-s201-000018",
+      "name": "Battery organizer",
+      "request": "A battery organizer, 47mm deep, 27.5mm thick and 161mm wide, with two rows of eight AA battery sockets 15.5mm across spaced 19mm apart",
+      "source": "// Battery organizer\n\n// Plate width (mm)\nwidth = 161; // [154:1:200]\n// Plate depth, front to back (mm)\ndepth = 47; // [42:1:62]\n// Plate thickness (mm)\nthickness = 27.5; // [27:0.5:35.5]\n// Number of sockets, left to right\ncolumn_count = 8; // [6:1:8]\n// Number of rows of sockets, front to back\nrow_count = 2; // [1:1:2]\n// Socket diameter (mm)\nsocket_d = 15.5; // [10.9:0.1:17.4]\n// Socket depth (mm)\nsocket_depth = 24; // [17:0.5:24.5]\n// Distance between socket centres (mm)\nsocket_pitch = 19; // [17:0.5:20.5]\n\n/* [Hidden] */\n$fn = 48;\n\nmodule outline() {\n  square([width, depth]);\n}\n\nmodule plate() {\n  linear_extrude(thickness) outline();\n}\n\nmodule sockets() {\n  for (i = [0 : column_count - 1], j = [0 : row_count - 1])\n    translate([width / 2 + (i - (column_count - 1) / 2) * socket_pitch, depth / 2 + (j - (row_count - 1) / 2) * socket_pitch, thickness - socket_depth])\n      cylinder(d = socket_d, h = socket_depth + 1);\n}\n\ndifference() {\n  plate();\n  sockets();\n}\n",
+      "family": "battery_holder",
+      "tier": "t1",
+      "right_part": true,
+      "iou": 1.0,
+      "why": "right"
+    },
+    {
+      "id": "gkod-s201-000044",
+      "name": "Bit organizer",
+      "request": "A 45 x 57 x 12.5 mm bit organizer, with rounded corners and four rows of three hex sockets 7.2 mm across the flats spaced 12.5 mm apart",
+      "source": "// Bit organizer\n\n// Plate width (mm)\nwidth = 45; // [38:1:58]\n// Plate depth, front to back (mm)\ndepth = 57; // [47:1:73]\n// Plate thickness (mm)\nthickness = 12.5; // [11:0.5:16]\n// Corner radius (mm)\ncorner_r = 2.5; // [1.5:0.5:3.5]\n// Number of sockets, left to right\ncolumn_count = 3; // [1:1:3]\n// Number of rows of sockets, front to back\nrow_count = 4; // [2:1:4]\n// Socket width across the flats (mm)\nsocket_d = 7.2; // [5.1:0.1:9.3]\n// Socket depth (mm)\nsocket_depth = 9; // [6.5:0.5:11.5]\n// Distance between socket centres (mm)\nsocket_pitch = 12.5; // [10:0.5:14]\n\n/* [Hidden] */\n$fn = 48;\n\nmodule outline() {\n  translate([corner_r, corner_r]) offset(r = corner_r) square([width - 2 * corner_r, depth - 2 * corner_r]);\n}\n\nmodule plate() {\n  linear_extrude(thickness) outline();\n}\n\nmodule sockets() {\n  for (i = [0 : column_count - 1], j = [0 : row_count - 1])\n    translate([width / 2 + (i - (column_count - 1) / 2) * socket_pitch, depth / 2 + (j - (row_count - 1) / 2) * socket_pitch, thickness - socket_depth])\n      cylinder(d = socket_d / cos(30), h = socket_depth + 1, $fn = 6);\n}\n\ndifference() {\n  plate();\n  sockets();\n}\n",
+      "family": "bit_holder",
+      "tier": "t1",
+      "right_part": true,
+      "iou": 0.99,
+      "why": "right"
+    },
+    {
+      "id": "gkod-s201-000150",
+      "name": "Angle bracket with two holes",
+      "request": "An angle bracket with legs of 29 mm (base) and 99 mm (upright) and two holes of 5.5 mm spaced 46 mm apart in the base, 63 mm wide and 3.5 mm thick",
+      "source": "// Angle bracket with two holes\n\n// Bracket width (mm)\nwidth = 63; // [45:1:81]\n// Base leg length (mm)\nbase_length = 29; // [21:1:37]\n// Upright leg height (mm)\nheight = 99; // [70:1:128]\n// Material thickness (mm)\nthickness = 3.5; // [2.5:0.5:4.5]\n// Base hole diameter (mm)\nbase_hole_d = 5.5; // [4:0.5:7]\n// Distance between base hole centres (mm)\nbase_hole_spacing = 46; // [33:1:59]\n\n/* [Hidden] */\n$fn = 48;\n\nmodule profile() {\n  square([base_length, thickness]);\n  square([thickness, height]);\n}\n\nmodule bracket() {\n  rotate([90, 0, 90]) linear_extrude(width) profile();\n}\n\nmodule base_holes() {\n  for (x = [width / 2 - base_hole_spacing / 2, width / 2 + base_hole_spacing / 2])\n    translate([x, (base_length + thickness) / 2, -1]) cylinder(d = base_hole_d, h = thickness + 2);\n}\n\ndifference() {\n  bracket();\n  base_holes();\n}\n",
+      "family": "bracket",
+      "tier": "t1",
+      "right_part": true,
+      "iou": 1.0,
+      "why": "right"
+    },
+    {
+      "id": "gkod-s201-000154",
+      "name": "Desk cup with four holes",
+      "request": "Design a desk cup, 56 mm across the corners and 112 mm tall, with eight flat sides, 2.2 mm walls and four 4 mm holes in the bottom",
+      "source": "// Desk cup with four holes\n\n// Width across the corners (mm)\ndiameter = 56; // [40:1:72]\n// Height (mm)\nheight = 112; // [79:1:145]\n// Wall thickness (mm)\nwall = 2.2; // [1.6:0.2:2.8]\n// Floor thickness (mm)\nfloor_thickness = 2.2; // [1.6:0.2:2.8]\n// Hole diameter (mm)\nhole_d = 4; // [3:0.5:5]\n// Hole spacing, left to right (mm)\nhole_spacing_x = 21; // [15:1:27]\n// Hole spacing, front to back (mm)\nhole_spacing_y = 21; // [15:1:27]\n\n/* [Hidden] */\n$fn = 48;\ninner_d = diameter - 2 * wall / cos(22.5);\n\nmodule cup() {\n  difference() {\n    cylinder(d = diameter, h = height, $fn = 8);\n    translate([0, 0, floor_thickness]) cylinder(d = inner_d, h = height, $fn = 8);\n  }\n}\n\nmodule holes() {\n  for (x = [-hole_spacing_x / 2, hole_spacing_x / 2], y = [-hole_spacing_y / 2, hole_spacing_y / 2])\n    translate([x, y, -1]) cylinder(d = hole_d, h = floor_thickness + 2);\n}\n\ndifference() {\n  cup();\n  holes();\n}\n",
+      "family": "cup",
+      "tier": "t1",
+      "right_part": true,
+      "iou": 0.995,
+      "why": "right"
+    },
+    {
+      "id": "gkod-s201-000088",
+      "name": "Organizer divider",
+      "request": "Make an organizer divider, 81 x 62 mm and 2.5 mm thick, with rounded corners",
+      "source": "// Organizer divider\n\n// Plate width (mm)\nwidth = 81; // [57:1:105]\n// Plate depth, front to back (mm)\ndepth = 62; // [44:1:80]\n// Plate thickness (mm)\nthickness = 2.5; // [2:0.5:3.5]\n// Corner radius (mm)\ncorner_r = 3; // [2:0.5:4]\n\n/* [Hidden] */\n$fn = 48;\n\nmodule outline() {\n  translate([corner_r, corner_r]) offset(r = corner_r) square([width - 2 * corner_r, depth - 2 * corner_r]);\n}\n\nmodule plate() {\n  linear_extrude(thickness) outline();\n}\n\nplate();\n",
+      "family": "divider",
+      "tier": "t1",
+      "right_part": true,
+      "iou": 0.995,
+      "why": "right"
+    },
+    {
+      "id": "gkod-s201-000372",
+      "name": "Coat hook with two holes",
+      "request": "Create a coat hook with a 53mm reach, a 111mm tall back plate, a 13mm tall tip and two countersunk screw holes of 3.5mm spaced 62mm apart, 30mm wide and 7mm thick",
+      "source": "// Coat hook with two holes\n\n// Width, side to side on the wall (mm)\nwidth = 30; // [21:1:39]\n// Back height, against the wall (mm)\nback_height = 111; // [78:1:144]\n// Depth from the wall to the front of the tip (mm)\nreach = 53; // [38:1:68]\n// Tip height, from the bottom (mm)\ntip_height = 13; // [10:1:16]\n// Thickness of the back, arm and tip (mm)\nthickness = 7; // [5:0.5:9]\n// Hole diameter (mm)\nhole_d = 3.5; // [2.5:0.5:4.5]\n// Distance between hole centres (mm)\nhole_spacing = 62; // [44:1:80]\n\n/* [Hidden] */\n$fn = 48;\ngap = reach - 2 * thickness;\nfillet = gap / 3;\nbevel = thickness / 2;\n\nmodule profile() {\n  polygon([[0, 0], [reach - bevel, 0], [reach, bevel], [reach, tip_height], [reach - thickness, tip_height], [reach - thickness, thickness], [thickness, thickness], [thickness, back_height], [0, back_height]]);\n  translate([thickness, thickness]) difference() {\n    square([fillet, fillet]);\n    translate([fillet, fillet]) circle(d = 2 * fillet);\n  }\n}\n\nmodule hook() {\n  linear_extrude(width) profile();\n}\n\nmodule holes() {\n  for (y = [(max(tip_height, thickness + fillet) + 1 + back_height) / 2 - hole_spacing / 2, (max(tip_height, thickness + fillet) + 1 + back_height) / 2 + hole_spacing / 2])\n    translate([0, y, width / 2]) rotate([0, 90, 0]) {\n      translate([0, 0, -1]) cylinder(d = hole_d, h = thickness + 2);\n      translate([0, 0, thickness - hole_d / 2])\n        cylinder(d1 = hole_d, d2 = 2 * hole_d + 1, h = hole_d / 2 + 0.5);\n    }\n}\n\ndifference() {\n  hook();\n  holes();\n}\n",
+      "family": "hook",
+      "tier": "t1",
+      "right_part": true,
+      "iou": 1.0,
+      "why": "right"
+    },
+    {
+      "id": "gkod-s201-000029",
+      "name": "Control knob",
+      "request": "Create a control knob with a 6mm shaft hole 6mm deep, 28mm across and 12mm tall",
+      "source": "// Control knob\n\n// Knob diameter (mm)\ndiameter = 28; // [20:1:36]\n// Knob height (mm)\nheight = 12; // [9.5:0.5:15.5]\n// Shaft hole diameter (mm)\nshaft_d = 6; // [4.5:0.5:7.5]\n// Shaft hole depth (mm)\nshaft_depth = 6; // [4.5:0.5:7.5]\n// Edge chamfer (mm)\nchamfer = 1; // [0.5:0.5:2]\n\n/* [Hidden] */\n$fn = 48;\n\nmodule knob() {\n  hull() {\n    cylinder(d = diameter, h = height - chamfer);\n    cylinder(d = diameter - 2 * chamfer, h = height);\n  }\n}\n\nmodule shaft() {\n  translate([0, 0, height - shaft_depth]) cylinder(d = shaft_d, h = shaft_depth + 1);\n}\n\ndifference() {\n  knob();\n  shaft();\n}\n",
+      "family": "knob",
+      "tier": "t1",
+      "right_part": true,
+      "iou": 0.995,
+      "why": "right"
+    },
+    {
+      "id": "gkod-s201-000099",
+      "name": "Plate",
+      "request": "Create a plate, 107 x 23 x 7.5 mm",
+      "source": "// Plate\n\n// Plate width (mm)\nwidth = 107; // [75:1:139]\n// Plate depth, front to back (mm)\ndepth = 23; // [17:1:29]\n// Plate thickness (mm)\nthickness = 7.5; // [5.5:0.5:9.5]\n\nmodule outline() {\n  square([width, depth]);\n}\n\nmodule plate() {\n  linear_extrude(thickness) outline();\n}\n\nplate();\n",
+      "family": "plate",
+      "tier": "t1",
+      "right_part": true,
+      "iou": 1.0,
+      "why": "right"
+    },
+    {
+      "id": "gkod-s201-000220",
+      "name": "Small shelf with 2 holes",
+      "request": "I need a small shelf with a 50 mm tall back and 2 countersunk screw holes in the back, 120 mm wide, 82 mm deep and 3.5 mm thick",
+      "source": "// Small shelf with 2 holes\n\n// Bracket width (mm)\nwidth = 120; // [84:1:156]\n// Base leg length (mm)\nbase_length = 82; // [58:1:106]\n// Upright leg height (mm)\nheight = 50; // [35:1:65]\n// Material thickness (mm)\nthickness = 3.5; // [2.5:0.5:4.5]\n// Upright hole diameter (mm)\nupright_hole_d = 4; // [3:0.5:5]\n// Distance between upright hole centres (mm)\nupright_hole_spacing = 65; // [46:1:84]\n\n/* [Hidden] */\n$fn = 48;\n\nmodule profile() {\n  square([base_length, thickness]);\n  square([thickness, height]);\n}\n\nmodule bracket() {\n  rotate([90, 0, 90]) linear_extrude(width) profile();\n}\n\nmodule upright_holes() {\n  for (x = [width / 2 - upright_hole_spacing / 2, width / 2 + upright_hole_spacing / 2])\n    translate([x, -1, (height + thickness) / 2])\n      rotate([-90, 0, 0]) {\n        translate([0, 0, -1]) cylinder(d = upright_hole_d, h = thickness + 2);\n        translate([0, 0, thickness - upright_hole_d / 2])\n          cylinder(d1 = upright_hole_d, d2 = 2 * upright_hole_d + 1, h = upright_hole_d / 2 + 0.5);\n      }\n}\n\ndifference() {\n  bracket();\n  upright_holes();\n}\n",
+      "family": "shelf",
+      "tier": "t1",
+      "right_part": true,
+      "iou": 0.993,
+      "why": "right"
+    },
+    {
+      "id": "gkod-s201-000141",
+      "name": "Hex standoff",
+      "request": "I need a hex standoff, 18.5 mm across flats and 20.5 mm long, with a 5.5 mm hole through it",
+      "source": "// Hex standoff\n\n// Width across flats (mm)\nacross_flats = 18.5; // [13:0.5:24]\n// Height (mm)\nheight = 20.5; // [14.5:0.5:26.5]\n// Hole diameter (mm)\nbore_d = 5.5; // [4:0.5:7]\n\n/* [Hidden] */\n$fn = 48;\n\nmodule spacer() {\n  cylinder(d = across_flats / cos(30), h = height, $fn = 6);\n}\n\nmodule bore() {\n  translate([0, 0, -1]) cylinder(d = bore_d, h = height + 2);\n}\n\ndifference() {\n  spacer();\n  bore();\n}\n",
+      "family": "spacer",
+      "tier": "t1",
+      "right_part": true,
+      "iou": 1.0,
+      "why": "right"
+    },
+    {
+      "id": "gkod-s203-000904",
+      "name": "Cup coaster",
+      "request": "A cup coaster, 110 mm across and 3.5 mm thick, with a raised edge 1.5 mm high",
+      "source": "// Cup coaster\n\n// Outer diameter (mm)\ndiameter = 110; // [77:1:143]\n// Height (mm)\nheight = 112; // [79:1:145]\n// Wall thickness (mm)\nwall = 2.4; // [1.8:0.2:3]\n// Floor thickness (mm)\nfloor_thickness = 2.2; // [1.6:0.2:2.8]\n// Rim height (mm)\nlip_height = 1.5; // [1:0.5:2]\n// Rim thickness (mm)\nlip_wall = 2.5; // [2:0.5:3.5]\n\n/* [Hidden] */\n$fn = 48;\ninner_d = diameter - 2 * wall;\n\nmodule cup() {\n  difference() {\n    cylinder(d = diameter, h = height, $fn = 8);\n    translate([0, 0, floor_thickness]) cylinder(d = inner_d, h = height, $fn = 8);\n  }\n}\n\nmodule rim() {\n  translate([0, 0, height - lip_height]) difference() {\n    cylinder(d = diameter, h = lip_height + 1);\n    translate([0, 0, -1]) cylinder(d = inner_d, h = lip_height + 1);\n    translate([0, 0, lip_height - lip_wall]) cylinder(d = diameter, h = lip_wall + 1);\n    translate([0, 0, -1]) cylinder(d = diameter, h = lip_wall + 1);\n  }\n}\n\ndifference() {\n  cup();\n  rim();\n}\n",
+      "family": "coaster",
+      "tier": "t3",
+      "right_part": false,
+      "iou": 0.181,
+      "why": "new family"
+    },
+    {
+      "id": "gkod-s203-001085",
+      "name": "Cable guide with four slots",
+      "request": "A 62 x 43 x 3.5 mm cable guide, with four 10 mm cable slots and a 4 mm countersunk screw hole",
+      "source": "// Cable guide with four slots\n\n// Outer diameter (mm)\ndiameter = 62; // [44:1:80]\n// Height (mm)\nheight = 43; // [31:1:55]\n// Wall thickness (mm)\nwall = 2.8; // [2:0.2:3.6]\n// Floor thickness (mm)\nfloor_thickness = 2.6; // [2:0.2:3.2]\n// Slot length, end to end (mm)\nslot_length = 10; // [7:1:13]\n// Slot width (mm)\nslot_width = 4; // [3:0.5:5]\n// Slot depth (mm)\nslot_depth = 2.5; // [2:0.5:3.5]\n// Hole diameter (mm)\nhole_d = 4; // [3:0.5:5]\n// Hole distance from the end (mm)\nhole_inset = 11.5; // [8.5:0.5:14.5]\n\n/* [Hidden] */\n$fn = 48;\ninner_d = diameter - 2 * wall;\n\nmodule profile() {\n  square([diameter, floor_thickness]);\n  square([wall, height]);\n  translate([diameter - wall, 0]) square([wall, height]);\n}\n\nmodule guide() {\n  translate([0, height - floor_thickness, wall]) rotate([180, 0, 0]) linear_extrude(diameter) profile();\n}\n\nmodule slots() {\n  for (x = [wall + hole_inset, diameter - wall - hole_inset])\n    translate([x, -1, (max(slot_length, slot_width) + 1 + floor_thickness) / 2])\n      hull() {\n        translate([-(slot_length - slot_width) / 2, 0, 0]) cylinder(d = slot_width, h = slot_depth + 1);\n        translate([(slot_length - slot_width) / 2, 0, 0]) cylinder(d = slot_width, h = slot_depth + 1);\n      }\n}\n\nmodule holes() {\n  translate([wall + hole_inset, -1, (max(slot_length, slot_width) + 1 + floor_thickness) / 2])\n    rotate([-90, 0, 0]) {\n      translate([0, 0, -1]) cylinder(d = hole_d, h = floor_thickness + 2);\n      translate([0, 0, floor_thickness - hole_d / 2])\n        cylinder(d1 = hole_d, d2 = 2 * hole_d + 1, h = hole_d / 2 + 0.5);\n    }\n}\n\ndifference() {\n  guide();\n  slots();\n  holes();\n}\n",
+      "family": "comb",
+      "tier": "t3",
+      "right_part": false,
+      "iou": 0.203,
+      "why": "new family"
+    },
+    {
+      "id": "gkod-s203-000041",
+      "name": "L plate with two holes",
+      "request": "I need an L plate with arms 29mm wide and two 3.5mm screw holes in each arm, 90mm on each side and 5mm thick",
+      "source": "// L plate with two holes\n\n// Plate width (mm)\nwidth = 90; // [63:1:117]\n// Plate depth, front to back (mm)\ndepth = 90; // [63:1:117]\n// Plate thickness (mm)\nthickness = 5; // [3.5:0.5:6.5]\n// Hole diameter (mm)\nhole_d = 3.5; // [2.5:0.5:4.5]\n// Number of holes\nhole_count = 2; // [2:1:4]\n// Hole distance from the end (mm)\nhole_inset = 11.5; // [8.5:0.5:14.5]\n\n/* [Hidden] */\n$fn = 48;\nhole_gap = (width - 2 * hole_inset) / (hole_count - 1);\n\nmodule outline() {\n  square([width, depth]);\n}\n\nmodule plate() {\n  linear_extrude(thickness) outline();\n}\n\nmodule holes() {\n  for (i = [0 : hole_count - 1])\n    translate([hole_inset + i * hole_gap, depth / 2, -1]) cylinder(d = hole_d, h = thickness + 2);\n}\n\ndifference() {\n  plate();\n  holes();\n}\n",
+      "family": "corner_plate",
+      "tier": "t3",
+      "right_part": false,
+      "iou": 0.539,
+      "why": "new family"
+    }
+  ]
+}
