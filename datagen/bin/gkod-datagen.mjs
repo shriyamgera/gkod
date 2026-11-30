@@ -3,6 +3,7 @@
 // gkod-datagen edits: edit pairs made from those parts.
 // gkod-datagen sets: the frozen train, dev and test sets, their check, and the training extension.
 // gkod-datagen wording: everyday wording for a share of the parts, as an overlay.
+// gkod-datagen plans: Plan-first answers (a short plan in comments above the code), as an overlay.
 import { main } from '../src/cli.ts';
 
 const argv = process.argv.slice(2);
@@ -17,5 +18,9 @@ if (argv[0] === 'sets') {
 if (argv[0] === 'wording') {
   const { main: wording } = await import('../src/wording.ts');
   process.exit(await wording(argv.slice(1)));
+}
+if (argv[0] === 'plans') {
+  const { main: plans } = await import('../src/plans.ts');
+  process.exit(await plans(argv.slice(1)));
 }
 process.exit(await main(argv));
