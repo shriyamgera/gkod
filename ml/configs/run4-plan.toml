@@ -1,0 +1,16 @@
+# Run 4: Plan-first (approach 4 in research/gkod-finetune-approaches.md). Run 1's rows and settings exactly, with one
+# change: every training create's answer starts with a short plan in comments under its title line, written by
+# program from the part's own feature tree (datagen `plans`, data/plans/plan-1): the modules the code builds, which
+# add and which cut, and the named sizes the request leaves open. Each planned answer compiles to the same STL bytes
+# and the same named sizes as the part's own code.
+#
+# Run 1 is the matched run without plans (same rows, same order, same learning settings), so run 4 against run 1 is
+# the paired test of the plan. Edits and the validation rows keep their v1 answers.
+
+extends = "run1-insurance.toml"
+name = "run4-plan"
+method = "plan-first"
+
+[rows.plan]
+file = "data/plans/plan-1/rows.jsonl"
+hashes = "datagen/plans-plan-1.sha256"
