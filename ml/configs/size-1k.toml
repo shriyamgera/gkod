@@ -1,0 +1,11 @@
+# Data-size curve: run 1 (Insurance-first) at 1000 rows, everything else the same. Rows are taken in the order of
+# sha256(id + "sft-v1") inside each group, so these rows are the start of every group of run 1's 5,600; the learning
+# rate schedule (warmup 5%, cosine to a tenth) scales with the steps. Scored on dev-curve only (ml/PICK_RULE.md,
+# "Curves"); it goes to full dev only as a candidate.
+
+extends = "run1-insurance.toml"
+name = "size-1k"
+method = "insurance-first"
+
+[rows]
+count = 1000
