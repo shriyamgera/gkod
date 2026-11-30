@@ -388,16 +388,17 @@ def read_selfcheck(config: dict, sets_dir: Path) -> tuple[list[tuple[str, dict]]
     files = {f"{display(folder)}/practice/create.jsonl": practice_sha}
     records: dict[str, dict[str, dict]] = {}
     for name in passes:
+        # the benchmark's layout: <results>/<row>/<split>/run.json, and the answers in <results>/raw/<row>/<split>/
         row_dir = answers / "raw" / name / "practice"
         refuse_test_path(row_dir, sets_dir)
-        run_file = row_dir / "run.json"
+        run_file = answers / name / "practice" / "run.json"
         if not run_file.is_file():
             raise ValueError(f"the practice pass {name} has no run.json in {display(answers)}")
         run = json.loads(run_file.read_text())
-        settings = run.get("settings") or {}
+        settings = run.get("engine") or {}
         if settings.get("engine") != "local" or settings.get("adapter_sha256") != cfg["adapter_sha256"]:
             raise ValueError(f"the practice pass {name} is not the pinned adapter's (adapter sha256 {settings.get('adapter_sha256')})")
-        if (run.get("files") or {}).get("practice/create.jsonl") != practice_sha:
+        if ((run.get("data") or {}).get("files") or {}).get("practice/create.jsonl") != practice_sha:
             raise ValueError(f"the practice pass {name} answered another practice file")
         files[f"{display(run_file)}"] = sha256_file(run_file)
         records[name] = {}

@@ -367,7 +367,10 @@ def _practice(tmp_path: Path, made: dict) -> tuple[dict, dict]:
     for name in ("first", "second"):
         folder = tmp_path / "answers" / "raw" / name / "practice"
         folder.mkdir(parents=True)
-        (folder / "run.json").write_text(json.dumps({"settings": {"engine": "local", "adapter_sha256": ADAPTER}, "files": {"practice/create.jsonl": sha}}))
+        # as the benchmark writes them: run.json beside the summary, the answers under raw/
+        (tmp_path / "answers" / name / "practice").mkdir(parents=True)
+        (tmp_path / "answers" / name / "practice" / "run.json").write_text(
+            json.dumps({"engine": {"engine": "local", "adapter_sha256": ADAPTER}, "data": {"files": {"practice/create.jsonl": sha}}}))
         for n, row in enumerate(practice):
             rec = {"id": row["id"], "split": "practice", "data_sha256": sha, "status": "done", "engine_error": None,
                    "scores": {"right_part": n in right[name]}, "code": f"// MODEL {name} {n}\ncube([{40 + n}, 20, 4]);\n"}
