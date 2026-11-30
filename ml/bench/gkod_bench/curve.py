@@ -210,7 +210,7 @@ def installed_versions() -> dict:
 
 def base_row_misfit(results: Path, row: str, ids: list[str], files: dict, want: dict) -> str | None:
     """Why the row cannot stand for step 0 on these prompts, or None when it can: made with the untrained model (the
-    run's base weights), zero-shot, greedy, one prompt at a time, the same token limit, mlx versions, system prompt,
+    run's base weights; for a second round that starts from an earlier adapter, with that adapter), zero-shot, greedy, one prompt at a time, the same token limit, mlx versions, system prompt,
     set files and slider-end scoring, and every prompt of the subset done."""
     path = row_dir(results, row, SPLIT) / "run.json"
     if not path.is_file():
@@ -221,7 +221,9 @@ def base_row_misfit(results: Path, row: str, ids: list[str], files: dict, want: 
         return "the training run does not record its base weights' sha256"
     checks = [
         (engine.get("engine") == "local", "it is not a local-model row"),
-        (engine.get("adapter") is None, "it has an adapter"),
+        (engine.get("adapter_sha256") == want["adapter_sha256"], "it is not the starting adapter's row")
+        if want.get("adapter_sha256")
+        else (engine.get("adapter") is None, "it has an adapter"),
         (config.get("shots") is None and not config.get("with_tools"), "it is not zero-shot"),
         (engine.get("temperature") == 0, "it is not greedy"),
         ("batch_size" not in engine, "it was answered in batches"),
@@ -541,6 +543,8 @@ def run_curve(
         )
     model_dir = Path(model) if model else (REPO / record["model"]["path"] if (record.get("model") or {}).get("path") else LOCAL_MODEL)
     weights_sha = (record.get("model") or {}).get("weights_sha256")
+    # a second round (train.py init_adapter): its step 0 is the adapter it starts from, not the untrained model
+    init_sha = (record.get("plan") or {}).get("init_adapter_sha256")
     checkpoints = find_checkpoints(run_dir)
     train, val = read_losses(run_dir)
     if make_engine is None:
@@ -566,11 +570,17 @@ def run_curve(
                 "versions": versions if versions is not None else installed_versions(),
                 "system_sha256": _system_sha(picked[:1]),
                 "slider_ends": slider_ends,
+                "adapter_sha256": init_sha,
             }
             reason = base_row_misfit(results, name, ids, files, want)
         if reason is None:
             base_source = name
-            log(f"step 0: the untrained model's answers come from the row {name}")
+            log(f"step 0: {'the starting adapter' if init_sha else 'the untrained model'}'s answers come from the row {name}")
+        elif init_sha:
+            raise RowMismatch(
+                f"Step 0 of this run is the adapter it starts from (sha256 {init_sha[:12]}), and the row {name} cannot stand for it "
+                f"({reason}). Pass --base-row with that adapter's {subset.name} row."
+            )
         else:
             log(f"step 0: the row {name} cannot stand for it ({reason}), so the untrained model is scored as its own row")
 

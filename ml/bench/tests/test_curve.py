@@ -318,6 +318,28 @@ def test_step_0_comes_from_the_baseline_row_only_when_its_settings_are_the_same(
 
 
 @needs_gkod
+def test_a_second_rounds_step_0_is_the_row_of_the_adapter_it_starts_from(toy):
+    kw = {k: toy["kw"][k] for k in ("results", "sets_dir", "hashes", "log")}
+    start = "i" * 64
+    run = make_run(toy["tmp"] / "adapters" / "round2", steps=(50,))
+    record = json.loads((run / "run.json").read_text())
+    record["plan"]["init_adapter_sha256"] = start
+    (run / "run.json").write_text(json.dumps(record))
+    run_row(base_like(), "local-toy-0shot", "dev", **kw)
+    # the untrained row cannot stand for it, and the untrained model is not scored in its place
+    with pytest.raises(RowMismatch, match="the adapter it starts from"):
+        cv.run_curve(run, "mini", make_engine=Maker(), **toy["kw"])
+    run_row(base_like({"adapter": "adapters/first/at/0000700", "adapter_sha256": "o" * 64}), "other-start", "dev", **kw)
+    with pytest.raises(RowMismatch, match="not the starting adapter's row"):
+        cv.run_curve(run, "mini", make_engine=Maker(), base_row_name="other-start", **toy["kw"])
+    run_row(base_like({"adapter": "adapters/first/at/0000700", "adapter_sha256": start}), "mini-first-s0000700", "dev", **kw)
+    maker = Maker()
+    curve = cv.run_curve(run, "mini", make_engine=maker, base_row_name="mini-first-s0000700", **toy["kw"])
+    assert 0 not in [m[0] for m in maker.made]
+    assert curve["points"][0]["row"] == "mini-first-s0000700" and curve["points"][0]["source"] == "row mini-first-s0000700"
+
+
+@needs_gkod
 def test_same_answers_counts_identical_texts_and_shows_where_they_part(toy):
     kw = {k: toy["kw"][k] for k in ("results", "sets_dir", "hashes", "log")}
     run_row(ScriptedEngine(echo_reference), "a", "dev", **kw)
