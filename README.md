@@ -6,7 +6,9 @@ The name is a short form of G-code, the file a 3D printer runs.
 
 ## Status
 
-Build day 4 (26 November 2026). This section is updated as each piece lands.
+Build day 11 (1 December 2026). This section is updated as each piece lands.
+
+**Our own fine-tuned model is working.** On 400 held-out requests it makes exactly the right part 24.5% of the time (the untrained model: 10%) and a part ready to print 82.5% of the time (untrained: 40%). Training continues; the numbers and the method are under [The fine-tuned model](#the-fine-tuned-model). You can open 13 of its saved answers on the live site under "Made by our own model", with no key and no server.
 
 What works today:
 
@@ -115,7 +117,21 @@ GKod returns **OpenSCAD code with named sizes**. Saying "make it 10 mm wider" ch
 
 - **No model-written training examples.** A seeded generator builds every training part: it picks the features and sizes, writes the code, compiles it and runs the print checks on it. The request text for each part is put together by the same program, from short word lists. Every row records the generator commit and seed. How it works is in [datagen/](datagen/README.md).
 - **Training runs on a MacBook** (M4, 16 GB) with LoRA.
-- **Results will be measured, not claimed.** The same held-out prompts go to the untrained model, the fine-tuned model and Gemini, scored by code: does it compile, does it pass the print checks, are the sizes right. The numbers will be published here, including the ones that are not flattering.
+- **The model:** Qwen2.5-Coder-1.5B-Instruct with a LoRA adapter (rank 16, the last 16 layers), trained with Apple's MLX in about 6 hours per run. How to train and score it is in [ml/](ml/README.md).
+- **Results are measured, not claimed.** Every row below is the same 400 held-out dev requests (300 new parts, 100 edits), scored by code. "Exactly right" is strict: it compiles, passes the four print checks, every stated size is right, and it overlaps the reference part by at least 99%. Which run counts was fixed by a rule written before any training ([ml/PICK_RULE.md](ml/PICK_RULE.md)). A difference counts only if a paired McNemar test gives p < 0.05.
+
+| Dev set, 400 requests | Exactly right | Ready to print | Compiles |
+|---|---|---|---|
+| Untrained model, no examples | 10.2% | 39.8% | 58.8% |
+| Untrained, 3 fixed examples | 12.5% | 59.5% | 76.8% |
+| Untrained, 3 examples found by search (pgvector) | 17.5% | 75.5% | 82.8% |
+| **Run 1, plain LoRA (the picked model)** | **24.5%** | **82.5%** | **93.5%** |
+| Run 2, more and rarer training data | 24.8% | 82.5% | 92.5% |
+| Run 3, a second round on its own verified answers | 24.8% | 80.2% | 90.2% |
+| Run 1 with 3 examples found by search | 23.2% | 72.5% | 79.0% |
+
+- **What the numbers say.** Training lifts every score, and search helps the untrained model (a real difference, p < 0.0001). Runs 2 and 3 tie with run 1, so run 1 stays the pick. All three runs sit near the most that guessing can reach on simple parts: a request leaves some sizes out, and guessing those as the usual value tops out at about 27%. None of them makes an exact part from a family it never trained on (0 of 100), which is where the next runs aim. A run that plans its code before writing it is training now.
+- **Still to come:** the frozen test set and a 200-part real-world set (Thingiverse parts by 172 people) are scored once, at the end, with the picked model. These dev numbers are not those.
 
 ## Built on
 
