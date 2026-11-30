@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countSizes, examples, findExample } from './index';
+import { countSizes, examples, findExample, modelExamples } from './index';
 
 describe('examples', () => {
   it('has unique ids', () => {
@@ -27,5 +27,21 @@ describe('examples', () => {
     expect(countSizes(cube!.source)).toBe(1);
     expect(cube!.source).toMatch(/^size = 20; \/\/ \[/m);
     expect(cube!.source).not.toMatch(/\b(minkowski|text)\s*\(/);
+  });
+
+  it('has the model examples: unique ids apart from the built-in ones, each with its request and a named size', () => {
+    const ids = [...examples, ...modelExamples].map((example) => example.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(modelExamples.length).toBeGreaterThanOrEqual(10);
+    for (const example of modelExamples) {
+      expect(example.id).toMatch(/^gkod-/);
+      expect(example.byModel?.request.length).toBeGreaterThan(10);
+      expect(countSizes(example.source)).toBeGreaterThanOrEqual(1);
+      expect(example.source).not.toMatch(/\b(minkowski|text)\s*\(/);
+      expect(findExample(example.id)).toBe(example);
+    }
+    // most are exactly right; the rest are from families the model never trained on, and say so
+    expect(modelExamples.filter((e) => e.byModel!.rightPart).length).toBeGreaterThan(modelExamples.length / 2);
+    for (const example of modelExamples.filter((e) => !e.byModel!.rightPart)) expect(example.byModel!.newFamily).toBe(true);
   });
 });

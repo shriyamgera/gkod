@@ -4,7 +4,7 @@ import { PrintStatus } from '../checks-ui/PrintStatus';
 import { usePrinterReport } from '../checks-ui/printerReport';
 import { handOverNote, useFix } from '../checks-ui/useFix';
 import { fixedNote, fixLabel, fixRequest, viewerMark } from '../checks-ui/wording';
-import { findExample } from '../examples';
+import { type Example, findExample } from '../examples';
 import { compiledModels } from '../models/compiled';
 import { modelStore } from '../models/store';
 import { Disclosure } from '../part/Disclosure';
@@ -24,7 +24,6 @@ import { printers } from '../slicer/printers';
 import { Viewer } from '../viewer/Viewer';
 import { NotFoundPage } from './NotFoundPage';
 
-type Example = { id: string; name: string; source: string };
 
 export function PartPage({ exampleId }: { exampleId: string }) {
   const example = findExample(exampleId);
@@ -109,8 +108,9 @@ function PartScreen({ example }: { example: Example }) {
             <h1 className="display" tabIndex={-1} ref={heading}>
               {example.name}
             </h1>
-            <span className="mono muted">Example part</span>
+            <span className="mono muted">{example.byModel ? 'Made by the GKod model' : 'Example part'}</span>
           </div>
+          {example.byModel && <ModelNote byModel={example.byModel} />}
         </div>
         <button type="button" className="button-main" onClick={download} disabled={!shown}>
           Download STL
@@ -184,3 +184,22 @@ function PartScreen({ example }: { example: Example }) {
     </div>
   );
 }
+
+/** Where a model example came from: the request, and how the saved answer scored against the reference part. */
+function ModelNote({ byModel }: { byModel: NonNullable<Example['byModel']> }) {
+  return (
+    <div className="model-note">
+      <p>
+        <span className="muted">Request: </span>“{byModel.request}”
+      </p>
+      <p className="muted">
+        Our fine-tuned model (Qwen2.5-Coder-1.5B with our own LoRA) wrote this code. This is its saved answer, compiled
+        here in your browser.{' '}
+        {byModel.rightPart
+          ? 'It is exactly the part asked for: every stated size right and the same shape as the reference.'
+          : `This kind of part was never in its training. The answer prints, but it is not the part asked for (it overlaps the reference part by ${Math.round(byModel.overlap * 100)}%).`}
+      </p>
+    </div>
+  );
+}
+

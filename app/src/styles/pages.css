@@ -145,6 +145,12 @@
   font-weight: 400;
 }
 
+.start-examples-note {
+  max-width: 62ch;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
 @media (max-width: 600px) {
   .start {
     padding: 36px var(--page-pad) 16px;
@@ -276,6 +282,16 @@
 .part-title h1 {
   font-size: clamp(34px, 9vw, 48px);
   line-height: 1;
+}
+
+.model-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 70ch;
+  margin-top: 6px;
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 .part-columns {

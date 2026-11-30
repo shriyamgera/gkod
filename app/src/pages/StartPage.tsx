@@ -15,7 +15,7 @@ import {
 import { CredentialPanel } from '../engine-ui/CredentialPanel';
 import { PromptBox } from '../engine-ui/PromptBox';
 import { chips, CLAUDE_SLOW_NOTE, otherModel, requestText, titleFromRequest } from '../engine-ui/rules';
-import { countSizes, examples } from '../examples';
+import { countSizes, examples, modelExamples } from '../examples';
 import { compiledModels } from '../models/compiled';
 import { modelStore } from '../models/store';
 import { shownOf } from '../part/liveCompile';
@@ -273,6 +273,32 @@ export function StartPage() {
                 <span className="example-name">{example.name}</span>
                 <span className="example-meta mono">
                   {countSizes(example.source)} sizes
+                  <svg width="20" height="14" viewBox="0 0 20 14" aria-hidden="true">
+                    <path d="M0 7h18M12 1l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.2" />
+                  </svg>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="start-examples" aria-labelledby="model-examples">
+        <h2 id="model-examples" tabIndex={-1}>
+          Made by our own model <span className="muted">(saved answers, no key needed)</span>
+        </h2>
+        <p className="start-examples-note muted">
+          GKod's fine-tuned model, a 1.5B code model we trained on parts our own generator made, wrote these from the
+          requests shown, none of which it saw in training. On all 400 held-out requests it gets 24.5% exactly right (the
+          untrained model: 10%) and 82.5% ready to print.
+        </p>
+        <ul className="example-list">
+          {modelExamples.map((example) => (
+            <li key={example.id}>
+              <a href={links.part(example.id)}>
+                <span className="example-name">{example.name}</span>
+                <span className="example-meta mono">
+                  {example.byModel?.rightPart ? 'exact' : 'new kind'}
                   <svg width="20" height="14" viewBox="0 0 20 14" aria-hidden="true">
                     <path d="M0 7h18M12 1l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.2" />
                   </svg>
