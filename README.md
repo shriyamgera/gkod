@@ -128,9 +128,10 @@ GKod returns **OpenSCAD code with named sizes**. Saying "make it 10 mm wider" ch
 | **Run 1, plain LoRA (the picked model)** | **24.5%** | **82.5%** | **93.5%** |
 | Run 2, more and rarer training data | 24.8% | 82.5% | 92.5% |
 | Run 3, a second round on its own verified answers | 24.8% | 80.2% | 90.2% |
+| Run 4, a short plan above the code | 22.0% | 84.0% | 91.2% |
 | Run 1 with 3 examples found by search | 23.2% | 72.5% | 79.0% |
 
-- **What the numbers say.** Training lifts every score, and search helps the untrained model (a real difference, p < 0.0001). Runs 2 and 3 tie with run 1, so run 1 stays the pick. All three runs sit near the most that guessing can reach on simple parts: a request leaves some sizes out, and guessing those as the usual value tops out at about 27%. None of them makes an exact part from a family it never trained on (0 of 100), which is where the next runs aim. A run that plans its code before writing it is training now.
+- **What the numbers say.** Training lifts every score, and search helps the untrained model (a real difference, p < 0.0001). Runs 2 and 3 tie with run 1, and run 4's plans did not help (10 fewer right parts, short of a real margin), so run 1 stays the pick. All three runs sit near the most that guessing can reach on simple parts: a request leaves some sizes out, and guessing those as the usual value tops out at about 27%. None of them makes an exact part from a family it never trained on (0 of 100), which is where the next runs aim.
 - **Still to come:** the frozen test set and a 200-part real-world set (Thingiverse parts by 172 people) are scored once, at the end, with the picked model. These dev numbers are not those.
 
 ## Built on
