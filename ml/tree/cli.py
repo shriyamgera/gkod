@@ -105,7 +105,7 @@ def edit_answers(model: TreeModel, items: list) -> dict[str, dict]:
     shown = {i.id: (i.row["a"]["code"], i.row["instruction"]) for i in items}
     trees = generator("code-tree", [{"id": k, "code": code, "trees": by_sizes.get(tuple(sorted(sizes_of(code))), [])} for k, (code, _) in shown.items()])
     out: dict[str, dict] = {}
-    jobs, started = [], {}
+    jobs, started, scores = [], {}, {}
     for k, (code, instruction) in shown.items():
         tree = trees[k]["tree"]
         if tree is None:
@@ -113,15 +113,17 @@ def edit_answers(model: TreeModel, items: list) -> dict[str, dict]:
             t = time.perf_counter()
             op = model.edits.on_code(instruction, code)
             new = edit_text(code, op) if op else None
+            score = next((s for s, _ in model.edits.rank(instruction, None, code)), None)
             took = time.perf_counter() - t
             if new is None:
                 out[k] = {"ok": False, "reason": "the part on screen is not one this model knows, and this is not a change of its sizes", "seconds": took}
             else:
-                out[k] = {"ok": True, "code": new if new.endswith("\n") else new + "\n", "attempt": 1, "op": op, "how": "sizes changed in the code", "seconds": took}
+                out[k] = {"ok": True, "code": new if new.endswith("\n") else new + "\n", "attempt": 1, "op": op, "how": "sizes changed in the code", "score": score, "seconds": took}
             continue
         t = time.perf_counter()
         ops = model.edits.best(instruction, tree, code, TRIES)
         started[k] = time.perf_counter() - t
+        scores[k] = [s for s, _ in model.edits.rank(instruction, tree, code)[:TRIES]]
         jobs += [{"id": f"{k}#{n}", "code": code, "trees": [tree], "op": op} for n, op in enumerate(ops)]
     made = generator("edit-code", jobs)
     for k in started:
@@ -131,19 +133,21 @@ def edit_answers(model: TreeModel, items: list) -> dict[str, dict]:
             out[k] = {"ok": False, "reason": tried[0]["reason"] if tried else "no operation fits", "seconds": started[k]}
         else:
             op = next(j["op"] for j in jobs if j["id"] == f"{k}#{n}")
-            out[k] = {"ok": True, "code": first["code"], "attempt": n + 1, "op": op, "how": "the generator's edit", "seconds": started[k]}
+            out[k] = {"ok": True, "code": first["code"], "attempt": n + 1, "op": op, "how": "the generator's edit", "score": scores[k][n], "seconds": started[k]}
     return out
 
 
-def site_checks(lines: list[dict], workers: int = 6) -> None:
+def site_checks(lines: list[dict], workers: int = 6, gkod: Gkod | None = None) -> None:
     """Puts in each answer what the site itself would find: whether it compiles and passes the print checks. No
     reference part and no score is involved."""
     with_code = [x for x in lines if x["text"]]
-    gkod = Gkod(workers=workers)
+    own = gkod is None
+    gkod = gkod or Gkod(workers=workers)
     try:
         replies = gkod.compile_many([{"code": x["text"].removeprefix("```openscad\n").removesuffix("```\n")} for x in with_code])
     finally:
-        gkod.close()
+        if own:
+            gkod.close()
     for x, r in zip(with_code, replies):
         x["meta"]["site"] = {"compiles": bool(r.get("ok")), "checks_pass": bool((r.get("checks") or {}).get("ok"))}
 
