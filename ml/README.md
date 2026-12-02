@@ -632,6 +632,16 @@ one. Its gain is edits only. It shows a part that prints 99% of the time, but by
 part fails the checks it shows the classic model's instead, and of the 65 new parts swapped in this way only 1 was the
 part asked for.
 
+**On the site** (`serve.py`, `ml/scripts/serve-edits.sh`, port 8091). The API's `/make` recognises an edit by the site's
+fixed words and asks this model first; whenever it has no answer, or is not running, the language model answers as before.
+Real sentences are wider than the benchmark's, so here it is stricter (`scope.py`): it must know every word, the sentence
+must ask for one thing and not say what to leave alone, its best reading must score above zero, and the edited part must
+compile and pass the print checks. With each part family hidden in turn it then answers 69% of the 3,000 train edits, and
+98.8% of those are right. Those rules were added after the dev rows above, which were scored without them, so the site's
+pair is not exactly the one that scored 27.8%. New parts are always the language model's on the site: the "swap in a part
+that prints" rule is not used there, because the part it swaps in is almost never the one asked for. On this Mac an edit
+took 0.2 to 0.5 s from this model and 19 to 30 s from the language model (6 requests, 3 Dec, no training running).
+
 **Limits.** Alone it knows only the training families' structures; a never-seen family gets the nearest part it knows,
 and it understands the generator's wording and its everyday variants, not free speech. Full-dev rows of
 it are comparison rows (`ml/PICK_RULE.md`), never "the final model".
