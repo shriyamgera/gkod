@@ -106,6 +106,12 @@ Then point the API at it: `GKOD_MODEL_URL=http://host.docker.internal:8090` from
 `http://127.0.0.1:8090` when the API runs from your own shell, and `GKOD_MODEL_LABEL` to the adapter's name. Without
 `GKOD_MODEL_URL`, `/make` answers 503 and says so.
 
+**Typed edits, the classic model first** (optional, `gkod_api/edits.py`). Start `ml/scripts/serve-edits.sh` (port 8091) and
+set `GKOD_EDITS_URL` (`http://host.docker.internal:8091` from Docker, `http://127.0.0.1:8091` from your own shell). An
+edit request is then asked of the classic model in [ml/tree](../ml/README.md) first. It answers only a single change it is
+sure of, checked to compile and print, and `model` in the answer says so (`classic-ml4`). In every other case, and when it
+is not running, the language model answers as if this were not there. It does not wait for the language model's turn.
+
 What the API adds to the model server:
 
 - **The decoding the benchmark measured:** greedy (temperature 0), at most 1,024 new tokens, the model's own chat

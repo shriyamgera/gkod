@@ -41,6 +41,9 @@ class Settings:
     model_label: str = "gkod"
     # Longest wait for one answer, in seconds.
     model_timeout: float = 180.0
+    # The classic model's server for typed edits (ml/tree/serve.py, see gkod_api/edits.py). Empty: the language model
+    # answers every request.
+    edits_url: str = ""
     # Web pages that may call the API from a browser: the live site and the local dev servers.
     allowed_origins: tuple[str, ...] = DEFAULT_ORIGINS
 
@@ -70,6 +73,9 @@ def get_settings(env: Mapping[str, str] | None = None) -> Settings:
     model_url = env.get("GKOD_MODEL_URL", "").strip().rstrip("/")
     if model_url and not ORIGIN.match(model_url):
         raise SettingsError(f"GKOD_MODEL_URL must be like http://127.0.0.1:8090, not {model_url!r}.")
+    edits_url = env.get("GKOD_EDITS_URL", "").strip().rstrip("/")
+    if edits_url and not ORIGIN.match(edits_url):
+        raise SettingsError(f"GKOD_EDITS_URL must be like http://127.0.0.1:8091, not {edits_url!r}.")
     label = env.get("GKOD_MODEL_LABEL", "").strip() or "gkod"
     if not LABEL.match(label):
         raise SettingsError(f"GKOD_MODEL_LABEL is up to 64 letters, digits, '.', '_' and '-', not {label!r}.")
@@ -87,5 +93,6 @@ def get_settings(env: Mapping[str, str] | None = None) -> Settings:
         model_url=model_url,
         model_label=label,
         model_timeout=float(_int(env, "GKOD_MODEL_TIMEOUT", 180, 5, 900)),
+        edits_url=edits_url,
         allowed_origins=origins,
     )

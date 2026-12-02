@@ -23,6 +23,7 @@ from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import __version__
+from . import edits as edit_server
 from . import model as model_server
 from .db import make_pool
 from .embed import MODEL as EMBED_MODEL
@@ -423,6 +424,10 @@ def _add_routes(app: FastAPI) -> None:
         s: Settings = request.app.state.settings
         if not s.model_url:
             raise HTTPException(503, "Our model is not switched on for this API (GKOD_MODEL_URL is not set).")
+        # an edit the classic model is sure of needs no language model (and does not wait for it)
+        if s.edits_url and (change := edit_server.parse(words.user)):
+            if quick := await asyncio.to_thread(edit_server.ask, s.edits_url, *change):
+                return MakeAnswer(**quick)
         lock: asyncio.Lock = request.app.state.model_lock
         if lock.locked():
             raise HTTPException(429, "Our model is busy with another part. Try again in a moment.")

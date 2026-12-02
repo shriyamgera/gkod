@@ -34,6 +34,7 @@ services:
       # our model's server runs on the Mac (ml/scripts/serve-model.sh); empty keeps /make off
       GKOD_MODEL_URL: ${GKOD_MODEL_URL:-}
       GKOD_MODEL_LABEL: ${GKOD_MODEL_LABEL:-gkod}
+      GKOD_EDITS_URL: ${GKOD_EDITS_URL:-}
     # the Mac itself, for the model server (Docker Desktop has this name already; Linux needs the line)
     extra_hosts:
       - "host.docker.internal:host-gateway"
