@@ -3,7 +3,7 @@
   python -m tree train   --out data/ml/ml1                           fit on v1 train and v1-ext, check on practice
   python -m tree answers --model data/ml/ml1 --split practice --out data/ml/ml1-practice.jsonl
                                                                       answers for the benchmark's replay engine
-  python -m tree hybrid  --ml data/ml/ml3-dev.jsonl --ml-records <scored row> --llm-records <scored row> --out ...
+  python -m tree hybrid  --ml data/ml/ml4-dev.jsonl --llm-records <scored row> --out ...
                                                                       the LLM and the classic model together (hybrid.py)
 
 Training reads train files only (checked against their committed hashes). Answers for dev need --logged, which says the
@@ -28,8 +28,8 @@ from gkod_bench.data import check_open, load_split, sha256_file, verify  # noqa:
 from gkod_bench.engines.replay import turns_key  # noqa: E402
 from gkod_bench.gkod import Gkod  # noqa: E402
 from gkod_bench.prompts import build  # noqa: E402
-from tree.edits import EditModel  # noqa: E402
-from tree.hybrid import combine, read_answers, read_records  # noqa: E402
+from tree.edits import EditModel, edit_text  # noqa: E402
+from tree.hybrid import RULE, combine, read_answers, read_records  # noqa: E402
 from tree.model import TreeModel, check_fit  # noqa: E402
 from tree.parts import read_rows, sizes_of, structures  # noqa: E402
 
@@ -76,7 +76,7 @@ def train(args: argparse.Namespace) -> int:
     import sklearn
 
     meta = {
-        "model": "ml3" if args.edits else "ml2" if args.fill == "nearest" else "ml1", "git": git_commit(), "train_files": files, "rows": len(rows), "edits": len(edits), "structures": len(structs),
+        "model": "ml4" if args.edits else "ml2" if args.fill == "nearest" else "ml1", "git": git_commit(), "train_files": files, "rows": len(rows), "edits": len(edits), "structures": len(structs),
         "params": {"top_k": args.top_k, "structure_c": args.structure_c, "tagger_c": args.tagger_c, "fill": args.fill},
         "versions": {"scikit-learn": sklearn.__version__, "scipy": scipy.__version__},
         "fit_seconds": round(fit_s, 1), "practice": report, "model_sha256": sha256_file(out / "model.joblib"),
@@ -109,7 +109,15 @@ def edit_answers(model: TreeModel, items: list) -> dict[str, dict]:
     for k, (code, instruction) in shown.items():
         tree = trees[k]["tree"]
         if tree is None:
-            out[k] = {"ok": False, "reason": "the part on screen is not one this model knows", "seconds": 0.0}
+            # a stranger: a change of named sizes is made in the code itself, anything else is left to another model
+            t = time.perf_counter()
+            op = model.edits.on_code(instruction, code)
+            new = edit_text(code, op) if op else None
+            took = time.perf_counter() - t
+            if new is None:
+                out[k] = {"ok": False, "reason": "the part on screen is not one this model knows, and this is not a change of its sizes", "seconds": took}
+            else:
+                out[k] = {"ok": True, "code": new if new.endswith("\n") else new + "\n", "attempt": 1, "op": op, "how": "sizes changed in the code", "seconds": took}
             continue
         t = time.perf_counter()
         ops = model.edits.best(instruction, tree, code, TRIES)
@@ -123,8 +131,21 @@ def edit_answers(model: TreeModel, items: list) -> dict[str, dict]:
             out[k] = {"ok": False, "reason": tried[0]["reason"] if tried else "no operation fits", "seconds": started[k]}
         else:
             op = next(j["op"] for j in jobs if j["id"] == f"{k}#{n}")
-            out[k] = {"ok": True, "code": first["code"], "attempt": n + 1, "op": op, "seconds": started[k]}
+            out[k] = {"ok": True, "code": first["code"], "attempt": n + 1, "op": op, "how": "the generator's edit", "seconds": started[k]}
     return out
+
+
+def site_checks(lines: list[dict], workers: int = 6) -> None:
+    """Puts in each answer what the site itself would find: whether it compiles and passes the print checks. No
+    reference part and no score is involved."""
+    with_code = [x for x in lines if x["text"]]
+    gkod = Gkod(workers=workers)
+    try:
+        replies = gkod.compile_many([{"code": x["text"].removeprefix("```openscad\n").removesuffix("```\n")} for x in with_code])
+    finally:
+        gkod.close()
+    for x, r in zip(with_code, replies):
+        x["meta"]["site"] = {"compiles": bool(r.get("ok")), "checks_pass": bool((r.get("checks") or {}).get("ok"))}
 
 
 def answers(args: argparse.Namespace) -> int:
@@ -179,7 +200,7 @@ def answers(args: argparse.Namespace) -> int:
         if item.task != "create" and item.id in edited:
             e = edited[item.id]
             if e["ok"]:
-                lines.append({"key": key, "id": item.id, "text": f"```openscad\n{e['code']}```\n", "seconds": round(e["seconds"], 5), "meta": {"op": e["op"], "attempt": e["attempt"]}})
+                lines.append({"key": key, "id": item.id, "text": f"```openscad\n{e['code']}```\n", "seconds": round(e["seconds"], 5), "meta": {"op": e["op"], "attempt": e["attempt"], "how": e["how"]}})
             else:
                 lines.append({"key": key, "id": item.id, "text": "", "seconds": round(e["seconds"], 5), "error": e["reason"], "meta": {}})
             continue
@@ -193,6 +214,7 @@ def answers(args: argparse.Namespace) -> int:
             lines.append({"key": key, "id": item.id, "text": f"```openscad\n{out['code']}```\n", "seconds": round(seconds[item.id] + node_s, 5), "meta": {**info, "attempt": n}})
         else:
             lines.append({"key": key, "id": item.id, "text": "", "seconds": round(seconds[item.id] + node_s, 5), "error": "the generator's rules refuse every version of this part", "meta": info})
+    site_checks(lines[1:])
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lines))
@@ -210,8 +232,8 @@ def hybrid(args: argparse.Namespace) -> int:
     header, ml = read_answers(Path(args.ml))
     if header.get("split") != args.split:
         raise SystemExit(f"{args.ml} holds {header.get('split')} answers, not {args.split}")
-    lines, why = combine(items, ml, read_records(Path(args.llm_records)), read_records(Path(args.ml_records)))
-    head = {"header": {"model": "hybrid", "rule": "edits: classic model, else LLM; new parts: LLM, classic model where the LLM's part fails the site's checks",
+    lines, why = combine(items, ml, read_records(Path(args.llm_records)))
+    head = {"header": {"model": "hybrid", "rule": RULE,
                        "ml": {**header, "file": Path(args.ml).name}, "llm_records": str(args.llm_records), "git": git_commit(), "split": args.split, "used": why}}
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -240,7 +262,6 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--final", action="store_true")
     h = sub.add_parser("hybrid")
     h.add_argument("--ml", required=True, help="the classic model's answers file")
-    h.add_argument("--ml-records", required=True, help="the folder of its scored records (compile and print checks only are read)")
     h.add_argument("--llm-records", required=True, help="the folder of the LLM row's scored records")
     h.add_argument("--split", default="practice", choices=["practice", "dev", "test", "real"])
     h.add_argument("--out", required=True)

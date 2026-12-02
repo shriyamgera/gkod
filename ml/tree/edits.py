@@ -157,8 +157,10 @@ class Adds:
         return with_fields(feature, {names[c]: nums[r].value for r, c in zip(rows, cols) if c < len(names)})
 
 
-def candidates(instruction: str, tree: dict, code: str, adds: Adds) -> list[Candidate]:
-    """Every operation the part allows that this instruction could mean, each with its features."""
+def candidates(instruction: str, tree: dict | None, code: str, adds: Adds) -> list[Candidate]:
+    """Every operation the part allows that this instruction could mean, each with its features. With no tree (a part this
+    model does not know) the sizes come from the code, and removing, adding or re-counting a feature are listed only so
+    that they can win: such an instruction is then left to another model."""
     toks = tokens(instruction)
     nums = numbers(toks)
     percents = _percents(toks)
@@ -221,7 +223,13 @@ def candidates(instruction: str, tree: dict, code: str, adds: Adds) -> list[Cand
         of = PARTS_OF.get(toks[n.at + 1]) if n.at + 1 < len(toks) else None
         if of and n.value < of:
             add(f"scale={_tidy(n.value / of)}", {"kind": "scale", "factor": _tidy(n.value / of)}, ["kind:scale", "scale:parts"])
-    for i, f in enumerate(tree["features"]):
+    if tree is None:
+        for kind in CALLED:
+            add(f"remove={kind}", {"kind": "remove", "index": -1, "feature": {"kind": kind}}, ["kind:remove", f"remove:{kind}"], {"called": float(any(w in stems for w in CALLED[kind]))})
+        for frm, to in ((2, 1), (1, 2)):
+            add(f"holes:?={to}", {"kind": "count", "name": None, "feature": "holes", "face": None, "from": frm, "to": to}, ["kind:shape", f"shape:holes:{frm}-{to}"])
+            add(f"gussets={to}", {"kind": "count", "name": None, "feature": "gussets", "from": frm, "to": to}, ["kind:shape", f"shape:gussets:{frm}-{to}"])
+    for i, f in enumerate(tree["features"] if tree else []):
         what = [f"kind:remove", f"remove:{f['kind']}"] + ([f"remove:{f['kind']}:{f['face']}"] if "face" in f else [])
         called = float(any(w in stems for w in CALLED.get(f["kind"], ())))
         add(f"remove={i}", {"kind": "remove", "index": i, "feature": f}, what, {"remove-first": float(i == 0), "called": called})
@@ -236,15 +244,47 @@ def candidates(instruction: str, tree: dict, code: str, adds: Adds) -> list[Cand
         if f["kind"] == "gussets":
             to = 1 if f["count"] == 2 else 2
             add(f"gussets={to}", {"kind": "count", "name": None, "feature": "gussets", "from": f["count"], "to": to}, ["kind:shape", f"shape:gussets:{f['count']}-{to}"])
-    faces = {f.get("face") for f in tree["features"]} | {None}
+    faces = {f.get("face") for f in (tree["features"] if tree else [])} | {None}
     for shape, feature in adds.features.items():
         kind, bits = feature["kind"], ["kind:add", f"add:{feature['kind']}", f"add:{shape}"]
         if "face" in feature:
             bits.append(f"add:{kind}:{feature['face']}")
         if "place" in feature:
             bits.append(f"add:{kind}:{feature['place']['pattern']}")
-        add(f"add={shape}", {"kind": "add", "feature": feature}, bits, {"called": float(any(w in stems for w in CALLED.get(kind, ()))), f"family:{tree['family']}|{shape}": 1.0, "face-used": float(feature.get("face") in faces)})
+        add(f"add={shape}", {"kind": "add", "feature": feature}, bits, {"called": float(any(w in stems for w in CALLED.get(kind, ()))), f"family:{tree['family'] if tree else '?'}|{shape}": 1.0, "face-used": float(feature.get("face") in faces)})
     return list(out.values())
+
+
+SIZE_LINE = re.compile(r"^(?P<name>[A-Za-z_]\w*)(?P<eq>\s*=\s*)(?P<value>-?[\d.]+)(?P<mid>\s*;\s*//\s*)\[(?P<lo>-?[\d.]+):(?P<step>-?[\d.]+):(?P<hi>-?[\d.]+)\]", re.M)
+
+
+def _num(v: float) -> str:
+    return f"{_tidy(v):g}" if abs(v) < 1e6 else str(v)
+
+
+def edit_text(code: str, op: dict) -> str | None:
+    """The code with the named sizes of a size or scale operation changed and nothing else. A slider range that does not
+    hold the new value is widened to it, on its own step. None when the size is not in the code."""
+    head, hidden, tail = code.partition("/* [Hidden] */")
+    names = {m["name"] for m in SIZE_LINE.finditer(head)}
+    if op["kind"] != "scale" and op.get("name") not in names:
+        return None
+
+    def change(m: re.Match) -> str:
+        old = float(m["value"])
+        lo, step, hi = float(m["lo"]), float(m["step"]), float(m["hi"])
+        if op["kind"] == "scale":
+            if m["name"].endswith("_count"):
+                return m[0]
+            new, lo, hi = old * op["factor"], lo * op["factor"], hi * op["factor"]
+        elif m["name"] == op["name"]:
+            new = op["to"]
+        else:
+            return m[0]
+        lo, hi = min(lo, new), max(hi, new)
+        return f"{m['name']}{m['eq']}{_num(new)}{m['mid']}[{_num(lo)}:{_num(step)}:{_num(hi)}]"
+
+    return SIZE_LINE.sub(change, head) + hidden + tail
 
 
 class EditModel:
@@ -270,6 +310,15 @@ class EditModel:
         self.clf.fit(self.vec.fit_transform(X), np.array(y, dtype=int))
         return self
 
+    def on_code(self, instruction: str, code: str) -> dict | None:
+        """The edit of a part this model does not know, when it only changes named sizes (or scales them all): those
+        need no knowledge of the part. None when the likeliest reading is anything else."""
+        ranked = self.rank(instruction, None, code)
+        if not ranked:
+            return None
+        op = ranked[0][1]
+        return op if op["kind"] == "scale" or op.get("name") else None
+
     def best(self, instruction: str, tree: dict, code: str, top: int = 1) -> list[dict]:
         """The likeliest operations, an added feature with the instruction's numbers in its sizes."""
         assert self.adds is not None
@@ -278,7 +327,7 @@ class EditModel:
             out.append({**op, "feature": self.adds.fill(instruction, op["feature"])} if op["kind"] == "add" else op)
         return out
 
-    def rank(self, instruction: str, tree: dict, code: str) -> list[tuple[float, dict]]:
+    def rank(self, instruction: str, tree: dict | None, code: str) -> list[tuple[float, dict]]:
         assert self.adds is not None
         cands = candidates(instruction, tree, code, self.adds)
         if not cands:

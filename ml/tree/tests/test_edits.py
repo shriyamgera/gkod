@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_tree import plate  # noqa: E402
-from tree.edits import Adds, EditModel, candidates, fields_of, same_op, shape_of, size_kind, with_fields  # noqa: E402
+from tree.edits import Adds, EditModel, candidates, edit_text, fields_of, same_op, shape_of, size_kind, with_fields  # noqa: E402
 
 SLOT = {"kind": "slots", "face": "top", "count": 1, "length": 20, "width": 4, "spacing": 0, "along": "u"}
 
@@ -70,3 +70,23 @@ def test_the_reader_learns_what_the_words_ask_for():
     assert first("scale the whole part up by 20%")["factor"] == 1.2 and first("add another hole")["to"] == 3
     add = first("add a slot 33 mm long")
     assert add["kind"] == "add" and add["feature"]["kind"] == "slots" and add["feature"]["length"] == 33 and add["feature"]["width"] == 4
+
+
+def test_a_size_is_changed_in_the_code_and_nothing_else():
+    code = plate(1, 80, 50, 4, holes=2)["code"]
+    new = edit_text(code, {"kind": "size", "name": "width", "to": 90})
+    assert new == code.replace("width = 80; // [20:1:200]", "width = 90; // [20:1:200]")
+    # a range that does not reach the new value is widened to it; hidden values are never touched
+    assert "width = 240; // [20:1:240]" in edit_text(code, {"kind": "size", "name": "width", "to": 240})
+    scaled = edit_text(code, {"kind": "scale", "factor": 1.5})
+    assert "width = 120;" in scaled and "hole_count = 2; // [2:1:6]" in scaled and "hidden = 3; // [1:1:5]" in scaled
+    assert edit_text(code, {"kind": "size", "name": "nope", "to": 3}) is None
+
+
+def test_a_part_it_does_not_know_is_edited_by_its_sizes_or_left_alone():
+    model = EditModel().fit(made())
+    code = plate(99, 133, 71, 4, holes=2)["code"]
+    assert model.on_code("Make it 150 mm wide", code)["to"] == 150
+    assert model.on_code("scale the whole part up by 20%", code)["factor"] == 1.2
+    # taking a feature out, or putting one in, needs to know the part
+    assert model.on_code("take out the holes", code) is None and model.on_code("add a slot 33 mm long", code) is None
