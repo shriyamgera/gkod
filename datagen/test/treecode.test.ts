@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { compileScad } from '../../tools/src/compile.ts';
 import { sizeNames } from '../src/plan.ts';
 import { plan } from '../src/run.ts';
-import { snap, treeCode } from '../src/treecode.ts';
+import { snap, treeCode, editCode, treeOfCode } from '../src/treecode.ts';
 
 const generator = { name: 'gkod-datagen', version: '0.1.0', commit: '0'.repeat(40), dirty: false } as const;
 
@@ -54,5 +54,29 @@ describe('tree-code', () => {
     const before = JSON.stringify(row.tree);
     treeCode({ id: 'c', tree: row.tree, values: { [sizeNames(row.code)[0]!]: 1 }, title: 'x' });
     expect(JSON.stringify(row.tree)).toBe(before);
+  });
+
+  it('finds the part behind a piece of code, and only when the code is exactly a part it knows', () => {
+    const row = part();
+    const other = part(60);
+    expect(treeOfCode(row.code, [other.tree, row.tree])).toEqual(row.tree);
+    // a template gives the structure: its own sizes do not matter
+    const template = structuredClone(row.tree);
+    expect(treeOfCode(row.code, [template])).not.toBeNull();
+    expect(treeOfCode(row.code.replace('\n\n', '\n\n// touched\n'), [row.tree])).toBeNull();
+    expect(treeOfCode(row.code, [other.tree])).toBeNull();
+  });
+
+  it('applies an edit the way the generator does and says when it cannot', () => {
+    const row = part();
+    const name = sizeNames(row.code)[0]!;
+    const value = valueOf(row.code, name);
+    const out = editCode({ id: 'e', code: row.code, trees: [row.tree], op: { kind: 'size', name, mode: 'to', from: value, to: value + 1 } });
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(valueOf(out.code, name)).toBe(value + 1);
+    const unknown = editCode({ id: 'e', code: row.code, trees: [], op: { kind: 'size', name, mode: 'to', from: value, to: value + 1 } });
+    expect(unknown).toEqual({ id: 'e', ok: false, reason: 'the code is not a part this knows' });
+    const noSize = editCode({ id: 'e', code: row.code, trees: [row.tree], op: { kind: 'size', name: 'nope', mode: 'to', from: 1, to: 2 } });
+    expect(noSize.ok).toBe(false);
   });
 });
