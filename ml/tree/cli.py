@@ -26,13 +26,16 @@ from gkod_bench.data import check_open, load_split, sha256_file, verify  # noqa:
 from gkod_bench.engines.replay import turns_key  # noqa: E402
 from gkod_bench.gkod import Gkod  # noqa: E402
 from gkod_bench.prompts import build  # noqa: E402
+from tree.edits import EditModel  # noqa: E402
 from tree.model import TreeModel, check_fit  # noqa: E402
-from tree.parts import read_rows, structures  # noqa: E402
+from tree.parts import read_rows, sizes_of, structures  # noqa: E402
 
 TRAIN = [
     (REPO / "data" / "sets" / "v1", "train/create.jsonl", REPO / "datagen" / "sets-v1.sha256"),
     (REPO / "data" / "sets" / "v1-ext", "train/create.jsonl", REPO / "datagen" / "sets-v1-ext.sha256"),
 ]
+EDITS = (REPO / "data" / "sets" / "v1", "train/edit.jsonl", REPO / "datagen" / "sets-v1.sha256")
+TRIES = 5
 
 
 def git_commit() -> dict:
@@ -50,8 +53,15 @@ def train(args: argparse.Namespace) -> int:
     started = time.perf_counter()
     structs = structures(rows)
     model = TreeModel(structs, top_k=args.top_k, structure_c=args.structure_c, tagger_c=args.tagger_c, fill=args.fill).fit(rows)
+    edits = []
+    if args.edits:
+        files[f"{EDITS[0].name}/{EDITS[1]}"] = verify(*EDITS)
+        edits = read_rows([EDITS[0] / EDITS[1]])
+        if any(e.get("split") != "train" for e in edits):
+            raise SystemExit("an edit row is not a train row")
+        model.edits = EditModel().fit(edits)
     fit_s = time.perf_counter() - started
-    print(f"trained on {len(rows)} parts, {len(structs)} structures, in {fit_s:.1f} s")
+    print(f"trained on {len(rows)} parts and {len(edits)} edits, {len(structs)} structures, in {fit_s:.1f} s")
     practice = [i.row for i in load_split("practice")[0]]
     report = check_fit(model, practice)
     print("on the practice set: " + ", ".join(f"{k} {v:.1%}" if k != "rows" else f"{v} requests" for k, v in report.items()))
@@ -62,7 +72,7 @@ def train(args: argparse.Namespace) -> int:
     import sklearn
 
     meta = {
-        "model": "ml2" if args.fill == "nearest" else "ml1", "git": git_commit(), "train_files": files, "rows": len(rows), "structures": len(structs),
+        "model": "ml3" if args.edits else "ml2" if args.fill == "nearest" else "ml1", "git": git_commit(), "train_files": files, "rows": len(rows), "edits": len(edits), "structures": len(structs),
         "params": {"top_k": args.top_k, "structure_c": args.structure_c, "tagger_c": args.tagger_c, "fill": args.fill},
         "versions": {"scikit-learn": sklearn.__version__, "scipy": scipy.__version__},
         "fit_seconds": round(fit_s, 1), "practice": report, "model_sha256": sha256_file(out / "model.joblib"),
@@ -72,13 +82,45 @@ def train(args: argparse.Namespace) -> int:
     return 0
 
 
-def tree_code(jobs: list[dict]) -> dict[str, dict]:
-    """The generator's code for a batch of structure-and-values jobs, or the reason each could not be made."""
+def generator(command: str, jobs: list[dict]) -> dict[str, dict]:
+    """The generator's answers for a batch of JSON lines (tree-code, edit-code or code-tree), by id."""
     if not jobs:
         return {}
     text = "".join(json.dumps(j, ensure_ascii=False) + "\n" for j in jobs)
-    done = subprocess.run(["node", str(REPO / "datagen" / "bin" / "gkod-datagen.mjs"), "tree-code"], input=text, capture_output=True, text=True, check=True)
+    done = subprocess.run(["node", str(REPO / "datagen" / "bin" / "gkod-datagen.mjs"), command], input=text, capture_output=True, text=True, check=True)
     return {d["id"]: d for d in map(json.loads, done.stdout.splitlines())}
+
+
+def edit_answers(model: TreeModel, items: list) -> dict[str, dict]:
+    """The new code for each edit request, from only what its prompt shows: the part's code and the instruction. The
+    part is found from its code among the training structures with the same sizes; the likeliest operations are tried in
+    order until the generator can make one."""
+    by_sizes: dict[tuple, list[dict]] = {}
+    for s in model.structs.values():
+        by_sizes.setdefault(tuple(sorted(s.names)), []).append(s.tree)
+    shown = {i.id: (i.row["a"]["code"], i.row["instruction"]) for i in items}
+    trees = generator("code-tree", [{"id": k, "code": code, "trees": by_sizes.get(tuple(sorted(sizes_of(code))), [])} for k, (code, _) in shown.items()])
+    out: dict[str, dict] = {}
+    jobs, started = [], {}
+    for k, (code, instruction) in shown.items():
+        tree = trees[k]["tree"]
+        if tree is None:
+            out[k] = {"ok": False, "reason": "the part on screen is not one this model knows", "seconds": 0.0}
+            continue
+        t = time.perf_counter()
+        ops = model.edits.best(instruction, tree, code, TRIES)
+        started[k] = time.perf_counter() - t
+        jobs += [{"id": f"{k}#{n}", "code": code, "trees": [tree], "op": op} for n, op in enumerate(ops)]
+    made = generator("edit-code", jobs)
+    for k in started:
+        tried = [made[f"{k}#{n}"] for n in range(TRIES) if f"{k}#{n}" in made]
+        n, first = next(((n, d) for n, d in enumerate(tried) if d["ok"]), (None, None))
+        if first is None:
+            out[k] = {"ok": False, "reason": tried[0]["reason"] if tried else "no operation fits", "seconds": started[k]}
+        else:
+            op = next(j["op"] for j in jobs if j["id"] == f"{k}#{n}")
+            out[k] = {"ok": True, "code": first["code"], "attempt": n + 1, "op": op, "seconds": started[k]}
+    return out
 
 
 def answers(args: argparse.Namespace) -> int:
@@ -120,16 +162,24 @@ def answers(args: argparse.Namespace) -> int:
     started = time.perf_counter()
     left = creates
     for n, values in enumerate(tries, 1):
-        out = tree_code([job(i, values(i)) for i in left])
+        out = generator("tree-code", [job(i, values(i)) for i in left])
         for i in left:
             if out[i.id]["ok"]:
                 made[i.id] = (out[i.id], n)
         left = [i for i in left if i.id not in made]
     node_s = (time.perf_counter() - started) / max(1, len(creates))
 
+    edited = edit_answers(model, [i for i in items if i.task == "edit"]) if getattr(model, "edits", None) else {}
     lines = [{"header": {"model": meta["model"], "git": meta["git"], "model_sha256": meta["model_sha256"], "params": meta["params"], "split": args.split}}]
     for item in items:
         key = turns_key(prompts[item.id])
+        if item.task != "create" and item.id in edited:
+            e = edited[item.id]
+            if e["ok"]:
+                lines.append({"key": key, "id": item.id, "text": f"```openscad\n{e['code']}```\n", "seconds": round(e["seconds"], 5), "meta": {"op": e["op"], "attempt": e["attempt"]}})
+            else:
+                lines.append({"key": key, "id": item.id, "text": "", "seconds": round(e["seconds"], 5), "error": e["reason"], "meta": {}})
+            continue
         if item.task != "create":
             lines.append({"key": key, "id": item.id, "text": "", "seconds": 0.0, "error": "this model does not do edits yet", "meta": {}})
             continue
@@ -145,7 +195,7 @@ def answers(args: argparse.Namespace) -> int:
     out_path.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lines))
     tried = {n: sum(1 for _, k in made.values() if k == n) for n in (1, 2, 3)}
     ms = 1000 * sum(seconds.values()) / max(1, len(seconds))
-    print(f"{len(made)} of {len(creates)} creates answered (by attempt {tried}), {ms:.1f} ms a guess -> {out_path}")
+    print(f"{len(made)} of {len(creates)} creates answered (by attempt {tried}), {ms:.1f} ms a guess; {sum(e['ok'] for e in edited.values())} of {len(edited)} edits -> {out_path}")
     return 0
 
 
@@ -154,6 +204,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="command", required=True)
     t = sub.add_parser("train")
     t.add_argument("--out", default="data/ml/ml1")
+    t.add_argument("--edits", action="store_true", help="also learn edits from the v1 train edits (ML-3)")
     t.add_argument("--top-k", type=int, default=3)
     t.add_argument("--structure-c", type=float, default=20.0)
     t.add_argument("--tagger-c", type=float, default=2.0)

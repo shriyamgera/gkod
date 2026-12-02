@@ -20,7 +20,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import FeatureUnion, make_pipeline
 
-from tree.parts import CONVERTED, Structure, signature, sizes_of
+from tree.parts import CONVERTED, Structure, sizes_of, structure_of
 from tree.requests import Number, masked, numbers, tokens, words_around
 
 NONE = "none"
@@ -77,7 +77,7 @@ class NumberTagger:
         X, y = [], []
         for row in rows:
             toks = tokens(row["request"])
-            sig, fam = signature(row["tree"]), row["family"]
+            sig, fam = structure_of(row), row["family"]
             for n, label in zip(numbers(toks), align(row, toks)):
                 X.append(features(toks, n, sig, fam))
                 y.append(label)
@@ -112,7 +112,7 @@ class TreeModel:
         self.tagger = NumberTagger(tagger_c)
 
     def fit(self, rows: list[dict]) -> "TreeModel":
-        self.structure.fit([r["request"] for r in rows], [signature(r["tree"]) for r in rows])
+        self.structure.fit([r["request"] for r in rows], [structure_of(r) for r in rows])
         self.tagger.fit(rows)
         return self
 
@@ -168,7 +168,7 @@ def check_fit(model: TreeModel, rows: list[dict]) -> dict:
     for row in rows:
         g = model.guess(row["request"])
         truth = sizes_of(row["code"])
-        ok_sig = g.signature == signature(row["tree"])
+        ok_sig = g.signature == structure_of(row)
         right_structure += ok_sig
         facts = {}
         for f in row["facts"]:

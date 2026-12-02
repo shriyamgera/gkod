@@ -3,6 +3,7 @@ kind and style, and every feature with its face, pattern and flags. Every named 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import statistics
@@ -41,6 +42,13 @@ def signature(tree: dict) -> str:
             bits.append(f"along-{f['along']}")
         feats.append(":".join(bits))
     return f"{tree['family']}|{'/'.join(style)}|{'+'.join(sorted(feats)) or '-'}"
+
+
+def structure_of(row: dict) -> str:
+    """The structure of a training part: its signature and its exact set of named sizes (a flange with screw holes and
+    one without have the same features but other sizes), so every part of a structure has the same sizes."""
+    names = ",".join(sorted(sizes_of(row["code"])))
+    return f"{signature(row['tree'])}#{hashlib.sha256(names.encode()).hexdigest()[:6]}"
 
 
 def sizes_of(code: str) -> dict[str, float]:
@@ -92,7 +100,7 @@ def structures(rows: list[dict]) -> dict[str, Structure]:
     only gives the structure: every size is set when a part is made. The lower middle is used for an even count."""
     by: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
-        by[signature(row["tree"])].append(row)
+        by[structure_of(row)].append(row)
     out = {}
     for sig, members in by.items():
         members.sort(key=lambda r: r["id"])

@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tree import cli  # noqa: E402
 from tree.model import NONE, TreeModel, align  # noqa: E402
-from tree.parts import signature, sizes_of, structures  # noqa: E402
+from tree.parts import signature, sizes_of, structure_of, structures  # noqa: E402
 from tree.requests import masked, numbers, tokens, words_around  # noqa: E402
 
 
@@ -61,15 +61,22 @@ def test_each_number_is_labelled_with_the_fact_it_states():
     assert labels == ["width", "depth", "thickness", "hole_count", "hole_d", NONE, NONE]
 
 
+def test_parts_with_other_size_names_are_other_structures():
+    a, b = plate(1, 80, 50, 4), plate(2, 80, 50, 4)
+    b["code"] = b["code"].replace("thickness", "height")
+    assert signature(a["tree"]) == signature(b["tree"]) and structure_of(a) != structure_of(b)
+
+
 def test_structures_take_the_lower_middle_of_every_size():
-    s = structures([plate(n, w, 50, 4) for n, w in enumerate((60, 70, 90, 100))])["plate|plate/sharp|-"]
+    rows = [plate(n, w, 50, 4) for n, w in enumerate((60, 70, 90, 100))]
+    s = structures(rows)[structure_of(rows[0])]
     assert s.medians == {"width": 70, "depth": 50, "thickness": 4} and s.count == 4
 
 
 def test_sizes_left_out_can_come_from_the_most_similar_parts():
     # in these parts the thickness follows the width: 2 mm at 60, 4 mm at 120, 6 mm at 180
     rows = [plate(n, w, 50, 2 + 2 * (w - 60) / 60) for n, w in enumerate([60, 61, 62, 63, 64, 120, 121, 122, 123, 124, 180, 181, 182, 183, 184])]
-    s = structures(rows)["plate|plate/sharp|-"]
+    s = structures(rows)[structure_of(rows[0])]
     assert s.medians["thickness"] == pytest.approx(4.07, abs=0.2)
     assert s.nearest({"width": 182, "depth": 50}, k=5)["thickness"] == pytest.approx(6, abs=0.1)
     assert s.nearest({})["thickness"] == s.medians["thickness"]
@@ -83,12 +90,12 @@ def test_the_model_learns_structures_and_puts_numbers_in_the_right_sizes():
     rows = [plate(n, 60 + 3 * n, 30 + 2 * n, 2 + (n % 6) * 0.5, holes=2 if n % 2 else 0) for n in range(40)] + [disc(n, 60 + n, 2 + (n % 5) * 0.5) for n in range(20)]
     model = TreeModel(structures(rows)).fit(rows)
     g = model.guess("A plate, 133 x 71 mm and 3.5 mm thick")
-    assert g.signature == "plate|plate/sharp|-"
+    assert g.signature == structure_of(rows[0])
     assert {k: g.values[k] for k in ("width", "depth", "thickness")} == {"width": 133, "depth": 71, "thickness": 3.5}
     g = model.guess("A plate, 133 x 71 mm and 3.5 mm thick, with two holes of 4 mm")
-    assert g.signature == "plate|plate/sharp|holes:top:row" and g.values["hole_d"] == 4 and g.values["hole_inset"] == 8
+    assert g.signature == structure_of(rows[1]) and g.values["hole_d"] == 4 and g.values["hole_inset"] == 8
     g = model.guess("Make a round coaster 88 mm across and 3 mm thick")
-    assert g.signature == "coaster|disc|-" and g.values == {"diameter": 88, "thickness": 3}
+    assert g.signature == structure_of(rows[40]) and g.values == {"diameter": 88, "thickness": 3}
     assert math.isfinite(g.score) and 0 < g.structure_p <= 1
 
 

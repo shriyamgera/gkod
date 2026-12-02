@@ -10,6 +10,7 @@
 //
 // tree-code reads JSON lines on stdin: {"id": "...", "tree": {...}, "values": {"width": 80, ...}, "title": "..."}
 // edit-code reads {"id", "code", "trees": [...], "op": {...}} and writes {"id", "ok": true, "code"} or {"id", "ok": false, "reason"}.
+// code-tree reads {"id", "code", "trees": [...]} and writes {"id", "tree": {...} or null}: the part behind a piece of code.
 // Writes one JSON line per input: {"id", "ok": true, "code", "used": [...], "unused": [...]} or {"id", "ok": false, "reasons"}.
 import { createInterface } from 'node:readline';
 import { buildB } from './edits/build.ts';
@@ -118,12 +119,19 @@ export function editCode(input: EditCodeIn): EditCodeOut {
   }
 }
 
-export async function main(command: 'tree-code' | 'edit-code' = 'tree-code'): Promise<number> {
+export type Command = 'tree-code' | 'edit-code' | 'code-tree';
+
+export async function main(command: Command = 'tree-code'): Promise<number> {
   const lines = createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY });
   for await (const line of lines) {
     if (!line.trim()) continue;
     const input = JSON.parse(line);
-    const out = command === 'edit-code' ? editCode(input as EditCodeIn) : treeCode(input as TreeCodeIn);
+    const out =
+      command === 'code-tree'
+        ? { id: input.id, tree: treeOfCode(input.code, input.trees) }
+        : command === 'edit-code'
+          ? editCode(input as EditCodeIn)
+          : treeCode(input as TreeCodeIn);
     process.stdout.write(`${JSON.stringify(out)}\n`);
   }
   return 0;
