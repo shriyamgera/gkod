@@ -4,6 +4,7 @@
 // gkod-datagen sets: the frozen train, dev and test sets, their check, and the training extension.
 // gkod-datagen wording: everyday wording for a share of the parts, as an overlay.
 // gkod-datagen plans: Plan-first answers (a short plan in comments above the code), as an overlay.
+// gkod-datagen tree-code: code from a structure and size values (the classic-ML model's writer), JSON lines in and out.
 import { main } from '../src/cli.ts';
 
 const argv = process.argv.slice(2);
@@ -22,5 +23,9 @@ if (argv[0] === 'wording') {
 if (argv[0] === 'plans') {
   const { main: plans } = await import('../src/plans.ts');
   process.exit(await plans(argv.slice(1)));
+}
+if (argv[0] === 'tree-code') {
+  const { main: treeCode } = await import('../src/treecode.ts');
+  process.exit(await treeCode());
 }
 process.exit(await main(argv));
