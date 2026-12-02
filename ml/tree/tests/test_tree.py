@@ -66,6 +66,19 @@ def test_structures_take_the_lower_middle_of_every_size():
     assert s.medians == {"width": 70, "depth": 50, "thickness": 4} and s.count == 4
 
 
+def test_sizes_left_out_can_come_from_the_most_similar_parts():
+    # in these parts the thickness follows the width: 2 mm at 60, 4 mm at 120, 6 mm at 180
+    rows = [plate(n, w, 50, 2 + 2 * (w - 60) / 60) for n, w in enumerate([60, 61, 62, 63, 64, 120, 121, 122, 123, 124, 180, 181, 182, 183, 184])]
+    s = structures(rows)["plate|plate/sharp|-"]
+    assert s.medians["thickness"] == pytest.approx(4.07, abs=0.2)
+    assert s.nearest({"width": 182, "depth": 50}, k=5)["thickness"] == pytest.approx(6, abs=0.1)
+    assert s.nearest({})["thickness"] == s.medians["thickness"]
+    model = TreeModel(structures(rows), fill="nearest").fit(rows + [disc(n, 60 + n, 3) for n in range(10)])
+    with pytest.raises(ValueError, match="fill"):
+        TreeModel({}, fill="best")
+    assert model.fill == "nearest"
+
+
 def test_the_model_learns_structures_and_puts_numbers_in_the_right_sizes():
     rows = [plate(n, 60 + 3 * n, 30 + 2 * n, 2 + (n % 6) * 0.5, holes=2 if n % 2 else 0) for n in range(40)] + [disc(n, 60 + n, 2 + (n % 5) * 0.5) for n in range(20)]
     model = TreeModel(structures(rows)).fit(rows)

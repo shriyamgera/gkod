@@ -49,7 +49,7 @@ def train(args: argparse.Namespace) -> int:
         raise SystemExit(f"{len(bad)} rows are not train rows, e.g. {bad[0]}")
     started = time.perf_counter()
     structs = structures(rows)
-    model = TreeModel(structs, top_k=args.top_k, structure_c=args.structure_c, tagger_c=args.tagger_c).fit(rows)
+    model = TreeModel(structs, top_k=args.top_k, structure_c=args.structure_c, tagger_c=args.tagger_c, fill=args.fill).fit(rows)
     fit_s = time.perf_counter() - started
     print(f"trained on {len(rows)} parts, {len(structs)} structures, in {fit_s:.1f} s")
     practice = [i.row for i in load_split("practice")[0]]
@@ -62,8 +62,8 @@ def train(args: argparse.Namespace) -> int:
     import sklearn
 
     meta = {
-        "model": "ml1", "git": git_commit(), "train_files": files, "rows": len(rows), "structures": len(structs),
-        "params": {"top_k": args.top_k, "structure_c": args.structure_c, "tagger_c": args.tagger_c},
+        "model": "ml2" if args.fill == "nearest" else "ml1", "git": git_commit(), "train_files": files, "rows": len(rows), "structures": len(structs),
+        "params": {"top_k": args.top_k, "structure_c": args.structure_c, "tagger_c": args.tagger_c, "fill": args.fill},
         "versions": {"scikit-learn": sklearn.__version__, "scipy": scipy.__version__},
         "fit_seconds": round(fit_s, 1), "practice": report, "model_sha256": sha256_file(out / "model.joblib"),
     }
@@ -157,6 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--top-k", type=int, default=3)
     t.add_argument("--structure-c", type=float, default=20.0)
     t.add_argument("--tagger-c", type=float, default=2.0)
+    t.add_argument("--fill", choices=["median", "nearest"], default="median", help="sizes the request leaves out: the structure's train median (ML-1) or the most similar train parts (ML-2)")
     a = sub.add_parser("answers")
     a.add_argument("--model", default="data/ml/ml1")
     a.add_argument("--split", default="practice", choices=["practice", "dev", "test", "real"])

@@ -102,7 +102,10 @@ class Guess:
 class TreeModel:
     """ML-1 as one object: fit on training parts, then guess a structure and size values for a request."""
 
-    def __init__(self, structs: dict[str, Structure], top_k: int = 3, structure_c: float = 20.0, tagger_c: float = 2.0):
+    def __init__(self, structs: dict[str, Structure], top_k: int = 3, structure_c: float = 20.0, tagger_c: float = 2.0, fill: str = "median"):
+        if fill not in ("median", "nearest"):
+            raise ValueError("fill is median (the structure's train medians) or nearest (the most similar train parts)")
+        self.fill = fill
         self.structs = structs
         self.top_k = top_k
         self.structure = structure_model(structure_c)
@@ -153,7 +156,8 @@ class TreeModel:
             fit, stated = self._assign(toks, nums, s)
             total = math.log(max(p[i], 1e-12)) + fit
             if best is None or total > best.score:
-                best = Guess(s.signature, float(p[i]), {**s.medians, **stated}, stated, total)
+                filled = s.nearest(stated) if getattr(self, "fill", "median") == "nearest" else dict(s.medians)
+                best = Guess(s.signature, float(p[i]), {**filled, **stated}, stated, total)
         assert best is not None
         return best
 

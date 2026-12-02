@@ -10,6 +10,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
+
 SIZE_LINE = re.compile(r"^([A-Za-z_]\w*)\s*=\s*(-?[\d.]+)\s*;\s*//\s*\[", re.M)
 # facts that state a size under another name: n compartments need n - 1 dividers
 CONVERTED = {"compartment_count": ("divider_count", -1)}
@@ -54,6 +56,27 @@ class Structure:
     title: str
     count: int = 0
     medians: dict[str, float] = field(default_factory=dict)
+    # every training part of the structure: its sizes, one row a part, one column a name (NaN where it has none)
+    names: list[str] = field(default_factory=list)
+    table: np.ndarray = field(default_factory=lambda: np.zeros((0, 0)))
+
+    def nearest(self, stated: dict[str, float], k: int = 15) -> dict[str, float]:
+        """Every size from the `k` training parts whose stated sizes are closest (each size scaled by its spread), as
+        their lower median. With nothing stated, or too few parts, the structure's medians."""
+        known = [n for n in self.names if n in stated]
+        if not known or self.count < 5:
+            return dict(self.medians)
+        cols = [self.names.index(n) for n in known]
+        sub = self.table[:, cols]
+        spread = np.nanstd(sub, axis=0) + 1e-6
+        gap = np.nansum(((sub - np.array([stated[n] for n in known])) / spread) ** 2, axis=1)
+        near = self.table[np.argsort(gap, kind="stable")[: min(k, self.count)]]
+        out = dict(self.medians)
+        for j, name in enumerate(self.names):
+            col = near[:, j][~np.isnan(near[:, j])]
+            if len(col):
+                out[name] = statistics.median_low(col.tolist())
+        return out
 
 
 def read_rows(paths: list[Path]) -> list[dict]:
@@ -78,6 +101,8 @@ def structures(rows: list[dict]) -> dict[str, Structure]:
             for name, v in sizes_of(r["code"]).items():
                 values[name].append(v)
         titles = Counter(r["title"] for r in members)
+        names = sorted(values)
+        table = np.array([[sizes_of(r["code"]).get(n, np.nan) for n in names] for r in members], dtype=float)
         out[sig] = Structure(sig, members[0]["family"], members[0]["tree"], titles.most_common(1)[0][0], len(members),
-                             {n: statistics.median_low(v) for n, v in values.items()})
+                             {n: statistics.median_low(v) for n, v in values.items()}, names, table)
     return out
