@@ -557,6 +557,58 @@ scorer judges every answer, and a second short training round teaches it its ver
 What goes into training: requests our generator wrote, our own model's answers that our scorer verified, and our
 generator's code. No dev or test row, and no answer from any other model.
 
+## The classic-ML model (`ml/tree`, built 3 Dec)
+
+A second answer to "is a language model needed for this?": the same requests, with no language model at all. It learns
+only from v1 train and v1-ext parts and the v1 train edits (every file hash-checked), trains on the CPU in about 30
+seconds and answers in about 4 ms. It never writes code itself: it picks a structure, sizes or an edit, and the
+generator's own serializer writes the code (`gkod-datagen tree-code`, `edit-code`, `code-tree`), so every answer is the
+site's own format with sliders.
+
+```sh
+export DYLD_LIBRARY_PATH="$(brew --prefix expat)/lib"; cd ml
+.venv/bin/python -m tree train --out ../data/ml/ml3 --fill nearest --edits
+.venv/bin/python -m tree answers --model ../data/ml/ml3 --split practice --out ../data/ml/ml3-practice.jsonl
+cd .. && ml/.venv/bin/python -m gkod_bench run --engine replay --answers data/ml/ml3-practice.jsonl --split practice --results data/ml/results
+```
+
+**New parts.**
+1. *Structure* (`model.py`): TF-IDF of the request's words and character n-grams, digits masked, into a logistic
+   regression over 298 structures (family, body, features with their face, pattern and flags, and the part's exact set
+   of named sizes).
+2. *Numbers*: each number in the request (digits, words such as "four", `80 x 50 x 4` groups, cm) is given to one named
+   size by a logistic regression over the words around it, then by the best one-to-one assignment over the structure's
+   sizes; the three likeliest structures compete on structure and numbers together.
+3. *Sizes the request leaves out*: the median of the 15 training parts most like it (`--fill nearest`; `median` uses the
+   structure's own median). Where the generator's rules refuse the combination, the unstated sizes are borrowed from the
+   closest real parts, one after another.
+
+**Edits** (`edits.py`). The part on screen is found from its code: each structure with the same size names is written
+out with the code's sizes, and the one that gives back the very same code is the part. Every operation that part allows
+is then listed (a size set to or moved by each number, a scale, a feature removed, one hole or two, a feature added) and
+ranked by a logistic regression over the sentence's words crossed with what the operation does. The generator applies
+the winner. With the true operation, this writes the dataset's new code for 600 of 600 sampled training edits, so an
+edit is right when the sentence is read right.
+
+**Measured so far** (practice set: 1,600 fresh train-family requests it never trained on; the strict score is the
+benchmark's, as for every row):
+
+| | Structure right | Stated sizes right | Both |
+|---|---|---|---|
+| ML-1 (median sizes) | 95.4% | 99.2% | 94.9% |
+| ML-3 (similar parts, edits) | 95.2% | 99.2% | 94.7% |
+
+- Held-out edits (434 train edits whose source part was held out; some features were added after reading their misses,
+  so this is a tuning number): 399 come out exactly as the dataset's new code; "add" edits 7 of 39, because their
+  unstated sizes are random.
+- The sizes a request leaves out are mostly random in the generator: the structure median is exactly right for 12.9% of
+  them, the similar-parts median for 14.0%. So this model meets the same guess ceiling as the language model, and cannot
+  beat it there.
+
+**Limits.** It knows only the training families' structures; a never-seen family or a part it cannot find from its code
+gets no answer, and it understands the generator's wording and its everyday variants, not free speech. Full-dev rows of
+it are comparison rows (`ml/PICK_RULE.md`), never "the final model".
+
 ## Tonight: baseline rows on the dev set
 
 ```sh
