@@ -3,6 +3,8 @@
   python -m tree train   --out data/ml/ml1                           fit on v1 train and v1-ext, check on practice
   python -m tree answers --model data/ml/ml1 --split practice --out data/ml/ml1-practice.jsonl
                                                                       answers for the benchmark's replay engine
+  python -m tree hybrid  --ml data/ml/ml3-dev.jsonl --ml-records <scored row> --llm-records <scored row> --out ...
+                                                                      the LLM and the classic model together (hybrid.py)
 
 Training reads train files only (checked against their committed hashes). Answers for dev need --logged, which says the
 look is already in ml/PICK_RULE.md; test and the real-world set open only with --final, as everywhere in the benchmark."""
@@ -27,6 +29,7 @@ from gkod_bench.engines.replay import turns_key  # noqa: E402
 from gkod_bench.gkod import Gkod  # noqa: E402
 from gkod_bench.prompts import build  # noqa: E402
 from tree.edits import EditModel  # noqa: E402
+from tree.hybrid import combine, read_answers, read_records  # noqa: E402
 from tree.model import TreeModel, check_fit  # noqa: E402
 from tree.parts import read_rows, sizes_of, structures  # noqa: E402
 
@@ -199,6 +202,26 @@ def answers(args: argparse.Namespace) -> int:
     return 0
 
 
+def hybrid(args: argparse.Namespace) -> int:
+    if args.split == "dev" and not args.logged:
+        raise SystemExit("A dev look is logged in ml/PICK_RULE.md (committed) before it is made. Pass --logged once it is.")
+    check_open(args.split, args.final)
+    items, _ = load_split(args.split, args.final)
+    header, ml = read_answers(Path(args.ml))
+    if header.get("split") != args.split:
+        raise SystemExit(f"{args.ml} holds {header.get('split')} answers, not {args.split}")
+    lines, why = combine(items, ml, read_records(Path(args.llm_records)), read_records(Path(args.ml_records)))
+    head = {"header": {"model": "hybrid", "rule": "edits: classic model, else LLM; new parts: LLM, classic model where the LLM's part fails the site's checks",
+                       "ml": {**header, "file": Path(args.ml).name}, "llm_records": str(args.llm_records), "git": git_commit(), "split": args.split, "used": why}}
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in [head, *lines]))
+    print(f"{len(lines)} answers -> {out}")
+    for k, n in sorted(why.items(), key=lambda kv: -kv[1]):
+        print(f"  {n:5}  {k}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="tree")
     sub = p.add_subparsers(dest="command", required=True)
@@ -215,5 +238,13 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--out", required=True)
     a.add_argument("--logged", action="store_true", help="the dev look is in ml/PICK_RULE.md, committed")
     a.add_argument("--final", action="store_true")
+    h = sub.add_parser("hybrid")
+    h.add_argument("--ml", required=True, help="the classic model's answers file")
+    h.add_argument("--ml-records", required=True, help="the folder of its scored records (compile and print checks only are read)")
+    h.add_argument("--llm-records", required=True, help="the folder of the LLM row's scored records")
+    h.add_argument("--split", default="practice", choices=["practice", "dev", "test", "real"])
+    h.add_argument("--out", required=True)
+    h.add_argument("--logged", action="store_true", help="the dev look is in ml/PICK_RULE.md, committed")
+    h.add_argument("--final", action="store_true")
     args = p.parse_args(argv)
-    return train(args) if args.command == "train" else answers(args)
+    return {"train": train, "answers": answers, "hybrid": hybrid}[args.command](args)
