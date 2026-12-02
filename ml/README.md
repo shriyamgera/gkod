@@ -605,8 +605,35 @@ benchmark's, as for every row):
   them, the similar-parts median for 14.0%. So this model meets the same guess ceiling as the language model, and cannot
   beat it there.
 
-**Limits.** It knows only the training families' structures; a never-seen family or a part it cannot find from its code
-gets no answer, and it understands the generator's wording and its everyday variants, not free speech. Full-dev rows of
+- *Strict score, practice set* (1,600 new parts): ML-1 365 right (22.8%), ML-3 402 (25.1%), run 1 of the language model
+  392 (24.5%). ML-3 and run 1 tie (McNemar p 0.53).
+- *Strict score, dev* (400, one logged look): ML-3 alone 62 right (15.5%) against run 1's 98 (24.5%). It is level on new
+  parts of the families it trained on (27 against 24 of 100), has nothing for held-out feature pairs and new families,
+  and knew the part behind only 39 of the 100 edits.
+
+**A part it does not know** (ML-4). An edit that only changes named sizes, or scales them all, needs no knowledge of the
+part: the size is changed in the code itself and its slider range widened if it must be. Anything else (taking a feature
+out, putting one in) is left to another model. Tuned on train edits with each family hidden in turn: it answers 74% of
+3,000 edits, and 97.7% of those are right.
+
+**With the language model** (`hybrid.py`, `python -m tree hybrid`). Two fixed rules, which read only what the site knows
+when it answers: an edit goes to the classic model when its answer compiles and passes the print checks, else to the
+language model; a new part goes to the language model, and to the classic model only where the language model's part
+fails those checks and the classic one passes. On dev, with run 1:
+
+| | Right part | Edits right | New parts right |
+|---|---|---|---|
+| Run 1 alone | 98 of 400 (24.5%) | 71 of 100 | 27 of 300 |
+| Hybrid 1 (ML-3) | 104 (26.0%), p 0.07 | 76 | 28 |
+| **Hybrid 2 (ML-4)** | **111 (27.8%), p 0.002** | **83** | 28 |
+
+Hybrid 2 was made after reading hybrid 1's dev result, so its number leans a little high; the test split is the clean
+one. Its gain is edits only. It shows a part that prints 99% of the time, but by construction: where the language model's
+part fails the checks it shows the classic model's instead, and of the 65 new parts swapped in this way only 1 was the
+part asked for.
+
+**Limits.** Alone it knows only the training families' structures; a never-seen family gets the nearest part it knows,
+and it understands the generator's wording and its everyday variants, not free speech. Full-dev rows of
 it are comparison rows (`ml/PICK_RULE.md`), never "the final model".
 
 ## Tonight: baseline rows on the dev set

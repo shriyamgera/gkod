@@ -6,7 +6,7 @@ The name is a short form of G-code, the file a 3D printer runs.
 
 ## Status
 
-Build day 11 (1 December 2026). This section is updated as each piece lands.
+Build day 12 (3 December 2026). This section is updated as each piece lands.
 
 **Our own fine-tuned model is working.** On 400 held-out requests it makes exactly the right part 24.5% of the time (the untrained model: 10%) and a part ready to print 82.5% of the time (untrained: 40%). Training continues; the numbers and the method are under [The fine-tuned model](#the-fine-tuned-model). You can open 13 of its saved answers on the live site under "Made by our own model", with no key and no server.
 
@@ -130,8 +130,11 @@ GKod returns **OpenSCAD code with named sizes**. Saying "make it 10 mm wider" ch
 | Run 3, a second round on its own verified answers | 24.8% | 80.2% | 90.2% |
 | Run 4, a short plan above the code | 22.0% | 84.0% | 91.2% |
 | Run 1 with 3 examples found by search | 23.2% | 72.5% | 79.0% |
+| A classic model, no language model (about 4 ms a part) | 15.5% | 84.8% | 84.8% |
+| **Run 1 and the classic model together** | **27.8%** | 99.0% | 99.0% |
 
 - **What the numbers say.** Training lifts every score, and search helps the untrained model (a real difference, p < 0.0001). Runs 2 and 3 tie with run 1, and run 4's plans did not help (10 fewer right parts, short of a real margin), so run 1 stays the pick. All three runs sit near the most that guessing can reach on simple parts: a request leaves some sizes out, and guessing those as the usual value tops out at about 27%. None of them makes an exact part from a family it never trained on (0 of 100), which is where the next runs aim.
+- **Is a language model needed for this?** We tested it. A classic model ([ml/tree](ml/README.md#the-classic-ml-model-mltree-built-3-dec): logistic regressions that pick a structure, sizes or an edit, with our generator writing the code) ties the fine-tuned model on new parts of the kinds both trained on, and knows nothing else. It is better at reading edits ("make the holes 5 mm"). Together, with the classic model taking the edits it can make and the language model everything else, they get 27.8% against 24.5% for the language model alone (15 requests gained, 2 lost, p = 0.002). All of that gain is edits: 83 of 100 right against 71. This was the second version of the pair tried on the dev set, so the number may lean high; the test set decides. "Ready to print" is 99% because the pair swaps in a part that prints when the language model's does not, which does not make it the part you asked for.
 - **Still to come:** the frozen test set and a 200-part real-world set (Thingiverse parts by 172 people) are scored once, at the end, with the picked model. These dev numbers are not those.
 
 ## Built on
