@@ -114,6 +114,10 @@ jobs:
       - name: Test the training code
         run: python -m pytest -q ml/train
 
+      # The classic-ML model (ML-1): how it reads a request and a part, and what it learns, on hand-made parts.
+      - name: Test the classic model
+        run: python -m pytest -q ml/tree
+
   # The backend: its tests against a real PostgreSQL with pgvector, then the same stack in Docker Compose.
   api:
     runs-on: ubuntu-latest
