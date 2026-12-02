@@ -10,10 +10,12 @@ from pathlib import Path
 from gkod_bench.data import FROZEN, SplitClosed, check_open, fewshot
 from gkod_bench.paths import LOCAL_MODEL, RESULTS, SETS
 
-ENGINES = ("local", "gemini", "claude-code")
+ENGINES = ("local", "gemini", "claude-code", "replay")
 
 
 def default_row(args: argparse.Namespace) -> str:
+    if args.engine == "replay":
+        return f"replay-{Path(args.answers).stem}" if getattr(args, "answers", None) else "replay"
     if args.engine == "claude-code":
         return "claude-code-tools" + (f"-{args.model}" if args.model else "")
     if args.engine == "gemini":
@@ -42,6 +44,12 @@ def make_engine(args: argparse.Namespace):
         # batched sampling only for practice requests: their answers are training material, saved as made
         sampling_batch_ok = getattr(args, "split", None) == "practice"
         return LocalEngine(Path(args.model) if args.model else LOCAL_MODEL, adapter=args.adapter, max_tokens=args.max_tokens, temperature=temperature, seed=seed, batch_size=args.batch, sampling_batch_ok=sampling_batch_ok)
+    if args.engine == "replay":
+        from gkod_bench.engines.replay import ReplayEngine
+
+        if not args.answers:
+            raise SystemExit("--engine replay needs --answers (the file of saved answers).")
+        return ReplayEngine(args.answers)
     if args.engine == "gemini":
         from gkod_bench.engines.gemini import DEFAULT_MODEL, GeminiEngine
 
@@ -81,6 +89,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--tiers", help="only these tiers, e.g. t1,t3 (a row keeps the tiers it began with)")
     r.add_argument("--model", help="local: model folder; gemini: model id; claude-code: model name")
     r.add_argument("--adapter", help="local: a trained LoRA adapter folder")
+    r.add_argument("--answers", type=Path, help="replay: a JSON lines file of saved answers (ml/tree and the hybrids write them)")
     r.add_argument("--max-tokens", type=int, default=1024)
     r.add_argument("--temperature", type=float, help="local: 0 (greedy) unless given; gemini: sent only when given (the site sends none)")
     r.add_argument("--seed", type=int, help="local: 0 unless given; gemini: sent only when given")
