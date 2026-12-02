@@ -80,6 +80,8 @@ def test_sizes_left_out_can_come_from_the_most_similar_parts():
     assert s.medians["thickness"] == pytest.approx(4.07, abs=0.2)
     assert s.nearest({"width": 182, "depth": 50}, k=5)["thickness"] == pytest.approx(6, abs=0.1)
     assert s.nearest({})["thickness"] == s.medians["thickness"]
+    like = s.like({"width": 121, "depth": 50}, 3)
+    assert len(like) == 3 and all(x["width"] == 121 for x in like) and {x["thickness"] for x in like} <= {2 + 2 * (w - 60) / 60 for w in (120, 121, 122)}
     model = TreeModel(structures(rows), fill="nearest").fit(rows + [disc(n, 60 + n, 3) for n in range(10)])
     with pytest.raises(ValueError, match="fill"):
         TreeModel({}, fill="best")

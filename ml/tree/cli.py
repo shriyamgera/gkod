@@ -36,6 +36,7 @@ TRAIN = [
 ]
 EDITS = (REPO / "data" / "sets" / "v1", "train/edit.jsonl", REPO / "datagen" / "sets-v1.sha256")
 TRIES = 5
+LIKE = 12
 
 
 def git_commit() -> dict:
@@ -151,13 +152,12 @@ def answers(args: argparse.Namespace) -> int:
         s = model.structs[guesses[item.id].signature]
         return {"id": item.id, "tree": s.tree, "values": values, "title": s.title}
 
-    # 1: the stated sizes and the train medians; 2: where the generator's rules refuse that, the stated sizes on a real
-    # part of the structure; 3: that real part as it is
-    tries = [
-        lambda i: guesses[i.id].values,
-        lambda i: guesses[i.id].stated,
-        lambda i: {},
-    ]
+    # 1: the stated sizes and the guesses for the rest; then, where the generator's rules refuse that, the stated sizes on
+    # the closest real parts of the structure, one after another; last, the template part as it is
+    like = {i.id: model.structs[guesses[i.id].signature].like(guesses[i.id].stated, LIKE) for i in creates}
+    tries = [lambda i: guesses[i.id].values]
+    tries += [lambda i, n=n: like[i.id][n] if n < len(like[i.id]) else {} for n in range(LIKE)]
+    tries += [lambda i: guesses[i.id].stated, lambda i: {}]
     made: dict[str, tuple[dict, int]] = {}
     started = time.perf_counter()
     left = creates
@@ -193,7 +193,7 @@ def answers(args: argparse.Namespace) -> int:
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lines))
-    tried = {n: sum(1 for _, k in made.values() if k == n) for n in (1, 2, 3)}
+    tried = {"guessed": sum(1 for _, k in made.values() if k == 1), "on a similar part": sum(1 for _, k in made.values() if 2 <= k <= LIKE + 1), "stated sizes only": sum(1 for _, k in made.values() if k == LIKE + 2), "template": sum(1 for _, k in made.values() if k == LIKE + 3)}
     ms = 1000 * sum(seconds.values()) / max(1, len(seconds))
     print(f"{len(made)} of {len(creates)} creates answered (by attempt {tried}), {ms:.1f} ms a guess; {sum(e['ok'] for e in edited.values())} of {len(edited)} edits -> {out_path}")
     return 0

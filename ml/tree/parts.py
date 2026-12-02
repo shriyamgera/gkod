@@ -68,17 +68,31 @@ class Structure:
     names: list[str] = field(default_factory=list)
     table: np.ndarray = field(default_factory=lambda: np.zeros((0, 0)))
 
+    def order(self, stated: dict[str, float]) -> np.ndarray:
+        """The structure's training parts, the ones whose stated sizes are closest first (each size scaled by its spread)."""
+        cols = [self.names.index(n) for n in self.names if n in stated]
+        if not cols:
+            return np.arange(self.count)
+        sub = self.table[:, cols]
+        spread = np.nanstd(sub, axis=0) + 1e-6
+        gap = np.nansum(((sub - np.array([stated[self.names[c]] for c in cols])) / spread) ** 2, axis=1)
+        return np.argsort(gap, kind="stable")
+
+    def like(self, stated: dict[str, float], k: int) -> list[dict[str, float]]:
+        """The sizes of the `k` closest real parts, the stated ones put in: each is a combination the generator made."""
+        out = []
+        for i in self.order(stated)[:k]:
+            own = {n: float(v) for n, v in zip(self.names, self.table[i]) if not np.isnan(v)}
+            out.append({**own, **stated})
+        return out
+
     def nearest(self, stated: dict[str, float], k: int = 15) -> dict[str, float]:
         """Every size from the `k` training parts whose stated sizes are closest (each size scaled by its spread), as
         their lower median. With nothing stated, or too few parts, the structure's medians."""
         known = [n for n in self.names if n in stated]
         if not known or self.count < 5:
             return dict(self.medians)
-        cols = [self.names.index(n) for n in known]
-        sub = self.table[:, cols]
-        spread = np.nanstd(sub, axis=0) + 1e-6
-        gap = np.nansum(((sub - np.array([stated[n] for n in known])) / spread) ** 2, axis=1)
-        near = self.table[np.argsort(gap, kind="stable")[: min(k, self.count)]]
+        near = self.table[self.order(stated)[: min(k, self.count)]]
         out = dict(self.medians)
         for j, name in enumerate(self.names):
             col = near[:, j][~np.isnan(near[:, j])]
