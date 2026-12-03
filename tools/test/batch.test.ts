@@ -68,15 +68,18 @@ describe('runBatch', () => {
   });
 
   it('words the first turn of a step-by-step create and gives the later turns', async () => {
-    const [steps, edit, unknown] = await run([
+    const [steps, edit, unknown, three] = await run([
       { id: 's', op: 'prompt', request: { kind: 'create', prompt: 'A box' }, steps: 'sketch', answer: part },
       { id: 'e', op: 'prompt', request: { kind: 'edit', instruction: 'wider', code: part }, steps: 'sketch' },
       { id: 'u', op: 'prompt', request: { kind: 'create', prompt: 'A box' }, steps: 'nope' },
+      { id: 't', op: 'prompt', request: { kind: 'create', prompt: 'A box' }, steps: 'body' },
     ]);
     expect(steps!.user).toMatch(/^Make this part: A box\n\nBuild it in two steps\./);
     expect(steps!.next).toEqual([expect.stringMatching(/^Step 2: /)]);
     expect(steps!.answer).toMatch(/^```openscad\n/);
-    expect(edit!.error).toMatch(/steps takes one of sketch/);
+    expect(three!.user).toMatch(/^Make this part: A box\n\nBuild it in three steps\./);
+    expect(three!.next).toEqual([expect.stringMatching(/^Step 2: /), expect.stringMatching(/^Step 3: /)]);
+    expect(edit!.error).toMatch(/steps takes one of sketch, body/);
     expect(unknown!.error).toMatch(/steps takes one of sketch/);
   });
 

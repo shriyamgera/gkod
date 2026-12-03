@@ -53,6 +53,7 @@ def test_a_step_with_no_answer_is_no_answer_for_the_part():
 def test_it_says_its_plan_and_refuses_an_unknown_one_or_batches():
     inner = ScriptedEngine()
     assert StepsEngine(inner, "sketch").settings() == {**inner.settings(), "steps": "sketch"}
+    assert StepsEngine(inner, "body").settings()["steps"] == "body"
     with pytest.raises(ValueError, match="no step plan"):
         StepsEngine(inner, "nope")
     inner.batch_size = 4
@@ -63,6 +64,7 @@ def test_it_says_its_plan_and_refuses_an_unknown_one_or_batches():
 def test_the_row_names_its_plan():
     args = parser().parse_args(["run", "--engine", "local", "--steps", "sketch"])
     assert default_row(args).endswith("-0shot-steps-sketch")
+    assert default_row(parser().parse_args(["run", "--engine", "local", "--steps", "body"])).endswith("-0shot-steps-body")
 
 
 @needs_gkod

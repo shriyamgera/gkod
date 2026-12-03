@@ -1,4 +1,4 @@
-"""Step-by-step creates (run 5a): an engine that answers a create in several turns, as its model was trained to. Every
+"""Step-by-step creates (runs 5a and 5b): an engine that answers a create in several turns, as its model was trained to. Every
 turn's answer goes back word for word as the model's own earlier turn, then the next step's words are asked. The last
 answer is the one that is scored; the earlier ones are kept in the record (`engine_meta.steps`). Edits have one turn,
 and are answered as ever. No step is tried again and nothing is picked: one answer per prompt, like every row."""
@@ -10,7 +10,7 @@ from dataclasses import replace
 from gkod_bench.engines.base import Answer, Engine
 from gkod_bench.prompts import Messages
 
-STEP_PLANS = ("sketch",)
+STEP_PLANS = ("sketch", "body")
 
 
 class StepsEngine:
