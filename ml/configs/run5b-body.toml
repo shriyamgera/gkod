@@ -1,0 +1,23 @@
+# Run 5b: step by step, in three steps (approach 5 of the queue). Run 1's rows and settings, with one change: every
+# training create is built in three turns of one chat. Step 1 is run 5a's flat outline, step 2 the main body alone at its
+# full height, step 3 the whole part, the same v1 code run 1 learned. Sketches and bodies come by program from the parts'
+# own feature trees (datagen `steps --plan body`, data/steps/body-1); each compiles, and has only the part's own sizes.
+# Edits and validation rows keep one turn.
+#
+# Run 5a gave each step a row of its own, because mlx-lm takes the loss on a row's last answer only. That cut the edits
+# from 21% of the rows to 12% and nearly doubled the updates, and its edits got worse. Here a part stays one row and the
+# loss is on every answer in it, so this run has run 1's parts, its share of edits and its number of updates.
+
+extends = "run1-insurance.toml"
+name = "run5b-body"
+method = "step-by-step"
+
+[rows.steps]
+plan = "body"
+loss = "every answer"
+file = "data/steps/body-1/rows.jsonl"
+hashes = "datagen/steps-body-1.sha256"
+
+[train]
+save_every = 100          # 7 or 8 checkpoints: steps 100 to 600 and the last (run 1 had twice as many)
+eval_every = 100
