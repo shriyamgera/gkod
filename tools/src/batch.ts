@@ -7,6 +7,7 @@ import { type Bed, checkStl } from '@gkod/checks';
 import { SYSTEM_INSTRUCTION, userText } from '../../app/src/engine/prompts.ts';
 import type { EngineRequest, ImageInput } from '../../app/src/engine/types.ts';
 import { answerOf } from '../../datagen/src/splits/tokens.ts';
+import { STEP_PLANS, type StepPlan, stepTurns } from '../../datagen/src/stepwords.ts';
 import { compileScad, DEFINE_NAME } from './compile.ts';
 
 export const OVERHANG_DEG = 45;
@@ -32,6 +33,8 @@ export type PromptJob = {
    * the words are the site's words for a create with a picture (the picture itself is sent by the engine)
    */
   request: { kind: 'create'; prompt: string; image?: boolean } | { kind: 'edit'; instruction: string; code: string };
+  /** word a create as the first turn of a step plan; the reply's `next` has the words of the later turns */
+  steps?: StepPlan;
   /** code to write as an answer, the way a training row's answer is written */
   answer?: string;
 };
@@ -73,6 +76,8 @@ export function parseJob(line: string): { job: Job } | { id: string | null; erro
     const edit = req?.kind === 'edit' && typeof req.instruction === 'string' && typeof req.code === 'string';
     if (!create && !edit) return { id, error: 'A prompt job needs a create request {kind, prompt} or an edit request {kind, instruction, code}.' };
     if (create && req.image !== undefined && typeof req.image !== 'boolean') return { id, error: 'image on a create request takes true or false.' };
+    if (job.steps !== undefined && (!create || req.image === true || !(STEP_PLANS as readonly unknown[]).includes(job.steps)))
+      return { id, error: `steps takes one of ${STEP_PLANS.join(', ')}, on a create request with no picture.` };
     if (job.answer !== undefined && typeof job.answer !== 'string') return { id, error: 'answer takes the code as a string.' };
     return { job: job as PromptJob };
   }
@@ -90,6 +95,7 @@ function siteRequest(request: PromptJob['request']): EngineRequest {
 /** The site's system prompt and the words it sends for a request, read from the site's own code. */
 export function promptReply(job: PromptJob) {
   const reply: Record<string, unknown> = { id: job.id, op: 'prompt', system: SYSTEM_INSTRUCTION, user: userText(siteRequest(job.request)) };
+  if (job.steps !== undefined && job.request.kind === 'create') Object.assign(reply, stepTurns(job.steps, job.request.prompt));
   if (job.answer !== undefined) reply.answer = answerOf(job.answer);
   return reply;
 }

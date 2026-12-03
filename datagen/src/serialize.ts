@@ -13,7 +13,7 @@ export const FN = 48;
 
 const ROUND = new Set(['cylinder', 'circle', 'sphere']);
 
-function usesCurves(nodes: Node[]): boolean {
+export function usesCurves(nodes: Node[]): boolean {
   return nodes.some(
     (node) =>
       (ROUND.has(node.name) && !node.named?.some(([name]) => name === '$fn')) ||

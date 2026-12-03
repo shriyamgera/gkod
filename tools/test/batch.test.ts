@@ -67,6 +67,19 @@ describe('runBatch', () => {
     expect(pictured!.user).toMatch(/^Make this part: A box\n\nA photo or sketch of the object is attached\./);
   });
 
+  it('words the first turn of a step-by-step create and gives the later turns', async () => {
+    const [steps, edit, unknown] = await run([
+      { id: 's', op: 'prompt', request: { kind: 'create', prompt: 'A box' }, steps: 'sketch', answer: part },
+      { id: 'e', op: 'prompt', request: { kind: 'edit', instruction: 'wider', code: part }, steps: 'sketch' },
+      { id: 'u', op: 'prompt', request: { kind: 'create', prompt: 'A box' }, steps: 'nope' },
+    ]);
+    expect(steps!.user).toMatch(/^Make this part: A box\n\nBuild it in two steps\./);
+    expect(steps!.next).toEqual([expect.stringMatching(/^Step 2: /)]);
+    expect(steps!.answer).toMatch(/^```openscad\n/);
+    expect(edit!.error).toMatch(/steps takes one of sketch/);
+    expect(unknown!.error).toMatch(/steps takes one of sketch/);
+  });
+
   it('compiles, writes the STL, checks it and answers bad lines without stopping', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gkod-batch-'));
     const stl = join(dir, 'a.stl');
