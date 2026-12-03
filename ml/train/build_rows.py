@@ -29,6 +29,9 @@ Run 2 on (optional, from the config):
   overlay line is worded with it; validation rows always keep their v1 words, so validation losses stay comparable.
   An overlay line must be a clean train line for the same tree. A row too long in its everyday words keeps its v1
   words (counted in the meta).
+- `[rows.steps]` plan/file/hashes: an overlay of first steps (`datagen steps`). A training create with a line becomes
+  two rows: its request answered with the flat sketch (id `<id>#sketch`), and the same turns followed by the next step,
+  answered with its own v1 code. The sketch rows come on top of the row count asked for.
 
 Row order: mlx-lm 0.32.2 sorts rows by `CacheDataset.itemlen`, which for chat rows is the length of the row's dict
 (1 key), so every row ties and batches are runs of `batch_size` rows in file order. This file is therefore written in
@@ -82,6 +85,10 @@ EXAMPLE_TEXT = "text from the site's examples"
 TOO_LONG = "over the token limit"
 REPEAT = "its tree is already in the v1 train split"
 NOT_PRACTICE = "not a practice request"
+
+# Step plans of `[rows.steps]`, and what a sketch row's id adds to its part's id.
+STEP_PLANS = ("sketch",)
+SKETCH_SUFFIX = "#sketch"
 
 
 class TestSplitRefused(PermissionError):
@@ -498,6 +505,48 @@ def plan_problem(o: dict, row: dict) -> str | None:
     return None
 
 
+def read_steps(rows_cfg: dict, sets_dir: Path) -> tuple[dict[str, dict], dict[str, str]]:
+    """The step-by-step overlay from `[rows.steps]` (datagen `steps`), by row id, checked against its committed hashes."""
+    steps = rows_cfg.get("steps")
+    if not steps:
+        return {}, {}
+    if steps.get("plan") not in STEP_PLANS:
+        raise ValueError(f"[rows.steps] plan must be one of {', '.join(STEP_PLANS)}")
+    path, hashes = repo_path(steps["file"]), repo_path(steps["hashes"])
+    refuse_test_path(path, sets_dir)
+    files = {display(path): verify(path.parent, path.name, hashes)}
+    overlay = {}
+    with path.open() as f:
+        for line in f:
+            if line.strip():
+                o = json.loads(line)
+                if o.get("id") in overlay:
+                    raise ValueError(f"the steps overlay has {o.get('id')} twice")
+                overlay[o["id"]] = o
+    return overlay, files
+
+
+SIZE_LINE = re.compile(r"^[A-Za-z_]\w* = -?[\d.]+; // \[")
+
+
+def steps_problem(o: dict, row: dict) -> str | None:
+    """Why a steps line cannot give this row its first step, or None. Every size in the sketch must be a line of the
+    row's own code."""
+    if o.get("split") != "train":
+        return "the steps line is not a train line"
+    if provenance_problem(o.get("generator")):
+        return "the steps line has no clean generator provenance"
+    if o.get("tree_sha256") != row.get("tree_sha256"):
+        return "the steps line is for another tree"
+    sketch = o.get("sketch")
+    sizes = [line for line in sketch.split("\n") if SIZE_LINE.match(line)] if isinstance(sketch, str) else []
+    if not sizes or "linear_extrude(1) " not in sketch:
+        return "the steps line has no sketch"
+    if not set(sizes) <= set(row["code"].split("\n")):
+        return "the sketch has a size the part does not have"
+    return None
+
+
 def overlay_problem(o: dict, row: dict) -> str | None:
     """Why an overlay line cannot word this row, or None."""
     if o.get("split") != "train" or o.get("pieces") != "train":
@@ -557,6 +606,9 @@ def build(
     items = items + extra_items + selfcheck_items
     overlay, wording_files = read_wording(rows_cfg, sets_dir)
     plans, plan_files = read_plans(rows_cfg, sets_dir)
+    steps, steps_files = read_steps(rows_cfg, sets_dir)
+    if steps and (overlay or plans):
+        raise ValueError("[rows.steps] with [rows.wording] or [rows.plan] is not built yet")
     if overlay and plans:
         raise ValueError("[rows.wording] and [rows.plan] together are not built yet: everyday words over a planned answer need their own check")
     ids = [row.get("id") for _, row in items]
@@ -661,6 +713,41 @@ def build(
     if plan_refused:
         log("plans not used: " + ", ".join(f"{k} {len(v)}" for k, v in sorted(plan_refused.items())))
 
+    # Step-by-step creates (never for validation rows, which keep their v1 answers). Each becomes two rows: the request
+    # in the first step's words, answered with the flat sketch; and the same turns, then the next step's words, answered
+    # with the row's own v1 code. mlx-lm takes the loss on a row's last answer only, so each step is learned once.
+    stepped, steps_refused, too_long_steps, sketch_ids = [], {}, [], []
+    wanted = [i for i in train_ids if i in steps and by_id[i][0] == "create"]
+    for i in wanted:
+        if problem := steps_problem(steps[i], by_id[i][1]):
+            steps_refused.setdefault(problem, []).append(i)
+    wanted = [i for i in wanted if not any(i in v for v in steps_refused.values())]
+    if wanted:
+        replies = gkod.run([{"op": "prompt", "request": request_of("create", by_id[i][1]), "answer": steps[i]["sketch"], "steps": rows_cfg["steps"]["plan"]} for i in wanted])
+        for i, reply in zip(wanted, replies):
+            if len(reply.get("next") or []) != 1:
+                raise RuntimeError(f"gkod batch could not word the steps of {i}: {reply.get('error')}")
+            if shares_example_text(reply["answer"], windows):
+                steps_refused.setdefault(EXAMPLE_TEXT, []).append(i)
+                continue
+            first = chat(system, reply["user"], reply["answer"])
+            whole = [*first, {"role": "user", "content": reply["next"][0]}, messages[i][-1]]
+            sizes = count_tokens(tokenizer, first), count_tokens(tokenizer, whole)
+            if max(total for _, total in sizes) > max_tokens:
+                too_long_steps.append(i)
+                continue
+            sketch_id = f"{i}{SKETCH_SUFFIX}"
+            messages[sketch_id], messages[i] = first, whole
+            tokens[sketch_id], tokens[i] = sizes
+            groups[sketch_id] = f"sketch:{by_id[i][1]['family']}"
+            stepped.append(i)
+            sketch_ids.append(sketch_id)
+        # whole updates only: a few sketch rows are left out, the last ones by the run's own seeded order
+        sketch_ids = sorted(sketch_ids, key=lambda i: order_key(i, salt))[: len(sketch_ids) // effective * effective]
+        train_ids = [*train_ids, *sketch_ids]
+    if steps_refused:
+        log("steps not used: " + ", ".join(f"{k} {len(v)}" for k, v in sorted(steps_refused.items())))
+
     train_order = bucket_order(train_ids, {i: tokens[i][1] for i in train_ids}, batch_size, salt, longest_first)
     valid_order = bucket_order(valid_ids, {i: tokens[i][1] for i in valid_ids}, batch_size, valid_cfg["salt"])
 
@@ -686,7 +773,7 @@ def build(
         "max_tokens": max_tokens,
         "max_seq_length": max_seq_length,
         "order": "longest first (probe only)" if longest_first else "length buckets one batch long, seeded",
-        "sources": {**train_files, **dev_files, **extra_files, **wording_files, **selfcheck_files, **plan_files},
+        "sources": {**train_files, **dev_files, **extra_files, **wording_files, **selfcheck_files, **plan_files, **steps_files},
         "extra": {"rows_read": len(extra_items), "rows_in_train": sum(1 for i in train_ids if i in extra_ids)} if extra_items else None,
         "selfcheck": {**selfcheck_report, "in_train": {k: sum(1 for i in train_ids if selfcheck_kinds.get(i) == k) for k in ("verified", "generator")}} if selfcheck_report else None,
         "wording": {
@@ -706,6 +793,17 @@ def build(
             "planned_ids": sorted(planned),
         }
         if plans
+        else None,
+        "steps": {
+            "plan": rows_cfg["steps"]["plan"],
+            "overlay_rows": len(steps),
+            "parts_in_steps": len(stepped),
+            "sketch_rows": len(sketch_ids),
+            "kept_v1_answer_too_long": len(too_long_steps),
+            "refused": {k: len(v) for k, v in sorted(steps_refused.items())},
+            "stepped_ids": sorted(stepped),
+        }
+        if steps
         else None,
         "hashes_file": {"file": display(Path(hashes)), "sha256": sha256_file(Path(hashes))},
         "examples": example_files,
@@ -737,6 +835,8 @@ def build(
         log(f"extra parts in training: {meta['extra']['rows_in_train']} of {len(extra_items)}")
     if overlay:
         log(f"training creates in everyday words: {len(everyday)} ({len(too_long_everyday)} kept their v1 words, too long)")
+    if steps:
+        log(f"training creates in steps: {len(stepped)} ({len(sketch_ids)} rows for the sketch step; {len(too_long_steps)} kept their v1 answer, too long)")
     log(
         f"wrote {len(train_order)} train rows ({t['total']:,} tokens, {t['answer']:,} answer tokens, padded {t['padded_total']:,}) "
         f"and {len(valid_order)} validation rows to {display(out)}"

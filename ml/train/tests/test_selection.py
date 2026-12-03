@@ -100,6 +100,14 @@ def test_run1_follows_the_insurance_first_plan():
     assert config["valid"] == {"salt": "valid-v1", "create": 75, "edit": 25}
 
 
+def test_run5a_is_run1_with_steps_and_wider_checkpoints():
+    run1, run5a = load_config(CONFIGS / "run1-insurance.toml"), load_config(CONFIGS / "run5a-sketch.toml")
+    steps = run5a["rows"].pop("steps")
+    assert steps["plan"] == "sketch" and run5a["rows"] == run1["rows"] and run5a["valid"] == run1["valid"]
+    assert run5a["lora"] == run1["lora"] and run5a["model"] == run1["model"]
+    assert {k for k in run1["train"] if run1["train"][k] != run5a["train"][k]} == {"save_every", "eval_every"}
+
+
 def test_the_base_config_leaves_the_learning_settings_to_each_run():
     base = load_config(CONFIGS / "base.toml")
     for key in ("optimizer", "learning_rate", "warmup_fraction", "decay_to"):

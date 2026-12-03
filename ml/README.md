@@ -557,6 +557,34 @@ scorer judges every answer, and a second short training round teaches it its ver
 What goes into training: requests our generator wrote, our own model's answers that our scorer verified, and our
 generator's code. No dev or test row, and no answer from any other model.
 
+## Run 5a: step by step (built 3 Dec)
+
+The idea: a 1.5B model may do better with two small jobs than with one big one. A create is answered in two turns.
+
+1. **Sketch.** The site's words for the request, then "Step 1: draw only the flat outline of the main body, extruded
+   1 mm, with only the sizes the outline uses." The answer is a small OpenSCAD file that compiles on its own.
+2. **Part.** The sketch goes back as the model's own turn, then "Step 2: write the whole part from this outline." The
+   answer is the whole code, and it is the one that is scored. Edits keep one turn.
+
+Where each piece is:
+
+- **The sketches** come by program from the parts' feature trees (`gkod-datagen steps`, `datagen/src/sketch.ts`). A body
+  drawn from a 2D outline or a side view uses that very module; a round body (spacer, knob, cup, grommet), which the
+  generator writes with cylinders, gets its footprint. All 6,000 train parts have one. Each compiles to a closed flat
+  shape exactly 1 mm high, and every size line in it is a line of the part's own code. The hashes are in
+  `datagen/steps-sketch-1.sha256`.
+- **The words** of both steps are in `datagen/src/stepwords.ts`, read by the row builder and the benchmark through
+  `gkod batch`, so they cannot drift apart.
+- **The training rows** (`[rows.steps]`): each training create becomes two rows, because mlx-lm takes the loss on a row's
+  last answer only. The second row's answer is the same v1 code run 1 learned. Validation rows keep one turn, so their
+  loss compares with every other run's, but it does not measure the steps.
+- **The benchmark** (`--steps sketch`, `gkod_bench/engines/steps.py`) asks the turns one after the other, with no second
+  try, and keeps the sketch in the record (`engine_meta.steps`). The curve reads the plan from the run's `run.json`.
+
+**What it is compared with.** Run 1 has the same parts and settings. It does not have the same training time: the sketch
+rows are extra, so run 5a has about 1.8 times run 1's updates. Its checkpoint at step 700 is the reading at run 1's
+number of updates (its learning rate is still high there), and its last one is the reading at run 1's parts.
+
 ## The classic-ML model (`ml/tree`, built 3 Dec)
 
 A second answer to "is a language model needed for this?": the same requests, with no language model at all. It learns

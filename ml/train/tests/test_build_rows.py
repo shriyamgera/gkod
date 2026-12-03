@@ -455,3 +455,60 @@ def test_plans_and_everyday_words_together_are_refused(tmp_path, gkod):
     words, _, _ = _extra_and_overlay(tmp_path, made)
     with pytest.raises(ValueError, match="not built yet"):
         build(made, tmp_path / "out", gkod, rows=24, config=tf.config(plan=rows_cfg["plan"], wording=words["wording"]))
+
+
+def _steps(tmp_path: Path, made: dict) -> dict:
+    """A steps overlay for every train create, one of which has a size the part does not have."""
+    train = [r for r in read(made["sets"], "train/create.jsonl") if r["split"] == "train" and "tree_sha256" in r]
+    lines = []
+    for n, row in enumerate(train):
+        width = next(line for line in row["code"].split("\n") if line.startswith("width = "))
+        if n == 1:
+            width = "width = 7; // [1:1:9]"
+        sketch = f"// Sketch {row['id']}\n\n// Width (mm)\n{width}\n\nmodule outline() {{\n  square([width, 10]);\n}}\n\nlinear_extrude(1) outline();\n"
+        lines.append({"id": row["id"], "split": "train", "steps": "sketch-1", "tree_sha256": row["tree_sha256"], "sketch": sketch, "generator": dict(tf.GEN)})
+    tf.write_jsonl(tmp_path / "steps" / "rows.jsonl", lines)
+    hashes = tmp_path / "steps.sha256"
+    hashes.write_text(f"{hashlib.sha256((tmp_path / 'steps' / 'rows.jsonl').read_bytes()).hexdigest()}  rows.jsonl\n")
+    return {"steps": {"plan": "sketch", "file": str(tmp_path / "steps" / "rows.jsonl"), "hashes": str(hashes)}, "_wrong": lines[1]["id"]}
+
+
+def test_a_create_in_steps_is_a_sketch_row_and_a_row_that_carries_the_sketch(tmp_path, gkod):
+    made = tf.make_set(tmp_path)
+    plain = build(made, tmp_path / "plain", gkod, rows=24, config=tf.config())
+    rows_cfg = _steps(tmp_path, made)
+    wrong = rows_cfg.pop("_wrong")
+    out = tmp_path / "out"
+    meta = build(made, out, gkod, rows=24, config=tf.config(**rows_cfg))
+    stepped = set(meta["steps"]["stepped_ids"])
+    ids = [i for i, *_ in meta["train"]["rows_detail"]]
+    sketches = [i for i in ids if i.endswith("#sketch")]
+    # the same parts as without steps, and one more row for each sketch (whole updates only)
+    assert {i for i in ids if not i.endswith("#sketch")} == {i for i, *_ in plain["train"]["rows_detail"]}
+    assert stepped and wrong not in stepped and {i.removesuffix("#sketch") for i in sketches} <= stepped
+    assert len(ids) % meta["effective_batch"] == 0 and len(stepped) - len(sketches) < meta["effective_batch"]
+    rows = dict(zip(ids, (r["messages"] for r in read(out, "train.jsonl"))))
+    before = dict(zip((i for i, *_ in plain["train"]["rows_detail"]), (r["messages"] for r in read(tmp_path / "plain", "train.jsonl"))))
+    for i in ids:
+        if i.endswith("#sketch"):
+            first, whole = rows[i], rows[i.removesuffix("#sketch")]
+            assert [m["role"] for m in first] == ["system", "user", "assistant"]
+            assert "Step 1:" in first[1]["content"] and "linear_extrude(1) outline();" in first[2]["content"]
+            # the second row is the first one's turns, then the next step, answered with the part's own code
+            assert whole[:3] == first and whole[3]["content"].startswith("Step 2:") and whole[4] == before[i.removesuffix("#sketch")][-1]
+        elif i not in stepped:
+            assert rows[i] == before[i]
+    # the validation rows are the same, so every run's validation loss compares
+    assert (out / "valid.jsonl").read_bytes() == (tmp_path / "plain" / "valid.jsonl").read_bytes()
+    detail = {i: (p, a) for i, _, p, a in meta["train"]["rows_detail"]}
+    for i, messages in rows.items():
+        assert sum(detail[i]) == br.count_tokens(TOKENIZER, messages)[1]
+
+
+def test_steps_with_plans_or_an_unknown_step_plan_are_refused(tmp_path, gkod):
+    made = tf.make_set(tmp_path)
+    steps, plans = _steps(tmp_path, made)["steps"], _plans(tmp_path, made)["plan"]
+    with pytest.raises(ValueError, match="not built yet"):
+        build(made, tmp_path / "out", gkod, rows=24, config=tf.config(steps=steps, plan=plans))
+    with pytest.raises(ValueError, match="plan must be one of"):
+        build(made, tmp_path / "out", gkod, rows=24, config=tf.config(steps={**steps, "plan": "nope"}))

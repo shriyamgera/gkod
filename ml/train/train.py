@@ -618,7 +618,7 @@ def run_training(
             "schedule": plan.schedule(),
             "mlx_lm_config": plan.mlx_lm_config(display(Path(data_dir)), display(out)),
             "data": data_record,
-            "rows_meta": {"name": meta.get("name"), "selection": meta.get("selection"), "refused": meta.get("refused"), "sources": meta.get("sources"), "generator_commits": meta.get("generator_commits"), "builder_commit": meta.get("builder_commit")},
+            "rows_meta": {"name": meta.get("name"), "selection": meta.get("selection"), "refused": meta.get("refused"), "sources": meta.get("sources"), "generator_commits": meta.get("generator_commits"), "builder_commit": meta.get("builder_commit"), **({"steps": {k: v for k, v in meta["steps"].items() if k != "stepped_ids"}} if meta.get("steps") else {})},
             "model": {"path": plan.model, "weights_sha256": weights_sha},
             "tokenizer": meta.get("tokenizer"),
             "config_files": config_files or [],

@@ -1,0 +1,22 @@
+# Run 5a: step by step, in two steps (approach 5 of the queue). Run 1's rows and settings, with one change: every training
+# create is built in two turns. Step 1 answers with the flat outline of the main body, extruded 1 mm, with only the sizes
+# it uses; step 2 gets that outline back as the model's own turn and answers with the whole part, the same v1 code run 1
+# learned. The outlines come by program from the parts' own feature trees (datagen `steps`, data/steps/sketch-1); each
+# one compiles to a closed flat shape and has only the part's own size lines. Edits and validation rows keep one turn.
+#
+# Run 1 is the matched run without steps: the same parts in the same order of picking, the same learning settings. It
+# is not matched in training time: the sketch rows are extra (4,400 or so), so this run has about 1.8 times run 1's
+# updates. Its checkpoint near step 700 is the reading at run 1's number of updates; its last, at run 1's parts.
+
+extends = "run1-insurance.toml"
+name = "run5a-sketch"
+method = "step-by-step"
+
+[rows.steps]
+plan = "sketch"
+file = "data/steps/sketch-1/rows.jsonl"
+hashes = "datagen/steps-sketch-1.sha256"
+
+[train]
+save_every = 100          # about 1,250 updates: 13 checkpoints (100 to 1,200 and the last), step 700 among them
+eval_every = 100
