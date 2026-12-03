@@ -576,14 +576,33 @@ Where each piece is:
 - **The words** of both steps are in `datagen/src/stepwords.ts`, read by the row builder and the benchmark through
   `gkod batch`, so they cannot drift apart.
 - **The training rows** (`[rows.steps]`): each training create becomes two rows, because mlx-lm takes the loss on a row's
-  last answer only. The second row's answer is the same v1 code run 1 learned. Validation rows keep one turn, so their
-  loss compares with every other run's, but it does not measure the steps.
+  last answer only. The second row's answer is the same v1 code run 1 learned. Validation rows keep one turn. 75 of the
+  100 are creates asked in one turn, which this run is never taught, so its validation loss (0.11, run 1's is 0.02) says
+  nothing about the steps and does not compare with the other runs' either.
 - **The benchmark** (`--steps sketch`, `gkod_bench/engines/steps.py`) asks the turns one after the other, with no second
   try, and keeps the sketch in the record (`engine_meta.steps`). The curve reads the plan from the run's `run.json`.
 
 **What it is compared with.** Run 1 has the same parts and settings. It does not have the same training time: the sketch
 rows are extra, so run 5a has about 1.8 times run 1's updates. Its checkpoint at step 700 is the reading at run 1's
 number of updates (its learning rate is still high there), and its last one is the reading at run 1's parts.
+
+**Result (4 Dec, 13 checkpoints on dev-curve): two steps did not help, and edits got worse.** Training took 11 h and the
+curve 4 h 37 min.
+
+| Right parts | Run 1, step 699 | Run 5a, step 400 (its best) | Run 5a, step 700 | Run 5a, step 1,251 |
+|---|---|---|---|---|
+| All 50 prompts | 13 | 12 | 7 | 8 |
+| New parts (37) | 2 | 1 | 3 | 1 |
+| Edits (13) | 11 | 11 | 4 | 7 |
+
+- **New parts are level** with run 1's at every checkpoint (0 to 3 of 37). The outline does not add what the request
+  leaves out: a size nobody stated is still a guess.
+- **Edits fell after step 400**, although edit rows and edit prompts are the same as run 1's. Run 1's step 699 hands no
+  edit back unchanged; this run does it for up to 3 of the 13, and it sometimes changes a wrong size. Two likely causes, not
+  tested apart: edits are 12% of its rows instead of 21%, and its step 2 teaches "keep its sizes, names and values the
+  same", the opposite of an edit.
+- 50 prompts are few. Against run 1 on the same prompts the whole gap is p 0.07 at step 700 and 0.06 at the last step;
+  the loss on edits at step 700 is p 0.02. It gets no full-dev look.
 
 ## The classic-ML model (`ml/tree`, built 3 Dec)
 
