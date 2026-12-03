@@ -6,14 +6,18 @@ import { stepTurns } from '../src/stepwords.ts';
 
 const generator = { name: 'gkod-datagen', version: '0.1.0', commit: '0'.repeat(40), dirty: false } as const;
 
-/** One part of each body the generator's training families have, as train rows. */
-function parts(seed = 9109) {
-  const out = new Map<string, ReturnType<typeof row>>();
-  for (let index = 0; index < 1500; index++) {
-    const r = row(seed, index);
+type Row = NonNullable<ReturnType<typeof row>>;
+let found: Row[] | undefined;
+
+/** One part of each body the generator's training families have, as train rows. Planned once: it takes a second or more. */
+function parts(): Row[] {
+  if (found) return found;
+  const out = new Map<string, Row>();
+  for (let index = 0; index < 1500 && out.size < KINDS.size; index++) {
+    const r = row(9109, index);
     if (r && KINDS.has(r.tree.body.kind) && !out.has(r.tree.body.kind)) out.set(r.tree.body.kind, r);
   }
-  return [...out.values()].map((r) => r!);
+  return (found = [...out.values()]);
 }
 
 const KINDS = new Set(['plate', 'box', 'angle', 'channel', 'round', 'hook', 'knob', 'clip', 'sleeve', 'cup']);
