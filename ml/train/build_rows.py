@@ -31,7 +31,9 @@ Run 2 on (optional, from the config):
   words (counted in the meta).
 - `[rows.steps]` plan/file/hashes: an overlay of first steps (`datagen steps`). A training create with a line becomes
   two rows: its request answered with the flat sketch (id `<id>#sketch`), and the same turns followed by the next step,
-  answered with its own v1 code. The sketch rows come on top of the row count asked for.
+  answered with its own v1 code. The sketch rows come on top of the row count asked for. With `loss = "every answer"`
+  a training create stays one row: all its steps in one chat, with the loss on every step's answer (answer_spans), so the
+  run has the rows, the share of edits and the updates it would have without steps.
 
 Row order: mlx-lm 0.32.2 sorts rows by `CacheDataset.itemlen`, which for chat rows is the length of the row's dict
 (1 key), so every row ties and batches are runs of `batch_size` rows in file order. This file is therefore written in
@@ -87,8 +89,11 @@ REPEAT = "its tree is already in the v1 train split"
 NOT_PRACTICE = "not a practice request"
 
 # Step plans of `[rows.steps]`, and what a sketch row's id adds to its part's id.
-STEP_PLANS = ("sketch",)
+# A plan's steps before the whole part, as the overlay names them.
+STEP_PLANS = {"sketch": ("sketch",), "body": ("sketch", "body")}
 SKETCH_SUFFIX = "#sketch"
+# Which answers of a step-by-step row are learned: the last one (each step needs a row of its own), or every one.
+LAST_ANSWER, EVERY_ANSWER = "last answer", "every answer"
 
 
 class TestSplitRefused(PermissionError):
@@ -240,6 +245,26 @@ def count_tokens(tokenizer, messages: list[dict]) -> tuple[int, int]:
     total = len(tokenizer.apply_chat_template(messages, tools=None, return_dict=False))
     prompt = len(tokenizer.apply_chat_template(messages[:-1], tools=None, add_generation_prompt=True, return_dict=False))
     return prompt, total
+
+
+def answer_spans(tokenizer, messages: list[dict]) -> list[list[int]]:
+    """Where each of the chat's answers is, as [first token, last token] counted from 0: from the token after the assistant
+    opening to the answer's end token and the newline after it. For a chat with one answer it is mlx-lm's own masked
+    prompt: [prompt tokens, all tokens - 1]."""
+
+    def tokens(part: list[dict], opening: bool = False) -> list[int]:
+        return list(tokenizer.apply_chat_template(part, tools=None, return_dict=False, **({"add_generation_prompt": True} if opening else {})))
+
+    whole, spans = tokens(messages), []
+    for k, message in enumerate(messages):
+        if message["role"] != "assistant":
+            continue
+        before, after = tokens(messages[:k], opening=True), tokens(messages[: k + 1])
+        # a template that writes an earlier turn another way than the last one would put the loss on the wrong tokens
+        if whole[: len(after)] != after or after[: len(before)] != before:
+            raise ValueError("the chat template does not write an answer the same way in the middle of a chat as at its end")
+        spans.append([len(before), len(after) - 1])
+    return spans
 
 
 def load_tokenizer(model_dir: Path):
@@ -512,6 +537,10 @@ def read_steps(rows_cfg: dict, sets_dir: Path) -> tuple[dict[str, dict], dict[st
         return {}, {}
     if steps.get("plan") not in STEP_PLANS:
         raise ValueError(f"[rows.steps] plan must be one of {', '.join(STEP_PLANS)}")
+    if steps.get("loss", LAST_ANSWER) not in (LAST_ANSWER, EVERY_ANSWER):
+        raise ValueError(f"[rows.steps] loss must be {LAST_ANSWER!r} or {EVERY_ANSWER!r}")
+    if len(STEP_PLANS[steps["plan"]]) > 1 and steps.get("loss", LAST_ANSWER) == LAST_ANSWER:
+        raise ValueError(f"[rows.steps] plan {steps['plan']} needs loss = {EVERY_ANSWER!r}: a row for each of its steps is not built")
     path, hashes = repo_path(steps["file"]), repo_path(steps["hashes"])
     refuse_test_path(path, sets_dir)
     files = {display(path): verify(path.parent, path.name, hashes)}
@@ -529,9 +558,9 @@ def read_steps(rows_cfg: dict, sets_dir: Path) -> tuple[dict[str, dict], dict[st
 SIZE_LINE = re.compile(r"^[A-Za-z_]\w* = -?[\d.]+; // \[")
 
 
-def steps_problem(o: dict, row: dict) -> str | None:
-    """Why a steps line cannot give this row its first step, or None. Every size in the sketch must be a line of the
-    row's own code."""
+def steps_problem(o: dict, row: dict, plan: str = "sketch") -> str | None:
+    """Why a steps line cannot give this row its early steps, or None. Every size in the sketch and in the main body
+    must be a line of the row's own code."""
     if o.get("split") != "train":
         return "the steps line is not a train line"
     if provenance_problem(o.get("generator")):
@@ -544,6 +573,13 @@ def steps_problem(o: dict, row: dict) -> str | None:
         return "the steps line has no sketch"
     if not set(sizes) <= set(row["code"].split("\n")):
         return "the sketch has a size the part does not have"
+    if "body" in STEP_PLANS[plan]:
+        body = o.get("body")
+        sizes = [line for line in body.split("\n") if SIZE_LINE.match(line)] if isinstance(body, str) else []
+        if not sizes or "\nmodule " not in body:
+            return "the steps line has no main body"
+        if not set(sizes) <= set(row["code"].split("\n")):
+            return "the main body has a size the part does not have"
     return None
 
 
@@ -713,25 +749,42 @@ def build(
     if plan_refused:
         log("plans not used: " + ", ".join(f"{k} {len(v)}" for k, v in sorted(plan_refused.items())))
 
-    # Step-by-step creates (never for validation rows, which keep their v1 answers). Each becomes two rows: the request
-    # in the first step's words, answered with the flat sketch; and the same turns, then the next step's words, answered
-    # with the row's own v1 code. mlx-lm takes the loss on a row's last answer only, so each step is learned once.
+    # Step-by-step creates (never for validation rows, which keep their v1 answers). With the loss on the last answer,
+    # each becomes two rows: the request in the first step's words, answered with the flat sketch; and the same turns,
+    # then the next step's words, answered with the row's own v1 code. mlx-lm takes the loss on a row's last answer only,
+    # so each step is learned once. With the loss on every answer, each stays one row that has all its steps.
     stepped, steps_refused, too_long_steps, sketch_ids = [], {}, [], []
+    step_plan = rows_cfg["steps"]["plan"] if steps else None
+    every_answer = bool(steps) and rows_cfg["steps"].get("loss", LAST_ANSWER) == EVERY_ANSWER
     wanted = [i for i in train_ids if i in steps and by_id[i][0] == "create"]
     for i in wanted:
-        if problem := steps_problem(steps[i], by_id[i][1]):
+        if problem := steps_problem(steps[i], by_id[i][1], step_plan):
             steps_refused.setdefault(problem, []).append(i)
     wanted = [i for i in wanted if not any(i in v for v in steps_refused.values())]
     if wanted:
-        replies = gkod.run([{"op": "prompt", "request": request_of("create", by_id[i][1]), "answer": steps[i]["sketch"], "steps": rows_cfg["steps"]["plan"]} for i in wanted])
-        for i, reply in zip(wanted, replies):
-            if len(reply.get("next") or []) != 1:
-                raise RuntimeError(f"gkod batch could not word the steps of {i}: {reply.get('error')}")
-            if shares_example_text(reply["answer"], windows):
+        early = STEP_PLANS[step_plan]
+        replies = gkod.run([{"op": "prompt", "request": request_of("create", by_id[i][1]), "answer": steps[i][step], "steps": step_plan} for i in wanted for step in early])
+        for n, i in enumerate(wanted):
+            mine = replies[n * len(early) : (n + 1) * len(early)]
+            later = mine[0].get("next") or []
+            if len(later) != len(early):
+                raise RuntimeError(f"gkod batch could not word the steps of {i}: {mine[0].get('error')}")
+            if any(shares_example_text(reply["answer"], windows) for reply in mine):
                 steps_refused.setdefault(EXAMPLE_TEXT, []).append(i)
                 continue
-            first = chat(system, reply["user"], reply["answer"])
-            whole = [*first, {"role": "user", "content": reply["next"][0]}, messages[i][-1]]
+            first = chat(system, mine[0]["user"], mine[0]["answer"])
+            whole = list(first)
+            for k, words in enumerate(later):
+                whole += [{"role": "user", "content": words}, {"role": "assistant", "content": mine[k + 1]["answer"]} if k + 1 < len(early) else messages[i][-1]]
+            if every_answer:
+                spans, (_, total) = answer_spans(tokenizer, whole), count_tokens(tokenizer, whole)
+                if total > max_tokens:
+                    too_long_steps.append(i)
+                    continue
+                messages[i] = whole
+                tokens[i] = (total - sum(b - a + 1 for a, b in spans), total)
+                stepped.append(i)
+                continue
             sizes = count_tokens(tokenizer, first), count_tokens(tokenizer, whole)
             if max(total for _, total in sizes) > max_tokens:
                 too_long_steps.append(i)
@@ -796,6 +849,7 @@ def build(
         else None,
         "steps": {
             "plan": rows_cfg["steps"]["plan"],
+            **({"loss": EVERY_ANSWER} if every_answer else {}),
             "overlay_rows": len(steps),
             "parts_in_steps": len(stepped),
             "sketch_rows": len(sketch_ids),
@@ -825,7 +879,8 @@ def build(
             "rows": len(order),
             "groups": {g: sum(1 for i in order if groups[i] == g) for g in sorted({groups[i] for i in order})},
             "tokens": token_summary(order, tokens, batch_size, max_seq_length),
-            # one entry per row, in file order: [id, group, prompt tokens, answer tokens]
+            # one entry per row, in file order: [id, group, prompt tokens, answer tokens]; in a step-by-step row with the
+            # loss on every answer, its earlier answers count as answer tokens
             "rows_detail": [[i, groups[i], tokens[i][0], tokens[i][1] - tokens[i][0]] for i in order],
         }
     (out / "meta.json").write_text(json.dumps(meta, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -836,7 +891,8 @@ def build(
     if overlay:
         log(f"training creates in everyday words: {len(everyday)} ({len(too_long_everyday)} kept their v1 words, too long)")
     if steps:
-        log(f"training creates in steps: {len(stepped)} ({len(sketch_ids)} rows for the sketch step; {len(too_long_steps)} kept their v1 answer, too long)")
+        how = "one row each, the loss on every answer" if every_answer else f"{len(sketch_ids)} rows for the sketch step"
+        log(f"training creates in steps: {len(stepped)} ({how}; {len(too_long_steps)} kept their v1 answer, too long)")
     log(
         f"wrote {len(train_order)} train rows ({t['total']:,} tokens, {t['answer']:,} answer tokens, padded {t['padded_total']:,}) "
         f"and {len(valid_order)} validation rows to {display(out)}"

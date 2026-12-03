@@ -108,6 +108,14 @@ def test_run5a_is_run1_with_steps_and_wider_checkpoints():
     assert {k for k in run1["train"] if run1["train"][k] != run5a["train"][k]} == {"save_every", "eval_every"}
 
 
+def test_run5b_is_run1_with_three_steps_in_one_row_and_wider_checkpoints():
+    run1, run5b = load_config(CONFIGS / "run1-insurance.toml"), load_config(CONFIGS / "run5b-body.toml")
+    steps = run5b["rows"].pop("steps")
+    assert (steps["plan"], steps["loss"]) == ("body", "every answer") and run5b["rows"] == run1["rows"] and run5b["valid"] == run1["valid"]
+    assert run5b["lora"] == run1["lora"] and run5b["model"] == run1["model"]
+    assert {k for k in run1["train"] if run1["train"][k] != run5b["train"][k]} == {"save_every", "eval_every"}
+
+
 def test_the_base_config_leaves_the_learning_settings_to_each_run():
     base = load_config(CONFIGS / "base.toml")
     for key in ("optimizer", "learning_rate", "warmup_fraction", "decay_to"):

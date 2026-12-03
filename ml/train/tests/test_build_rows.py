@@ -457,20 +457,24 @@ def test_plans_and_everyday_words_together_are_refused(tmp_path, gkod):
         build(made, tmp_path / "out", gkod, rows=24, config=tf.config(plan=rows_cfg["plan"], wording=words["wording"]))
 
 
-def _steps(tmp_path: Path, made: dict) -> dict:
-    """A steps overlay for every train create, one of which has a size the part does not have."""
+def _steps(tmp_path: Path, made: dict, plan: str = "sketch", wrong: str = "sketch") -> dict:
+    """A steps overlay for every train create, one of which has a size the part does not have in its sketch (or body)."""
     train = [r for r in read(made["sets"], "train/create.jsonl") if r["split"] == "train" and "tree_sha256" in r]
     lines = []
     for n, row in enumerate(train):
         width = next(line for line in row["code"].split("\n") if line.startswith("width = "))
-        if n == 1:
-            width = "width = 7; // [1:1:9]"
+        own, odd = width, "width = 7; // [1:1:9]"
+        width = odd if n == 1 and wrong == "sketch" else own
         sketch = f"// Sketch {row['id']}\n\n// Width (mm)\n{width}\n\nmodule outline() {{\n  square([width, 10]);\n}}\n\nlinear_extrude(1) outline();\n"
-        lines.append({"id": row["id"], "split": "train", "steps": "sketch-1", "tree_sha256": row["tree_sha256"], "sketch": sketch, "generator": dict(tf.GEN)})
+        line = {"id": row["id"], "split": "train", "steps": f"{plan}-1", "tree_sha256": row["tree_sha256"], "sketch": sketch, "generator": dict(tf.GEN)}
+        if plan == "body":
+            width = odd if n == 1 and wrong == "body" else own
+            line["body"] = f"// Body {row['id']}\n\n// Width (mm)\n{width}\n\nmodule plate() {{\n  cube([width, 10, 4]);\n}}\n\nplate();\n"
+        lines.append(line)
     tf.write_jsonl(tmp_path / "steps" / "rows.jsonl", lines)
     hashes = tmp_path / "steps.sha256"
     hashes.write_text(f"{hashlib.sha256((tmp_path / 'steps' / 'rows.jsonl').read_bytes()).hexdigest()}  rows.jsonl\n")
-    return {"steps": {"plan": "sketch", "file": str(tmp_path / "steps" / "rows.jsonl"), "hashes": str(hashes)}, "_wrong": lines[1]["id"]}
+    return {"steps": {"plan": plan, "file": str(tmp_path / "steps" / "rows.jsonl"), "hashes": str(hashes)}, "_wrong": lines[1]["id"]}
 
 
 def test_a_create_in_steps_is_a_sketch_row_and_a_row_that_carries_the_sketch(tmp_path, gkod):
@@ -512,3 +516,63 @@ def test_steps_with_plans_or_an_unknown_step_plan_are_refused(tmp_path, gkod):
         build(made, tmp_path / "out", gkod, rows=24, config=tf.config(steps=steps, plan=plans))
     with pytest.raises(ValueError, match="plan must be one of"):
         build(made, tmp_path / "out", gkod, rows=24, config=tf.config(steps={**steps, "plan": "nope"}))
+
+
+@pytest.mark.parametrize("plan", ["sketch", "body"])
+def test_with_the_loss_on_every_answer_a_create_in_steps_stays_one_row(tmp_path, gkod, plan):
+    made = tf.make_set(tmp_path)
+    plain = build(made, tmp_path / "plain", gkod, rows=24, config=tf.config())
+    rows_cfg = _steps(tmp_path, made, plan, wrong=plan)
+    wrong = rows_cfg.pop("_wrong")
+    rows_cfg["steps"]["loss"] = "every answer"
+    out = tmp_path / "out"
+    meta = build(made, out, gkod, rows=24, config=tf.config(**rows_cfg))
+    stepped = set(meta["steps"]["stepped_ids"])
+    assert meta["steps"]["loss"] == "every answer" and meta["steps"]["sketch_rows"] == 0
+    assert stepped and wrong not in stepped and sum(meta["steps"]["refused"].values()) <= 1
+    # the same rows as without steps: as many, the same parts, the same share of edits
+    ids = [i for i, *_ in meta["train"]["rows_detail"]]
+    assert sorted(ids) == sorted(i for i, *_ in plain["train"]["rows_detail"]) and meta["train"]["groups"] == plain["train"]["groups"]
+    rows = dict(zip(ids, (r["messages"] for r in read(out, "train.jsonl"))))
+    before = dict(zip((i for i, *_ in plain["train"]["rows_detail"]), (r["messages"] for r in read(tmp_path / "plain", "train.jsonl"))))
+    detail = {i: (p, a) for i, _, p, a in meta["train"]["rows_detail"]}
+    for i in ids:
+        if i not in stepped:
+            assert rows[i] == before[i] and detail[i] == (br.count_tokens(TOKENIZER, rows[i])[0], sum(detail[i]) - br.count_tokens(TOKENIZER, rows[i])[0])
+            continue
+        roles = ["system", *["user", "assistant"] * (2 if plan == "sketch" else 3)]
+        assert [m["role"] for m in rows[i]] == roles and rows[i][-1] == before[i][-1]
+        assert "Step 1:" in rows[i][1]["content"] and "linear_extrude(1) outline();" in rows[i][2]["content"]
+        assert rows[i][3]["content"].startswith("Step 2:")
+        if plan == "body":
+            assert rows[i][4]["content"].startswith("```openscad\n// Body ") and rows[i][5]["content"].startswith("Step 3:")
+        spans = br.answer_spans(TOKENIZER, rows[i])
+        assert len(spans) == len(roles) // 2 and detail[i][1] == sum(b - a + 1 for a, b in spans)
+        assert sum(detail[i]) == br.count_tokens(TOKENIZER, rows[i])[1]
+    assert (out / "valid.jsonl").read_bytes() == (tmp_path / "plain" / "valid.jsonl").read_bytes()
+
+
+def test_the_spans_of_a_chat_are_its_answers_and_their_end_tokens():
+    chat = [{"role": "system", "content": "S"}, {"role": "user", "content": "u1"}, {"role": "assistant", "content": "one"}, {"role": "user", "content": "u2"}, {"role": "assistant", "content": "two!"}]
+    every = tf.FakeTokenizer(every=1, vocab=997)
+    text = every.render(chat, False)
+    assert [text[a : b + 1] for a, b in br.answer_spans(every, chat)] == ["one<|im_end|>\n", "two!<|im_end|>\n"]
+    # one answer: mlx-lm's own masked prompt
+    prompt, total = br.count_tokens(every, chat[:3])
+    assert br.answer_spans(every, chat[:3]) == [[prompt, total - 1]]
+
+    class Odd(tf.FakeTokenizer):
+        def render(self, messages, add_generation_prompt):
+            return super().render([{**m, "content": m["content"] + ("" if m is messages[-1] else "?")} for m in messages], add_generation_prompt)
+
+    with pytest.raises(ValueError, match="the same way"):
+        br.answer_spans(Odd(every=1, vocab=997), chat)
+
+
+def test_the_body_plan_is_refused_without_the_loss_on_every_answer(tmp_path, gkod):
+    made = tf.make_set(tmp_path)
+    steps = _steps(tmp_path, made, "body")["steps"]
+    with pytest.raises(ValueError, match="needs loss = 'every answer'"):
+        build(made, tmp_path / "out", gkod, rows=24, config=tf.config(steps=steps))
+    with pytest.raises(ValueError, match="loss must be"):
+        build(made, tmp_path / "out", gkod, rows=24, config=tf.config(steps={**steps, "loss": "some"}))

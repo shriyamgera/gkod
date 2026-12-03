@@ -158,6 +158,52 @@ def test_the_loss_is_on_the_answer_and_its_end_and_never_on_padding():
         assert int(mask[j].sum()) == len(tokens) - offset
 
 
+def test_the_spans_of_rows_with_several_answers_are_padded_with_empty_ones():
+    arr, spans = tr.make_batch([([5] * 40, [[10, 14], [30, 39]]), ([7] * 9, [[4, 8]])], 2048)
+    assert arr.shape == (2, 65) and spans.tolist() == [[[10, 14], [30, 39]], [[4, 8], [1, 0]]]
+
+
+def test_the_loss_on_every_answer_is_mlx_lms_loss_summed_over_the_answers(mlx_cpu):
+    mx = mlx_cpu
+    from mlx_lm.tuner.trainer import default_loss
+
+    mx.random.seed(3)
+    model = tf.tiny_model()
+    model.eval()
+    rows = [([1 + (7 * k + j) % 96 for j in range(30 + 5 * k)], k) for k in range(3)]
+    cut = [[[6, 10], [18, 24]], [[4, 9], [20, 33]], [[12, 39]]]
+    arr, spans = tr.make_batch([(tokens, spans) for (tokens, _), spans in zip(rows, cut)], 256)
+    loss, count = tr.answers_loss(model, mx.array(arr), mx.array(spans))
+    total, tokens = 0.0, 0
+    for j, row in enumerate(cut):
+        for span in row:
+            one, n = default_loss(model, mx.array(arr[j : j + 1]), mx.array([span]))
+            total, tokens = total + one.item() * n.item(), tokens + n.item()
+    assert count.item() == tokens == 5 + 7 + 6 + 14 + 28
+    assert loss.item() == pytest.approx(total / tokens, rel=1e-5)
+    # one answer a row: the very same number as mlx-lm's
+    arr, one = tr.make_batch([(tokens, 8) for tokens, _ in rows], 256)
+    _, many = tr.make_batch([(tokens, [[8, len(tokens) - 1]]) for tokens, _ in rows], 256)
+    a, b = default_loss(model, mx.array(arr), mx.array(one)), tr.answers_loss(model, mx.array(arr), mx.array(many))
+    assert a[0].item() == b[0].item() and a[1].item() == b[1].item()
+
+
+def test_a_run_with_the_loss_on_every_answer_trains_on_all_of_them(tmp_path, mlx_cpu):
+    tok = tf.FakeTokenizer(every=1, vocab=97)
+    data = tf.make_data(tmp_path / "rows", tok, answers=2)
+    plan = tiny_plan(data)
+    assert plan.loss_on == "every answer" and plan.to_dict()["loss_on"] == "every answer"
+    record = train_tiny(plan, data, tmp_path / "run")
+    assert record["status"] == "finished" and record["mlx_lm_config"] is None
+    meta = json.loads((data / "meta.json").read_text())
+    assert sum(r["answer_tokens"] for r in log_rows(tmp_path / "run", "train")) == sum(a for *_, a in meta["train"]["rows_detail"])
+    with pytest.raises(tr.PlanError, match="last answer only"):
+        plan.mlx_lm_config("data", "out")
+    # the usual loss is not named, so the runs made before there was another one still match their run.json
+    plain = tiny_plan(tf.make_data(tmp_path / "plain", tok))
+    assert plain.loss_on == "last answer" and "loss_on" not in plain.to_dict()
+
+
 def test_a_real_run_refuses_uncommitted_trainer_code_unless_allowed(tmp_path, capsys, monkeypatch):
     data = tf.make_data(tmp_path / "rows", tf.FakeTokenizer(every=1, vocab=97), train_rows=16, batch_size=2)
     config = tmp_path / "tiny.toml"

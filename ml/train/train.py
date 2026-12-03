@@ -5,6 +5,8 @@
 
 It uses mlx-lm's own parts: model loading, the LoRA layers (linear_to_lora_layers), the chat dataset with the prompt
 masked (ChatDataset), the loss (default_loss), the learning-rate schedule (build_schedule) and gradient checkpointing.
+Step-by-step rows built for it (`[rows.steps] loss = "every answer"`) take the loss on every answer of a chat, with this
+file's answers_loss: the same sum over more than one span.
 The loop around them is its own, because mlx-lm's train():
 
 - counts steps from 1 again on --resume-adapter-file, with a fresh optimizer, so a resumed run redoes its warmup;
@@ -53,6 +55,7 @@ ML = Path(__file__).resolve().parents[1]
 if str(ML) not in sys.path:
     sys.path.insert(0, str(ML))
 
+from train.build_rows import EVERY_ANSWER, LAST_ANSWER, answer_spans  # noqa: E402
 from train.config import display, load_config, repo_path  # noqa: E402
 
 REPO = ML.parent
@@ -127,6 +130,8 @@ class Plan:
     # starts fresh
     init_adapter: str | None = None
     init_adapter_sha256: str | None = None
+    # which answers of a row the loss is on: the last one, or every one (step-by-step rows built for it)
+    loss_on: str = LAST_ANSWER
 
     def lora_parameters(self) -> dict:
         return {"rank": self.rank, "scale": self.scale, "dropout": self.dropout}
@@ -165,11 +170,14 @@ class Plan:
 
     def adapter_config(self) -> dict:
         """What mlx-lm's load_adapters reads (fine_tune_type, num_layers, lora_parameters), plus the plan."""
-        return {"fine_tune_type": self.fine_tune_type, "num_layers": self.num_layers, "lora_parameters": self.lora_parameters(), "model": self.model, "plan": asdict(self)}
+        return {"fine_tune_type": self.fine_tune_type, "num_layers": self.num_layers, "lora_parameters": self.lora_parameters(), "model": self.model, "plan": self.to_dict()}
 
     def mlx_lm_config(self, data: str, adapter_path: str) -> dict:
         """The same run as a config for stock `mlx_lm.lora -c` (a fallback without resuming, every-checkpoint saving
-        or the loss log). Its iterations, eval and save steps count forward passes, so they are steps x accumulation."""
+        or the loss log). Its iterations, eval and save steps count forward passes, so they are steps x accumulation.
+        It has no loss on every answer, so a run with that one has no such config."""
+        if self.loss_on != LAST_ANSWER:
+            raise PlanError("stock mlx-lm takes the loss on a row's last answer only, so it cannot run this plan")
         config = {
             "model": self.model,
             "train": True,
@@ -198,7 +206,8 @@ class Plan:
         return config
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        # the runs before run 5b have no loss_on in their run.json, so the usual loss stays unnamed
+        return {k: v for k, v in asdict(self).items() if not (k == "loss_on" and v == LAST_ANSWER)}
 
 
 def make_plan(config: dict, meta: dict, overrides: dict | None = None) -> Plan:
@@ -290,6 +299,7 @@ def make_plan(config: dict, meta: dict, overrides: dict | None = None) -> Plan:
         peak_memory_cap_gb=float(train.get("peak_memory_cap_gb", 0)),
         init_adapter=str(init_adapter) if init_adapter else None,
         init_adapter_sha256=str(init_sha) if init_sha else None,
+        loss_on=(meta.get("steps") or {}).get("loss", LAST_ANSWER),
     )
 
 
@@ -346,8 +356,26 @@ def make_batch(seqs: list[tuple[list[int], int]], max_seq_length: int):
     arr = np.zeros((len(seqs), width), np.int32)
     for j, (tokens, _) in enumerate(seqs):
         arr[j, : lengths[j]] = tokens[: lengths[j]]
-    spans = np.array([[offset, length - 1] for (_, offset), length in zip(seqs, lengths)], np.int32)
-    return arr, spans
+    if isinstance(seqs[0][1], int):
+        return arr, np.array([[offset, length - 1] for (_, offset), length in zip(seqs, lengths)], np.int32)
+    # every answer's span (answer_spans), as many for each row as the row with the most; [1, 0] holds no target
+    most = max(len(spans) for _, spans in seqs)
+    return arr, np.array([[*spans, *[[1, 0]] * (most - len(spans))] for _, spans in seqs], np.int32)
+
+
+def answers_loss(model, batch, spans):
+    """mlx-lm's default_loss over every span of a row instead of one: the mean cross-entropy of the targets inside any of
+    them, and how many there are. With one span a row it is default_loss."""
+    import mlx.core as mx
+    import mlx.nn as nn
+
+    inputs, targets = batch[:, :-1], batch[:, 1:]
+    logits = model(inputs)
+    at = mx.arange(1, targets.shape[1] + 1)
+    mask = mx.any(mx.logical_and(at >= spans[:, :, 0:1], at <= spans[:, :, 1:]), axis=1)
+    ce = nn.losses.cross_entropy(logits, targets) * mask
+    count = mask.sum()
+    return ce.astype(mx.float32).sum() / count, count
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -365,9 +393,9 @@ def load_data(data_dir: Path) -> tuple[list[dict], list[dict], dict, dict]:
     return read_jsonl(data_dir / "train.jsonl"), read_jsonl(data_dir / "valid.jsonl"), meta, shas
 
 
-def tokenize(rows: list[dict], detail: list, tokenizer) -> list[tuple[list[int], int]]:
+def tokenize(rows: list[dict], detail: list, tokenizer, loss_on: str = LAST_ANSWER) -> list[tuple[list[int], int | list[list[int]]]]:
     """(tokens, prompt tokens) per row with mlx-lm's ChatDataset and mask_prompt, checked against the counts the
-    rows were built with."""
+    rows were built with. With the loss on every answer: (tokens, the span of each answer), checked the same way."""
     from mlx_lm.tuner.datasets import ChatDataset
 
     dataset = ChatDataset(rows, tokenizer, mask_prompt=True)
@@ -375,6 +403,13 @@ def tokenize(rows: list[dict], detail: list, tokenizer) -> list[tuple[list[int],
     for k, row in enumerate(rows):
         tokens, offset = dataset.process(row)
         row_id, _, prompt, answer = detail[k]
+        if loss_on == EVERY_ANSWER:
+            spans = answer_spans(tokenizer, row["messages"])
+            learned = sum(b - a + 1 for a, b in spans)
+            if (len(tokens) - learned, learned) != (prompt, answer) or spans[-1] != [offset, len(tokens) - 1]:
+                raise PlanError(f"row {k} ({row_id}) has {learned} answer tokens of {len(tokens)}, not the {answer} of {prompt + answer} it was built with")
+            out.append((list(tokens), spans))
+            continue
         if (offset, len(tokens)) != (prompt, prompt + answer):
             raise PlanError(f"row {k} ({row_id}) tokenizes to {offset} + {len(tokens) - offset} tokens, not the {prompt} + {answer} it was built with")
         out.append((list(tokens), int(offset)))
@@ -616,7 +651,7 @@ def run_training(
             "status": "running",
             "plan": plan.to_dict(),
             "schedule": plan.schedule(),
-            "mlx_lm_config": plan.mlx_lm_config(display(Path(data_dir)), display(out)),
+            "mlx_lm_config": plan.mlx_lm_config(display(Path(data_dir)), display(out)) if plan.loss_on == LAST_ANSWER else None,
             "data": data_record,
             "rows_meta": {"name": meta.get("name"), "selection": meta.get("selection"), "refused": meta.get("refused"), "sources": meta.get("sources"), "generator_commits": meta.get("generator_commits"), "builder_commit": meta.get("builder_commit"), **({"steps": {k: v for k, v in meta["steps"].items() if k != "stepped_ids"}} if meta.get("steps") else {})},
             "model": {"path": plan.model, "weights_sha256": weights_sha},
@@ -632,8 +667,9 @@ def run_training(
     echo(f"loading the model from {display(model_path)}")
     model, tokenizer = load_model(model_path)
     echo(f"tokenizing {len(train_rows)} training and {len(valid_rows)} validation rows")
-    train_tok = tokenize(train_rows, meta["train"]["rows_detail"], tokenizer)
-    valid_tok = tokenize(valid_rows, meta["valid"]["rows_detail"], tokenizer)
+    train_tok = tokenize(train_rows, meta["train"]["rows_detail"], tokenizer, plan.loss_on)
+    valid_tok = tokenize(valid_rows, meta["valid"]["rows_detail"], tokenizer, plan.loss_on)
+    loss_fn = answers_loss if plan.loss_on == EVERY_ANSWER else default_loss
 
     model.freeze()
     if plan.num_layers > len(model.layers):
@@ -686,7 +722,7 @@ def run_training(
         maybe_set_recommended_wired_limit()
 
     accumulation = plan.grad_accumulation
-    loss_and_grad = nn.value_and_grad(model, default_loss)
+    loss_and_grad = nn.value_and_grad(model, loss_fn)
     state = [model.state, optimizer.state, mx.random.state]
 
     @partial(mx.compile, inputs=state, outputs=state)
@@ -715,7 +751,7 @@ def run_training(
         total, tokens = 0.0, 0
         for k in range(0, len(valid_tok), plan.batch_size):
             arr, spans = make_batch(valid_tok[k : k + plan.batch_size], plan.max_seq_length)
-            loss, toks = default_loss(model, mx.array(arr), mx.array(spans))
+            loss, toks = loss_fn(model, mx.array(arr), mx.array(spans))
             mx.eval(loss, toks)
             free_cache()
             total += loss.item() * toks.item()

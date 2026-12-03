@@ -218,12 +218,15 @@ def train_config() -> dict:
     }
 
 
-def make_data(folder: Path, tokenizer, train_rows: int = 16, valid_rows: int = 5, batch_size: int = 2) -> Path:
-    """A rows folder as build_rows.py writes one (train.jsonl, valid.jsonl, meta.json), without the set or gkod."""
-    from train.build_rows import count_tokens, token_summary
+def make_data(folder: Path, tokenizer, train_rows: int = 16, valid_rows: int = 5, batch_size: int = 2, answers: int = 1) -> Path:
+    """A rows folder as build_rows.py writes one (train.jsonl, valid.jsonl, meta.json), without the set or gkod. With
+    two `answers`, every other training row has an earlier turn, and the loss is on both."""
+    from train.build_rows import EVERY_ANSWER, answer_spans, count_tokens, token_summary
 
     folder.mkdir(parents=True, exist_ok=True)
     meta = {"name": "tiny-rows", "batch_size": batch_size, "files": {}, "tokenizer": {"model": "fake"}}
+    if answers > 1:
+        meta["steps"] = {"plan": "sketch", "loss": EVERY_ANSWER}
     for name, n, start in (("train", train_rows, 0), ("valid", valid_rows, 1000)):
         rows, detail, tokens = [], [], {}
         for k in range(start, start + n):
@@ -232,7 +235,11 @@ def make_data(folder: Path, tokenizer, train_rows: int = 16, valid_rows: int = 5
                 {"role": "user", "content": f"Make part {k} " + "x" * (k % 9)},
                 {"role": "assistant", "content": f"```openscad\ncube([{k % 50 + 5}, 4, 2]);\n```"},
             ]
+            if answers > 1 and name == "train" and k % 2:
+                msgs[1:1] = [{"role": "user", "content": f"Draw part {k}"}, {"role": "assistant", "content": f"square({k % 50 + 5});"}]
             prompt, total = count_tokens(tokenizer, msgs)
+            if answers > 1:
+                prompt = total - sum(b - a + 1 for a, b in answer_spans(tokenizer, msgs))
             rid = f"r{k}"
             rows.append({"messages": msgs})
             detail.append([rid, "create:part", prompt, total - prompt])
