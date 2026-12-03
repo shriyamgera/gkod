@@ -257,15 +257,20 @@ Some pieces are held back (`--pieces held`): training wording never uses them, s
 
 **everyday-1,** made at commit `619f222`: 3,377 of 7,462 training parts reworded (45%). Changes: what it is for 1,177, fewer sizes 580, "about" 529, screw size 219, radius 141, cm 116, typo 106. The hashes are in [wording-everyday-1.sha256](wording-everyday-1.sha256).
 
-## Flat sketches
+## Flat sketches and main bodies
 
 ```sh
 node datagen/bin/gkod-datagen.mjs steps --in data/sets/v1/train/create.jsonl --out data/steps/sketch-1/rows.jsonl
+node datagen/bin/gkod-datagen.mjs steps --plan body --in data/sets/v1/train/create.jsonl --out data/steps/body-1/rows.jsonl
 ```
 
 `steps` writes the first step of a step-by-step create (run 5a): the outline of each train part's main body, extruded 1 mm, with only the named sizes that outline uses. A body drawn from a 2D outline or a side view uses that module as it is; a round body gets its footprint. Each sketch must compile to a closed flat shape 1 mm high, and every size line in it must be a line of the part's own code, or the run stops. It is an overlay like the everyday wording: train rows only, from a clean commit only.
 
 **sketch-1,** made at commit `fa9b682`: all 6,000 v1 train parts, in 2.5 minutes. The hashes are in [steps-sketch-1.sha256](steps-sketch-1.sha256).
+
+`--plan body` (run 5b) writes the same sketch and one more step: the part's main body alone, at its full height, without its features. It is the part's own code with the features left out, and it keeps only the sizes the body reads. Each one must compile and pass the four print checks, and every size line and module in it must be the part's own. A part with no features is its body: 1,299 of the 6,000. So are the 63 whose only feature is drawn in the body's outline (a channel's lips, a knob's flat).
+
+**body-1,** made at commit `a1829a4`: all 6,000 v1 train parts, in 7.6 minutes. Its sketches are the same as sketch-1's. The hashes are in [steps-body-1.sha256](steps-body-1.sha256).
 
 ## Tests
 
