@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sizeNames } from '../src/plan.ts';
 import { plan } from '../src/run.ts';
-import { proveFlat, sketched } from '../src/steps.ts';
+import { bodied, proveBody, proveFlat, sketched, takePlan } from '../src/steps.ts';
 import { stepTurns } from '../src/stepwords.ts';
 
 const generator = { name: 'gkod-datagen', version: '0.1.0', commit: '0'.repeat(40), dirty: false } as const;
@@ -60,4 +60,53 @@ describe('flat sketches', () => {
     expect(next).toHaveLength(1);
     expect(next[0]).toMatch(/^Step 2: write the whole part/);
   });
+
+  it('come before the main body in the three-step plan', () => {
+    const { user, next } = stepTurns('body', 'A box');
+    expect(user).toMatch(/Build it in three steps\.\nStep 1: /);
+    expect(next.map((words) => words.slice(0, 7))).toEqual(['Step 2:', 'Step 3:']);
+    expect(takePlan(['--in', 'a', '--plan', 'body', '--out', 'b'])).toEqual({ plan: 'body', rest: ['--in', 'a', '--out', 'b'] });
+    expect(takePlan(['--in', 'a'])).toEqual({ plan: 'sketch', rest: ['--in', 'a'] });
+    expect(() => takePlan(['--plan', 'nope'])).toThrow(/--plan takes/);
+  });
+});
+
+describe('main bodies', () => {
+  it('are the part without its features, with its own sizes and modules', async () => {
+    for (const r of parts()) {
+      const code = bodied(r);
+      expect(sizeNames(r.code)).toEqual(expect.arrayContaining(sizeNames(code)));
+      expect(sizeNames(code)).toEqual(expect.arrayContaining(sizeNames(sketched(r))));
+      const { size } = await proveBody(r.id, code);
+      expect(size[2]).toBeGreaterThanOrEqual(1);
+    }
+  }, 60_000);
+
+  it('are the whole part when it has no features of its own, and less than it when it has some', () => {
+    // a channel's lips and a knob's flat are drawn in the body's outline, so they come with the body
+    const IN_BODY = new Set(['lips', 'flat']);
+    let plain = 0;
+    let featured = 0;
+    for (let index = 0; index < 300; index++) {
+      const r = row(9110, index);
+      if (!r || !KINDS.has(r.tree.body.kind)) continue;
+      const own = bodied(r).replace(': main body\n', '\n');
+      if (r.tree.features.some((feature) => !IN_BODY.has(feature.kind))) {
+        featured++;
+        expect(own.length).toBeLessThan(r.code.length);
+      } else {
+        plain++;
+        expect(own).toBe(r.code);
+      }
+    }
+    expect(plain).toBeGreaterThan(0);
+    expect(featured).toBeGreaterThan(0);
+  });
+
+  it('are refused when a size or a module is not the part\'s own, or a check fails', async () => {
+    const r = parts().find((p) => p.tree.body.kind === 'plate')!;
+    expect(() => bodied({ ...r, code: r.code.replace(/^thickness = ([\d.]+);/m, (_, n) => `thickness = ${Number(n) + 1};`) })).toThrow(/does not have/);
+    expect(() => bodied({ ...r, code: r.code.replace('module outline() {\n', 'module outline() {\n  circle(d = 1);\n') })).toThrow(/a module the part does not have/);
+    await expect(proveBody('x', 'translate([0, 0, 5]) sphere(d = 10);')).rejects.toThrow(/fails/);
+  }, 30_000);
 });

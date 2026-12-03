@@ -2,9 +2,11 @@
 // outline the body is made from, the named sizes that outline uses and nothing else, extruded 1 mm so it compiles and can
 // be checked like any part. A body drawn from a 2D outline (or a side view) uses that very module; a round body, which
 // the generator writes with cylinders, gets its footprint.
+//
+// And the main body on its own (run 5b, step 2): the part's code with its features left out.
 import { modelOf } from './part.ts';
 import { rangesOf } from './ranges.ts';
-import { type Arg, call, circle, cos, difference, div, type Expr, linearExtrude, type Module, type Node, print, ref, refs } from './scad.ts';
+import { type Arg, call, circle, cos, difference, div, type Expr, linearExtrude, type Module, type Node, print, ref, refs, union } from './scad.ts';
 import { FN, usesCurves } from './serialize.ts';
 import { bodyShapes } from './shapes/bodies.ts';
 import type { Tree } from './tree.ts';
@@ -57,22 +59,36 @@ export function namesIn(nodes: Node[], into: Set<string> = new Set()): Set<strin
   return into;
 }
 
-/** The sketch's code for a part, titled after the part, or the reason it has none. */
-export function sketchCode(tree: Tree, title: string): { code: string } | { reason: string } {
+/** Code made of some of the part's modules, with only the named sizes and worked-out values they read. */
+function codeOf(tree: Tree, title: string, modules: Module[], main: Node[]): { code: string } | { reason: string } {
+  // the whole part's model, so a size has the same slider here as in the part
   const model = modelOf(tree);
   const ranges = rangesOf(model);
   if ('reason' in ranges) return ranges;
-  const module = sketchModule(tree);
-  const used = namesIn(module.body);
-  // worked-out values the outline reads bring in the sizes they are worked out from (later ones may read earlier ones)
+  const nodes = [...modules.flatMap((module) => module.body), ...main];
+  const used = namesIn(nodes);
+  // worked-out values bring in the sizes they are worked out from (later ones may read earlier ones)
   for (const d of [...model.derived].reverse()) if (used.has(d.name)) refs(d.value, used);
   return {
     code: print({
-      title: `${title}: flat outline`,
+      title,
       params: ranges.params.filter((p) => used.has(p.name)),
-      hidden: [...(usesCurves(module.body) ? [{ name: '$fn', value: FN }] : []), ...model.derived.filter((d) => used.has(d.name))],
-      modules: [module],
-      main: [linearExtrude(SKETCH_HEIGHT, call(module.name))],
+      hidden: [...(usesCurves(nodes) ? [{ name: '$fn', value: FN }] : []), ...model.derived.filter((d) => used.has(d.name))],
+      modules,
+      main,
     }),
   };
+}
+
+/** The sketch's code for a part, titled after the part, or the reason it has none. */
+export function sketchCode(tree: Tree, title: string): { code: string } | { reason: string } {
+  const module = sketchModule(tree);
+  return codeOf(tree, `${title}: flat outline`, [module], [linearExtrude(SKETCH_HEIGHT, call(module.name))]);
+}
+
+/** The code of a part's main body alone, without its features, titled after the part, or the reason it has none. */
+export function bodyCode(tree: Tree, title: string): { code: string } | { reason: string } {
+  const { modules, adds, cuts } = bodyShapes(tree);
+  const solid = adds.length === 1 ? adds[0]! : union(...adds);
+  return codeOf(tree, `${title}: main body`, modules, [cuts.length ? difference(solid, ...cuts) : solid]);
 }
