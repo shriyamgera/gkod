@@ -257,6 +257,16 @@ Some pieces are held back (`--pieces held`): training wording never uses them, s
 
 **everyday-1,** made at commit `619f222`: 3,377 of 7,462 training parts reworded (45%). Changes: what it is for 1,177, fewer sizes 580, "about" 529, screw size 219, radius 141, cm 116, typo 106. The hashes are in [wording-everyday-1.sha256](wording-everyday-1.sha256).
 
+## Flat sketches
+
+```sh
+node datagen/bin/gkod-datagen.mjs steps --in data/sets/v1/train/create.jsonl --out data/steps/sketch-1/rows.jsonl
+```
+
+`steps` writes the first step of a step-by-step create (run 5a): the outline of each train part's main body, extruded 1 mm, with only the named sizes that outline uses. A body drawn from a 2D outline or a side view uses that module as it is; a round body gets its footprint. Each sketch must compile to a closed flat shape 1 mm high, and every size line in it must be a line of the part's own code, or the run stops. It is an overlay like the everyday wording: train rows only, from a clean commit only.
+
+**sketch-1,** made at commit `fa9b682`: all 6,000 v1 train parts, in 2.5 minutes. The hashes are in [steps-sketch-1.sha256](steps-sketch-1.sha256).
+
 ## Tests
 
 `npm test` covers the random number generator, the expression and code printer, the rules, the slider ranges, each family's valid-tree rate, a fixing on every bracket and hook, the size block format (read the way the customizer reads it), one part per family through the real compiler at its default sizes and at both ends of every slider, the request facts against the tree, the title's hole count, the wording rules on two seeds, the tree hash, the byte-identical end-to-end run with different worker counts, and the refusal to start when the OpenSCAD build is missing.
