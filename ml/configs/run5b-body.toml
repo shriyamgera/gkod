@@ -19,5 +19,5 @@ file = "data/steps/body-1/rows.jsonl"
 hashes = "datagen/steps-body-1.sha256"
 
 [train]
-save_every = 100          # 7 or 8 checkpoints: steps 100 to 600 and the last (run 1 had twice as many)
+save_every = 100          # 7 checkpoints: steps 100 to 600 and the last, 699 (run 1 had twice as many)
 eval_every = 100

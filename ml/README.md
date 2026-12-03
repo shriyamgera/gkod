@@ -604,6 +604,23 @@ curve 4 h 37 min.
 - 50 prompts are few. Against run 1 on the same prompts the whole gap is p 0.07 at step 700 and 0.06 at the last step;
   the loss on edits at step 700 is p 0.02. It gets no full-dev look.
 
+## Run 5b: three steps in one row (built 4 Dec)
+
+Run 5a's outline, then the **main body alone** at its full height, then the whole part. It is the last step-by-step
+idea of the queue, and it fixes what run 5a got wrong in its rows.
+
+- **One row a part.** Run 5a gave each step its own row, because mlx-lm takes the loss on a row's last answer only. Here
+  a create is one chat with all three answers in it and the loss is on each of them (`[rows.steps] loss = "every
+  answer"`). So the run has run 1's 5,592 rows, the same parts, 21% edits and 699 updates, and differs from run 1 in the
+  steps and nothing else.
+- **The loss** is `answers_loss` in `train/train.py`: mlx-lm's own sum over several spans of a row instead of one. A test
+  checks that it is mlx-lm's number when a row has one answer, and its token-weighted mean over the answers when it has
+  more. The spans come from the chat template (`answer_spans`), and the trainer works them out again and refuses rows
+  built with other counts.
+- **The bodies** come by program from the parts' feature trees, like the outlines (`gkod-datagen steps --plan body`; all
+  6,000 compile and pass the print checks).
+- The rows have 7.17 million tokens (run 1: 4.96), so a step takes longer: about 8 to 9 h in all.
+
 ## The classic-ML model (`ml/tree`, built 3 Dec)
 
 A second answer to "is a language model needed for this?": the same requests, with no language model at all. It learns
