@@ -47,6 +47,7 @@ from pathlib import Path
 from gkod_bench import ceiling, subsets
 from gkod_bench.data import Item, check_open, load_split
 from gkod_bench.engines.base import Engine
+from gkod_bench.engines.steps import StepsEngine
 from gkod_bench.gkod import Gkod
 from gkod_bench.paths import LOCAL_MODEL, REPO, RESULTS, SETS, SETS_HASHES, SUBSETS
 from gkod_bench.prompts import build
@@ -187,8 +188,8 @@ def checkpoint_row(subset: str, run: str, step: int, batch: int = 1) -> str:
     return f"{subset}-{run}-s{step:07d}{_suffix(batch)}"
 
 
-def base_row(subset: str, model: str, batch: int = 1) -> str:
-    return f"{subset}-base-{model}{_suffix(batch)}"
+def base_row(subset: str, model: str, batch: int = 1, steps: str | None = None) -> str:
+    return f"{subset}-base-{model}{f'-steps-{steps}' if steps else ''}{_suffix(batch)}"
 
 
 def curve_path(results: Path, run: str, subset: str, batch: int = 1) -> Path:
@@ -226,6 +227,7 @@ def base_row_misfit(results: Path, row: str, ids: list[str], files: dict, want: 
         else (engine.get("adapter") is None, "it has an adapter"),
         (config.get("shots") is None and not config.get("with_tools"), "it is not zero-shot"),
         (engine.get("temperature") == 0, "it is not greedy"),
+        (engine.get("steps") == want.get("steps"), f"its creates are answered {'step by step (' + engine['steps'] + ')' if engine.get('steps') else 'in one turn'}, not as the run's are"),
         ("batch_size" not in engine, "it was answered in batches"),
         (engine.get("max_tokens") == want["max_tokens"], f"its token limit is {engine.get('max_tokens')}, not {want['max_tokens']}"),
         (engine.get("weights_sha256") == want["weights_sha256"], "its model weights are not the run's base weights"),
@@ -545,6 +547,10 @@ def run_curve(
     weights_sha = (record.get("model") or {}).get("weights_sha256")
     # a second round (train.py init_adapter): its step 0 is the adapter it starts from, not the untrained model
     init_sha = (record.get("plan") or {}).get("init_adapter_sha256")
+    # a run trained on step-by-step rows is asked step by step, and so is its step 0
+    steps = ((record.get("rows_meta") or {}).get("steps") or {}).get("plan")
+    if steps and batch > 1:
+        raise CurveError("A step-by-step run is scored one prompt at a time.")
     checkpoints = find_checkpoints(run_dir)
     train, val = read_losses(run_dir)
     if make_engine is None:
@@ -571,6 +577,7 @@ def run_curve(
                 "system_sha256": _system_sha(picked[:1]),
                 "slider_ends": slider_ends,
                 "adapter_sha256": init_sha,
+                "steps": steps,
             }
             reason = base_row_misfit(results, name, ids, files, want)
         if reason is None:
@@ -586,7 +593,7 @@ def run_curve(
 
     for p in plan:
         if p["step"] == 0:
-            p["row"] = base_source or base_row(subset.name, model_dir.name, batch)
+            p["row"] = base_source or base_row(subset.name, model_dir.name, batch, steps)
             p["source"] = f"row {base_source}" if base_source else "scored"
         else:
             p["row"] = checkpoint_row(subset.name, run_name, p["step"], batch)
@@ -616,6 +623,8 @@ def run_curve(
         adapter = adapter_folder(run_dir, p["step"]) if p["path"] else None
         log(f"step {p['step']}: scoring {'the untrained model' if adapter is None else _shown(adapter)} on {subset.name} ({len(ids)} prompts) as row {p['row']}")
         engine = make_engine(adapter, batch)
+        if steps:
+            engine = StepsEngine(engine, steps)
         try:
             settings = engine.settings()
             if sha and settings.get("adapter_sha256") not in (None, sha):
@@ -700,6 +709,7 @@ def write_curve(
             "generation": "one prompt at a time (stream_generate), as every scored row" if batch == 1 else f"batched (batch_generate, {batch} at once): may differ from one prompt at a time",
             "right_part_iou": RIGHT_PART_IOU,
             "slider_ends": slider_ends,
+            **({"steps": steps} if (steps := ((record.get("rows_meta") or {}).get("steps") or {}).get("plan")) else {}),
         },
         "checkpoints_in_run": [p["step"] for p in plan if p["checkpoint"]],
         "points": points,

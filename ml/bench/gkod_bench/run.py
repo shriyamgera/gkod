@@ -179,6 +179,10 @@ def run_row(
         raise ValueError(f"The {engine.kind} engine cannot take a picture.")
     if rag and (shots != 3 or picture is not None or engine.with_tools):
         raise ValueError("A RAG row uses --shots 3 (its edits keep the fixed examples), with no picture and no tools.")
+    # an engine that answers creates step by step says which plan (engines/steps.py); it is saved in its settings
+    steps = getattr(engine, "steps", None)
+    if steps and (shots or picture is not None):
+        raise ValueError("A step-by-step row is zero-shot, with no picture.")
     items, files = load_split(split, final, sets_dir, hashes)
     if tiers:
         items = [i for i in items if i.tier in tiers]
@@ -212,7 +216,7 @@ def run_row(
                 # nothing left to run: the saved settings are kept as they are
                 rag_info = (json.loads(config_path.read_text()).get("rag") if config_path.exists() else None) or rag_info
             rag_info = {k: v for k, v in rag_info.items() if k != "api"} | {"api": rag_api or rag_mod.API_URL}
-        messages = build(gkod, todo or items[:1], shot_rows, pictures, per_item=rag_rows)
+        messages = build(gkod, todo or items[:1], shot_rows, pictures, per_item=rag_rows, steps=steps)
         any_messages = next(iter(messages.values()))
         config = {
             "row": row,

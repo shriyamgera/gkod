@@ -24,6 +24,8 @@ class Messages:
     shots: tuple[str, ...] = ()
     # pictures sent after the request's words, in order: each {view, path, mime_type, sha256, width, height}
     images: tuple[dict, ...] = ()
+    # a step-by-step create: the words of the turns still to come, asked one by one after each answer (engines/steps.py)
+    next: tuple[str, ...] = ()
 
     @property
     def user(self) -> str:
@@ -38,6 +40,8 @@ class Messages:
         }
         if self.images:
             out["images"] = [{**image, "path": _shown(image["path"])} for image in self.images]
+        if self.next:
+            out["next"] = list(self.next)
         return out
 
 
@@ -58,19 +62,25 @@ def answer_of(task: str, row: dict) -> str:
 
 
 def build(gkod: Gkod, items: list[Item], shots: dict[str, list[dict]] | None = None, pictures: dict[str, list[dict]] | None = None,
-          per_item: dict[str, list[dict]] | None = None) -> dict[str, Messages]:
+          per_item: dict[str, list[dict]] | None = None, steps: str | None = None) -> dict[str, Messages]:
     """Messages for every item, keyed by id. `shots` maps a task to its fixed examples (empty for zero-shot).
     `pictures` maps a create item's id to the pictures that go with it (a picture row, zero-shot only). `per_item`
-    maps a create item's id to its own examples (found by search, see rag.py), used in place of the fixed ones."""
+    maps a create item's id to its own examples (found by search, see rag.py), used in place of the fixed ones.
+    `steps` words every create as the first turn of that step plan, zero-shot and with no picture."""
     shots = shots or {}
     pictures = pictures or {}
     per_item = per_item or {}
     if pictures and shots:
         raise ValueError("A picture goes with a zero-shot create only.")
+    if steps and (shots or pictures or per_item):
+        raise ValueError("A step-by-step create is zero-shot, with no picture.")
     for item in items:
         if pictures.get(item.id) and item.task != "create":
             raise ValueError(f"{item.id} is an edit; only a create takes a picture.")
-    jobs = [{"op": "prompt", "request": request_of(item.task, item.row, image=bool(pictures.get(item.id)))} for item in items]
+    jobs = [
+        {"op": "prompt", "request": request_of(item.task, item.row, image=bool(pictures.get(item.id))), **({"steps": steps} if steps and item.task == "create" else {})}
+        for item in items
+    ]
     shot_jobs = {task: [{"op": "prompt", "request": request_of(task, r), "answer": answer_of(task, r)} for r in rows] for task, rows in shots.items()}
     flat = [j for js in shot_jobs.values() for j in js]
     item_jobs = {iid: [{"op": "prompt", "request": request_of("create", r), "answer": answer_of("create", r)} for r in rows] for iid, rows in per_item.items()}
@@ -106,5 +116,6 @@ def build(gkod: Gkod, items: list[Item], shots: dict[str, list[dict]] | None = N
             turns=[*(item_turns[item.id] if own else shot_turns.get(item.task, [])), {"role": "user", "content": reply["user"]}],
             shots=ids,
             images=tuple(pictures.get(item.id) or ()),
+            next=tuple(reply.get("next") or ()),
         )
     return out

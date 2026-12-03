@@ -32,7 +32,8 @@ def default_row(args: argparse.Namespace) -> str:
     subset = f"-{args.subset}" if getattr(args, "subset", None) else ""
     batch = f"-b{args.batch}" if getattr(args, "batch", 1) > 1 else ""
     rag = f"-rag{args.rag}" if getattr(args, "rag", 0) else ""
-    return f"local-{name}{trained}-{args.shots}shot{rag}{subset}{batch}"
+    steps = f"-steps-{args.steps}" if getattr(args, "steps", None) else ""
+    return f"local-{name}{trained}-{args.shots}shot{steps}{rag}{subset}{batch}"
 
 
 def make_engine(args: argparse.Namespace):
@@ -43,7 +44,12 @@ def make_engine(args: argparse.Namespace):
         seed = 0 if args.seed is None else args.seed
         # batched sampling only for practice requests: their answers are training material, saved as made
         sampling_batch_ok = getattr(args, "split", None) == "practice"
-        return LocalEngine(Path(args.model) if args.model else LOCAL_MODEL, adapter=args.adapter, max_tokens=args.max_tokens, temperature=temperature, seed=seed, batch_size=args.batch, sampling_batch_ok=sampling_batch_ok)
+        engine = LocalEngine(Path(args.model) if args.model else LOCAL_MODEL, adapter=args.adapter, max_tokens=args.max_tokens, temperature=temperature, seed=seed, batch_size=args.batch, sampling_batch_ok=sampling_batch_ok)
+        if getattr(args, "steps", None):
+            from gkod_bench.engines.steps import StepsEngine
+
+            return StepsEngine(engine, args.steps)
+        return engine
     if args.engine == "replay":
         from gkod_bench.engines.replay import ReplayEngine
 
@@ -89,6 +95,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--tiers", help="only these tiers, e.g. t1,t3 (a row keeps the tiers it began with)")
     r.add_argument("--model", help="local: model folder; gemini: model id; claude-code: model name")
     r.add_argument("--adapter", help="local: a trained LoRA adapter folder")
+    r.add_argument("--steps", choices=["sketch"], help="local: answer every create step by step (sketch: the flat outline, then the whole part)")
     r.add_argument("--answers", type=Path, help="replay: a JSON lines file of saved answers (ml/tree and the hybrids write them)")
     r.add_argument("--max-tokens", type=int, default=1024)
     r.add_argument("--temperature", type=float, help="local: 0 (greedy) unless given; gemini: sent only when given (the site sends none)")
@@ -169,6 +176,8 @@ def main(argv: list[str] | None = None) -> int:
 
             if args.batch > 1 and args.engine != "local":
                 raise SystemExit("--batch is for the local engine only.")
+            if args.steps and (args.engine != "local" or args.batch > 1 or args.shots or args.rag):
+                raise SystemExit("--steps is for the local engine, zero-shot, one prompt at a time.")
             if args.subset and args.split != "dev":
                 raise SystemExit("Subsets are of the dev split only.")
             tiers = tuple(t.strip() for t in args.tiers.split(",")) if args.tiers else None
