@@ -621,6 +621,30 @@ idea of the queue, and it fixes what run 5a got wrong in its rows.
   6,000 compile and pass the print checks).
 - The rows have 7.17 million tokens (run 1: 4.96), so a step takes longer: about 8 to 9 h in all.
 
+## Run 7: the edit round (built 4 Dec)
+
+Every real gain so far has come from edits (the pair with the classic model, 83 against 71 of the 100 dev edits), so this
+run works on the language model's own edits. It needs no download: the data is made by our generator.
+
+1. **What goes wrong.** Run 1 gets 71 of the 100 dev edits right. Of its 29 misses, the kind that practice could fix is an
+   edit of a part with two or more features: it takes out the wrong one, or drops a size or a module another feature
+   still needs. v1's training edits have few of those: of its 369 removals, 88 are from a part with two features or
+   more. Misses of another kind stay: an added rim whose wall the request never states is a guess, however much it
+   practises.
+2. **More edits.** `gkod-datagen sets edits` makes 2,400 edits of training parts with two or three features
+   (`data/sets/v1-edits`, commit `46923cb`, frozen in `datagen/sets-v1-edits.sha256`): remove 600, count 500, size 400,
+   scale 400, move 250, add 150, hole diameter 100. No part it makes is in, or within 0.5 mm of, dev or test; no dev or
+   test file is opened.
+3. **Practice edits to measure it.** The same command makes 400 edits of the practice parts, which no training edit comes
+   from (`gkod_bench run --split practice-edits`). Run 1 and run 7 answer the same 400, so the round is judged on four
+   times as many edits as dev has, without a look at dev.
+4. **The round** (`ml/configs/run7-edits.toml`): it starts from run 1's step 699 with a fresh optimizer and run 3's
+   settings (half of run 1's learning rate). 3,312 rows, 414 updates: 2,352 fresh edits (the other 48 are over the token
+   limit or made from a validation row's part), 240 of v1's edits in run 1's mix, and 720 plain creates, so new parts are
+   not forgotten.
+5. **Picking.** One dev-curve look per checkpoint, as every run. The last full-dev look is not promised to it: that goes
+   to the best of the runs still to come, and to win, this one must beat run 1 by a real margin (McNemar p < 0.05).
+
 ## The classic-ML model (`ml/tree`, built 3 Dec)
 
 A second answer to "is a language model needed for this?": the same requests, with no language model at all. It learns
