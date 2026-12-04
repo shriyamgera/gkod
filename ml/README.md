@@ -619,7 +619,24 @@ idea of the queue, and it fixes what run 5a got wrong in its rows.
   built with other counts.
 - **The bodies** come by program from the parts' feature trees, like the outlines (`gkod-datagen steps --plan body`; all
   6,000 compile and pass the print checks).
-- The rows have 7.17 million tokens (run 1: 4.96), so a step takes longer: about 8 to 9 h in all.
+- The rows have 7.17 million tokens (run 1: 4.96), so a step takes longer: training took 8 h 34 min and the curve 3 h 43
+  min.
+
+**Result (4 Dec, 7 checkpoints on dev-curve): level with run 1, and nothing gained on new parts.** The reading named
+before training was the last step against run 1's.
+
+| Right parts | Run 1, step 699 | Run 5b, step 699 | Run 5b, step 600 (its best) | Run 5a, step 1,251 |
+|---|---|---|---|---|
+| All 50 prompts | 13 | 14 | 15 | 8 |
+| New parts (37) | 2 | 2 | 3 | 1 |
+| Edits (13) | 11 | 12 | 12 | 7 |
+
+- **The fix worked, the idea did not.** With run 1's share of edits and one row a part, the edits run 5a lost are back.
+  But the new parts it gets right at its last step are the very two run 1 gets right. Drawing the outline and the body
+  first does not tell the model a size the request leaves out.
+- **It has a cost.** A new part takes about 33 s instead of 18, and 32 of the 37 compile instead of 36.
+- The one or two parts more are chance on 50 prompts (p 1.00 at the last step, 0.50 at step 600). It gets no full-dev look
+  now, and the step-by-step line ends here: the two further steps that were planned if this helped are not run.
 
 ## Run 7: the edit round (built 4 Dec)
 
