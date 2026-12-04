@@ -662,6 +662,34 @@ run works on the language model's own edits. It needs no download: the data is m
 5. **Picking.** One dev-curve look per checkpoint, as every run. The last full-dev look is not promised to it: that goes
    to the best of the runs still to come, and to win, this one must beat run 1 by a real margin (McNemar p < 0.05).
 
+**Result (5 Dec): edits improved by a real margin, and new parts were kept.** Training took 5 h 58 min, the curve 2 h 36
+min and the practice edits 46 min.
+
+| Right, of the 400 practice edits | Run 1, step 699 | Run 7, step 414 | Classic model alone |
+|---|---|---|---|
+| All 400 | 294 (73.5%) | **338 (84.5%)** | 358 (89.5%) |
+| Size (80) | 69 | 78 | 80 |
+| Remove (80) | 74 | 79 | 80 |
+| Count (70) | 68 | 70 | 70 |
+| Move (40) | 34 | 40 | 40 |
+| Hole diameter (30) | 23 | 30 | 30 |
+| Scale (50) | 14 | 30 | 48 |
+| Add (50) | 12 | 11 | 10 |
+
+- **Against run 1: 48 gained, 4 lost (p 1e-10).** This is the reading named before training. On dev-curve the last step has
+  14 of 50 (run 1: 13): the same two new parts, and 12 of 13 edits instead of 11.
+- **The reason given for the run was only partly right.** Removing one feature among several was supposed to be the weak
+  spot, and run 1 already gets 74 of those 80. The largest gain is in scaling.
+- **What is left is mostly not a matter of practice.** Of the 62 misses, 39 are added features whose sizes the request does
+  not state. 20 are scalings, nearly all with the right idea and one or two numbers slightly off (57.5 for 60): a 1.5B
+  model multiplies in its head. The classic model calculates them, and gets 48 of 50.
+- **The pair does not gain from it here.** The classic model answers 397 of these 400 edits, so the pair has 358 with
+  run 1 or run 7 in it. That is a best case for the classic model: the edits are made by the generator whose own editor
+  it uses. Run 7 matters where it has no answer, and for the model used alone.
+- **How far this reaches.** The practice edits have the same wording and the same part families as the training edits,
+  with other parts. They say nothing about families never seen. It has had no full-dev look, so run 1 is still the picked
+  model.
+
 ## The classic-ML model (`ml/tree`, built 3 Dec)
 
 A second answer to "is a language model needed for this?": the same requests, with no language model at all. It learns
