@@ -117,7 +117,8 @@ export async function labelEdit(planned: PlannedPair): Promise<EditRow> {
   }
 }
 
-function writeRows(out: string, path: string, rows: unknown[]): FileInfo {
+/** Writes rows as JSON lines into `out` and returns the file's count, size and sha256. */
+export function writeRows(out: string, path: string, rows: unknown[]): FileInfo {
   const text = rows.map((row) => `${JSON.stringify(row)}\n`).join('');
   const file = join(out, path);
   mkdirSync(dirname(file), { recursive: true });

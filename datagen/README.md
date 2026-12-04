@@ -242,6 +242,18 @@ It keeps them clear of dev and test **without opening the test files**. It plans
 
 **v1-ext,** made at commit `49d80d5` with a clean tree: 1,462 parts from 128,110 candidates: 48,363 passed over for a family of another split, 76,005 for having no feature still short, 2,061 for a held-out pair and 219 for an invalid tree (features too close together and the like). Nothing is still short. By family: plate 658, tray 250, bracket 216, channel 177, knob 123, spacer 29, cup 8, clip 1. A rim on a plate went from 12 to 150 parts, a notch on a plate from 16 to 150, base slots on a bracket from 16 to 150, a shaft flat on a knob from 27 to 150, tabs on a tray from 38 to 150. The hashes are in [sets-v1-ext.sha256](sets-v1-ext.sha256).
 
+## More edits, of parts with several features
+
+```sh
+node datagen/bin/gkod-datagen.mjs sets edits --out data/sets/v1-edits [--workers 8]
+```
+
+Most v1 training edits change a part with one feature or none: of its 369 removals, 88 are from a part with two features or more. So a model sees few examples of changing one feature and leaving the others alone. `edits` adds 2,400 edits of v1 and v1-ext training parts with two features or more, with a fixed count of each kind (remove 600, count 500, size 400, scale 400, move 250, add 150, hole diameter 100).
+
+It also writes 400 **practice edits**, of the v1-practice parts, half of them parts with two features or more. No training edit comes from a practice part, so they measure an edit round without a look at dev.
+
+The rules are those of `extend`: the dev and test trees come from the same checked replay in memory, and an edited part is never a tree of any set made before, never within 0.5 mm of a dev or test tree, and never has a held-out pair. Every pair is compiled, checked and labelled like a v1 edit.
+
 ## Everyday wording
 
 ```sh

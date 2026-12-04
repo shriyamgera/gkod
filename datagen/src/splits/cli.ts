@@ -6,6 +6,7 @@ import { REPO, sourceOf } from '../git.ts';
 import { BUILD_MISSING } from '../run.ts';
 import { checkSets } from './check.ts';
 import { SET_VERSION } from './design.ts';
+import { EDITS_SEEDS, EDITS_VERSION, editSets } from './editset.ts';
 import { EXT_SEED, EXT_TARGET, EXT_VERSION, extendSets } from './extend.ts';
 import { makeSets } from './make.ts';
 import { PRACTICE_COUNT, PRACTICE_SEED, PRACTICE_VERSION, practiceSets } from './practice.ts';
@@ -14,6 +15,7 @@ export const USAGE = `Usage: gkod-datagen sets make --out data/sets/${SET_VERSIO
        gkod-datagen sets check [--dir data/sets/${SET_VERSION}] [--hashes datagen/sets-${SET_VERSION}.sha256]
        gkod-datagen sets extend --out data/sets/${EXT_VERSION} [--seed ${EXT_SEED}] [--target ${EXT_TARGET}] [--workers 8]
        gkod-datagen sets practice --out data/sets/${PRACTICE_VERSION} [--seed ${PRACTICE_SEED}] [--count ${PRACTICE_COUNT}] [--workers 8]
+       gkod-datagen sets edits --out data/sets/${EDITS_VERSION} [--workers 8]
 
 make  writes the frozen train, dev and test sets of the design in datagen/src/splits/design.ts: each split's parts
       (create.jsonl) and edit pairs (edit.jsonl), manifest.json and sets.sha256. Only from a clean commit, into a
@@ -27,7 +29,11 @@ extend writes extra training parts (train/create.jsonl, manifest.json, sets.sha2
 practice writes fresh training-family create requests for the self-check round (practice/create.jsonl, manifest.json,
       sets.sha256): never in train, the extension, dev or test, nor within 0.5 mm of a dev or test tree. Same replay
       as extend; no dev or test file is opened. Not a benchmark split. Only from a clean commit, into a new folder
-      inside data/ or outside the repo.`;
+      inside data/ or outside the repo.
+edits writes more edit pairs: train/edit.jsonl, edits of training parts with two or more features (seed ${EDITS_SEEDS.train}), and
+      practice/edit.jsonl, edits of the practice parts (seed ${EDITS_SEEDS.practice}), to measure an edit round without a dev look. Same
+      replay as extend; no dev or test file is opened. Only from a clean commit, into a new folder inside data/ or
+      outside the repo.`;
 
 export class UsageError extends Error {}
 
@@ -35,7 +41,8 @@ type Parsed =
   | { command: 'make'; out: string; workers: number }
   | { command: 'check'; dir: string; hashes: string }
   | { command: 'extend'; out: string; workers: number; seed: number; target: number; sets: string; hashes: string }
-  | { command: 'practice'; out: string; workers: number; seed: number; count: number; sets: string; hashes: string; ext: string; extHashes: string };
+  | { command: 'practice'; out: string; workers: number; seed: number; count: number; sets: string; hashes: string; ext: string; extHashes: string }
+  | { command: 'edits'; out: string; workers: number; sets: string; hashes: string; ext: string; extHashes: string; practice: string; practiceHashes: string };
 
 function whole(flag: string, text: string | undefined, lo: number, hi: number): number {
   const value = Number(text);
@@ -45,8 +52,8 @@ function whole(flag: string, text: string | undefined, lo: number, hi: number): 
 
 export function parseSetOptions(argv: string[], cwd = process.cwd()): Parsed {
   const [command, ...rest] = argv;
-  if (command !== 'make' && command !== 'check' && command !== 'extend' && command !== 'practice') throw new UsageError('Say make, check, extend or practice.');
-  const flags = { make: ['--out', '--workers'], check: ['--dir', '--hashes'], extend: ['--out', '--workers', '--seed', '--target'], practice: ['--out', '--workers', '--seed', '--count'] }[command];
+  if (command !== 'make' && command !== 'check' && command !== 'extend' && command !== 'practice' && command !== 'edits') throw new UsageError('Say make, check, extend, practice or edits.');
+  const flags = { make: ['--out', '--workers'], check: ['--dir', '--hashes'], extend: ['--out', '--workers', '--seed', '--target'], practice: ['--out', '--workers', '--seed', '--count'], edits: ['--out', '--workers'] }[command];
   const given = new Map<string, string | undefined>();
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i]!;
@@ -89,6 +96,21 @@ export function parseSetOptions(argv: string[], cwd = process.cwd()): Parsed {
       hashes: join(REPO, 'datagen', `sets-${SET_VERSION}.sha256`),
       ext: join(REPO, 'data', 'sets', EXT_VERSION),
       extHashes: join(REPO, 'datagen', `sets-${EXT_VERSION}.sha256`),
+    };
+  }
+  if (command === 'edits') {
+    const at = (set: string) => join(REPO, 'data', 'sets', set);
+    const hashesOf = (set: string) => join(REPO, 'datagen', `sets-${set}.sha256`);
+    return {
+      command,
+      out,
+      workers,
+      sets: at(SET_VERSION),
+      hashes: hashesOf(SET_VERSION),
+      ext: at(EXT_VERSION),
+      extHashes: hashesOf(EXT_VERSION),
+      practice: at(PRACTICE_VERSION),
+      practiceHashes: hashesOf(PRACTICE_VERSION),
     };
   }
   return { command, out, workers };
@@ -155,6 +177,22 @@ export async function main(argv: string[], build: URL = BUILD_DIR): Promise<numb
         `by family: ${Object.entries(ext.families).map(([k, n]) => `${k} ${n}`).join(', ')}`,
         `still short: ${Object.entries(ext.short).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`,
         ...Object.entries(ext.files).map(([path, file]) => `${file.sha256}  ${path}`),
+      ].join('\n'),
+    );
+    return 0;
+  }
+  if (options.command === 'edits') {
+    const set = await editSets({ ...options, generator, progress: (line) => console.error(line) });
+    const seconds = ((performance.now() - started) / 1000).toFixed(1);
+    const list = (counts: Record<string, number>) => Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
+    console.log(
+      [
+        `Set ${set.set} made in ${seconds} s at ${generator.commit.slice(0, 7)} -> ${shown(options.out)}`,
+        ...Object.entries(set.pieces).flatMap(([piece, p]) => [
+          `${piece}: ${set.files[`${piece}/edit.jsonl`]!.rows} edits of ${p.sources} parts, from ${p.tried} indices; by kind: ${list(p.kinds)}; still short: ${list(p.short)}`,
+          `${piece}, features before the edit: ${list(p.features)}`,
+        ]),
+        ...Object.entries(set.files).map(([path, file]) => `${file.sha256}  ${path}`),
       ].join('\n'),
     );
     return 0;
