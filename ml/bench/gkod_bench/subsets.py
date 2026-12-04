@@ -1,6 +1,6 @@
-"""Fixed subsets of the dev split, for learning curves: a list of prompt ids picked by a written, seeded rule, saved
-in ml/bench/subsets/<name>.json with the sha256 of the dev files the ids were picked from. Dev only: there is no
-subset of the test split, and nothing here opens a test file.
+"""Fixed subsets of the dev split, for learning curves, and one of the practice requests: a list of prompt ids picked
+by a written, seeded rule, saved in ml/bench/subsets/<name>.json with the sha256 of the files the ids were picked from.
+There is no subset of the test split, and nothing here opens a test file.
 
 dev-curve (rule v1, seed "dev-curve-v1"), 50 of the 400 dev prompts:
 
@@ -17,6 +17,10 @@ instead. The ids are kept in the benchmark's order (sha256 of the id), the order
 picture-test (rule v1, seed "picture-test-v1"), 50 of the 300 dev create prompts, for engine tests with pictures,
 never for picking a checkpoint: only the create prompts that are not in dev-curve (so dev-curve stays clean), t1 17,
 t2 16 (4 per family), t3 17, picked inside each tier by the same systematic rule over (family, seeded order).
+
+hidden-families (rule v1, seed "families-v1"), 240 practice create requests, no dev look: 60 each of the 4 training
+families the family test leaves out of training (ml/README.md, "The family test"). The 15 training families are put in
+the order of sha256(family + "families-v1"), and the first 4 are the hidden ones.
 """
 
 from __future__ import annotations
@@ -28,6 +32,8 @@ from pathlib import Path
 
 from gkod_bench.data import Item, load_split, order_key
 from gkod_bench.paths import SETS, SETS_HASHES, SUBSETS
+
+SPLITS = ("dev", "practice")
 
 DEV_CURVE_SEED = "dev-curve-v1"
 DEV_CURVE_QUOTAS = {"t1": 13, "t2": 12, "t3": 12, "edit": 13}
@@ -47,6 +53,15 @@ PICTURE_TEST_RULE = (
     "t1 17, t2 16 (4 per family), t3 17. Inside a tier the create prompts left out of dev-curve are sorted by family, "
     "then by sha256('picture-test-v1:' + id); of the n prompts, the ones at places floor((i + 0.5) * n / quota), "
     "i = 0 .. quota - 1, are taken, so every family gets its share of the quota rounded down or up."
+)
+
+HIDDEN_SEED = "families-v1"
+HIDDEN_FAMILIES = 4
+HIDDEN_EACH = 60
+HIDDEN_RULE = (
+    "The families of the practice requests (the 15 training families) are sorted by sha256(family + 'families-v1'); the "
+    "first 4 are hidden from training in the family test. Of each hidden family's practice requests, the first 60 by "
+    "sha256('families-v1:' + id) are taken."
 )
 
 
@@ -93,12 +108,12 @@ def load(name: str, folder: Path = SUBSETS) -> Subset:
     data = json.loads(path.read_text())
     if data.get("name") != name:
         raise SubsetMismatch(f"{path} holds the subset {data.get('name')!r}, not {name!r}.")
-    if data.get("split") != "dev":
-        raise SubsetMismatch(f"Subsets are of the dev split only; {path} names {data.get('split')!r}.")
+    if data.get("split") not in SPLITS:
+        raise SubsetMismatch(f"Subsets are of the dev split or the practice requests only; {path} names {data.get('split')!r}.")
     ids = tuple(data["ids"])
     if len(set(ids)) != len(ids):
         raise SubsetMismatch(f"{path} lists an id twice.")
-    return Subset(name=name, split="dev", ids=ids, files=dict(data["files"]))
+    return Subset(name=name, split=data["split"], ids=ids, files=dict(data["files"]))
 
 
 def _group(item: Item) -> tuple:
@@ -133,6 +148,22 @@ def choose_picture_test(items: list[Item], exclude: set[str], quotas: dict = PIC
     picked: list[Item] = []
     for tier, quota in quotas.items():
         picked += spread_pick([i for i in items if i.tier == tier and i.task == "create" and i.id not in exclude], quota, seed)
+    return [i.id for i in sorted(picked, key=lambda i: order_key(i.id))]
+
+
+def family_order(families, seed: str = HIDDEN_SEED) -> list[str]:
+    """The families in the family test's fixed order: the hidden ones first, then the ones training adds, in turn."""
+    return sorted(set(families), key=lambda f: hashlib.sha256(f"{f}{seed}".encode()).hexdigest())
+
+
+def choose_hidden_families(items: list[Item], hidden: int = HIDDEN_FAMILIES, each: int = HIDDEN_EACH, seed: str = HIDDEN_SEED) -> list[str]:
+    """The hidden-families ids from the practice requests, in the benchmark's order."""
+    picked: list[Item] = []
+    for family in family_order(i.family for i in items)[:hidden]:
+        own = sorted((i for i in items if i.family == family), key=lambda i: _key(i.id, seed))
+        if len(own) < each:
+            raise ValueError(f"{family} has {len(own)} practice requests, not {each}")
+        picked += own[:each]
     return [i.id for i in sorted(picked, key=lambda i: order_key(i.id))]
 
 
@@ -195,8 +226,25 @@ def make_picture_test(sets_dir: Path = SETS, hashes: Path = SETS_HASHES, folder:
     }
 
 
-# the subsets that have a rule, and the function that picks each again from the dev files
-RULES = {"dev-curve": make_dev_curve, "picture-test": make_picture_test}
+def make_hidden_families() -> dict:
+    """The hidden-families file's contents, from the hash-checked practice requests."""
+    items, files = load_split("practice")
+    ids = choose_hidden_families(items)
+    return {
+        "name": "hidden-families",
+        "split": "practice",
+        "rule_version": 1,
+        "seed": HIDDEN_SEED,
+        "rule": HIDDEN_RULE,
+        "family_order": family_order(i.family for i in items),
+        "files": files,
+        "ids": ids,
+        "spread": spread_of(items, ids, ("practice",)),
+    }
+
+
+# the subsets that have a rule, and the function that picks each again from its files
+RULES = {"dev-curve": make_dev_curve, "picture-test": make_picture_test, "hidden-families": make_hidden_families}
 
 
 def write(data: dict, folder: Path = SUBSETS) -> Path:

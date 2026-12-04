@@ -105,7 +105,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--effort", help="claude-code: effort level")
     r.add_argument("--workers", type=int, default=4, help="compiles at the same time while scoring")
     r.add_argument("--no-slider-ends", action="store_true", help="skip compiling at both ends of every slider")
-    r.add_argument("--subset", help="only the prompts of a fixed dev subset (ml/bench/subsets/<name>.json), e.g. dev-curve")
+    r.add_argument("--subset", help="only the prompts of a fixed subset (ml/bench/subsets/<name>.json), e.g. dev-curve, or hidden-families with --split practice")
     r.add_argument("--batch", type=int, default=1, help="local: answer this many prompts at once (greedy only; may differ from one at a time, so rows for picking keep 1)")
     r.add_argument("--picture", choices=["reference"], help="gemini: send every create with pictures; reference: the reference part drawn plain (the best case)")
     r.add_argument("--picture-views", default="iso", help="views to send with --picture, in order, e.g. iso or iso,side")
@@ -152,8 +152,8 @@ def parser() -> argparse.ArgumentParser:
     cv.add_argument("--results", type=Path, default=RESULTS)
     cv.add_argument("--sets", type=Path, default=SETS)
 
-    sb = sub.add_parser("subset", help="check a fixed dev subset against its rule and show its spread")
-    sb.add_argument("name", nargs="?", default="dev-curve", help="dev-curve or picture-test")
+    sb = sub.add_parser("subset", help="check a fixed subset against its rule and show its spread")
+    sb.add_argument("name", nargs="?", default="dev-curve", help="dev-curve, picture-test or hidden-families")
     sb.add_argument("--write", action="store_true", help="pick it again by its rule and write the file")
     sb.add_argument("--sets", type=Path, default=SETS)
 
@@ -178,8 +178,9 @@ def main(argv: list[str] | None = None) -> int:
                 raise SystemExit("--batch is for the local engine only.")
             if args.steps and (args.engine != "local" or args.batch > 1 or args.shots or args.rag):
                 raise SystemExit("--steps is for the local engine, zero-shot, one prompt at a time.")
-            if args.subset and args.split != "dev":
-                raise SystemExit("Subsets are of the dev split only.")
+            subset = load_subset(args.subset) if args.subset else None
+            if subset and args.split != subset.split:
+                raise SystemExit(f"{subset.name} is a subset of the {subset.split} split, not {args.split}.")
             tiers = tuple(t.strip() for t in args.tiers.split(",")) if args.tiers else None
             engine = make_engine(args)
             try:
@@ -195,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
                     sets_dir=args.sets,
                     workers=args.workers,
                     slider_ends=not args.no_slider_ends,
-                    subset=load_subset(args.subset) if args.subset else None,
+                    subset=subset,
                     picture=picture_of(args),
                     rag=args.rag,
                     rag_api=args.rag_api,
@@ -283,7 +284,7 @@ def subset_command(args: argparse.Namespace) -> int:
 
     if args.name not in subsets.RULES:
         raise SystemExit(f"There is no rule for a subset called {args.name}.")
-    fresh = subsets.RULES[args.name](sets_dir=args.sets)
+    fresh = subsets.RULES[args.name]() if args.name == "hidden-families" else subsets.RULES[args.name](sets_dir=args.sets)
     if args.write:
         print(f"wrote {subsets.write(fresh)}")
     try:
@@ -293,7 +294,7 @@ def subset_command(args: argparse.Namespace) -> int:
         return 1
     same = list(saved.ids) == fresh["ids"] and saved.files == fresh["files"]
     print(json.dumps(fresh["spread"], indent=1))
-    print(f"{args.name}: {len(saved.ids)} prompts; the file {'matches' if same else 'does NOT match'} its rule on the current dev files")
+    print(f"{args.name}: {len(saved.ids)} prompts; the file {'matches' if same else 'does NOT match'} its rule on the current files")
     return 0 if same else 1
 
 

@@ -83,10 +83,10 @@ def subset_file(folder, name, ids, files, split="dev"):
     (folder / f"{name}.json").write_text(json.dumps({"name": name, "split": split, "ids": ids, "files": files}))
 
 
-def test_a_subset_is_dev_only_and_refuses_other_files(tmp_path):
+def test_a_subset_is_never_of_the_test_split_and_refuses_other_files(tmp_path):
     files = {"dev/create.jsonl": "a", "dev/edit.jsonl": "b"}
     subset_file(tmp_path, "bad", ["x"], files, split="test")
-    with pytest.raises(subsets.SubsetMismatch, match="dev split only"):
+    with pytest.raises(subsets.SubsetMismatch, match="dev split or the practice requests only"):
         subsets.load("bad", tmp_path)
     subset_file(tmp_path, "twice", ["x", "x"], files)
     with pytest.raises(subsets.SubsetMismatch, match="twice"):
@@ -161,3 +161,31 @@ def test_the_committed_picture_test_file_is_dev_creates_only():
     assert len(data["ids"]) == 50 and all(i.startswith(("s201-", "s202-", "s203-")) for i in data["ids"])
     curve = json.loads((SUBSETS / "dev-curve.json").read_text())
     assert not set(data["ids"]) & set(curve["ids"])
+
+
+def test_the_hidden_families_rule_takes_the_same_number_of_each_hidden_family():
+    items = sorted((Item(id=f"s106-{n:06d}", task="create", tier="practice", family=f"fam{n % 6}", row={}) for n in range(120)), key=lambda i: order_key(i.id))
+    order = subsets.family_order(i.family for i in items)
+    assert sorted(order) == [f"fam{k}" for k in range(6)] and order != sorted(order)
+    ids = subsets.choose_hidden_families(items, hidden=2, each=10)
+    family = {i.id: i.family for i in items}
+    assert {f: sum(family[i] == f for i in ids) for f in order} == {f: 10 if f in order[:2] else 0 for f in order}
+    assert ids == sorted(ids, key=order_key) and subsets.choose_hidden_families(items, hidden=2, each=10) == ids
+    with pytest.raises(ValueError, match="has 20 practice requests"):
+        subsets.choose_hidden_families(items, hidden=2, each=21)
+
+
+def test_the_committed_hidden_families_file_and_the_family_runs_never_share_a_family():
+    import tomllib
+
+    data = json.loads((SUBSETS / "hidden-families.json").read_text())
+    assert data["split"] == "practice" and subsets.load("hidden-families").split == "practice" and len(data["ids"]) == 240
+    hidden, rest = data["family_order"][:4], data["family_order"][4:]
+    assert subsets.family_order(data["family_order"]) == data["family_order"]
+    assert data["spread"]["practice"]["families"] == {f: 60 for f in sorted(hidden)}
+    seen: list[str] = []
+    for n in (4, 7, 11):
+        config = tomllib.loads((REPO / "ml" / "configs" / f"families-{n}.toml").read_text())
+        seen += list(config["rows"]["create"])
+        assert seen == rest[:n] and not set(seen) & set(hidden)
+        assert "edit" not in config["rows"] and "boost" not in config["rows"]
