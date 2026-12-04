@@ -1,0 +1,10 @@
+# The family test with 11 families: every training family but the four hidden ones, the same 1,600 rows in all.
+
+extends = "families-7.toml"
+name = "families-11"
+
+[rows.create]
+cup = 1
+channel = 1
+bracket = 1
+hook = 1

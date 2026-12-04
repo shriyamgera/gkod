@@ -1,0 +1,9 @@
+# The family test with 7 families: families-4 and the next three, the same 1,600 rows in all.
+
+extends = "families-4.toml"
+name = "families-7"
+
+[rows.create]
+knob = 1
+divider = 1
+plate = 1

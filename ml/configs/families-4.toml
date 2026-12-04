@@ -1,0 +1,33 @@
+# The family test (ml/README.md, "The family test"): do more part families in training help with a family the model has
+# never seen? Not a candidate for the pick. Four of the 15 training families are hidden (spacer, tray, bit_holder and
+# shelf, the first four by subsets.family_order), and three runs train on 4, 7 and 11 of the others, in that same order,
+# with the same number of rows and updates. Creates only: the edits are drawn by kind, from every family, so they would
+# show the hidden ones. Everything else is run 1's.
+
+extends = "base.toml"
+name = "families-4"
+method = "family-test"
+
+[rows]
+salt = "sft-v1"
+count = 1600              # 200 updates; 400 a family here, 228 or 229 with 7 and 145 or 146 with 11
+
+[rows.create]
+grommet = 1
+battery_holder = 1
+tool_holder = 1
+clip = 1
+
+[lora]
+scale = 20.0
+
+[train]
+batch_size = 1
+grad_checkpoint = true
+save_every = 100
+eval_every = 100          # on run 1's 100 validation rows, which hold all 15 families and 25 edits: for information only
+optimizer = "adam"
+learning_rate = 2e-5
+warmup_fraction = 0.05
+warmup_init = 1e-6
+decay_to = 0.1
