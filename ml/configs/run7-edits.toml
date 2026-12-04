@@ -1,0 +1,61 @@
+# Run 7: the edit round (ml/README.md, "Run 7"). A second, short training round that starts from run 1's picked
+# checkpoint (step 699, pinned below by its sha256) with a fresh optimizer, as run 3 does. What it adds is edits.
+#
+# Why: on full dev run 1 gets 71 of 100 edits right, and most of its misses that practice could fix are edits of parts
+# with two features or more: it takes out the wrong one, or loses a line another feature needs. Its training had few of
+# those (of v1's 369 removals, 88). `datagen sets edits` (data/sets/v1-edits, commit 46923cb) makes 2,400 edits of
+# training parts with two features or more.
+#
+# Rows: every fresh edit that fits and is not made from a validation row's part (2,352 of 2,400), run 1's edit mix at a
+# fifth of its size, and plain creates so that new parts are not forgotten: 3,312 rows, 414 updates of 8.
+
+extends = "base.toml"
+name = "run7-edits"
+method = "edit-round"
+
+[rows]
+salt = "sft-v1"
+count = 3360
+
+[rows.create]
+"*" = 48                  # 15 families: 720, rows run 1 trained on
+
+[rows.edit]
+# run 1's edit mix at a fifth: edits of parts with no feature or one
+add = 56
+remove = 66
+count = 52
+scale = 32
+size = 20
+move = 8
+hole_d = 6
+
+[rows.edit_set]
+sets = "data/sets/v1-edits"
+hashes = "datagen/sets-v1-edits.sha256"
+
+[rows.fresh]
+remove = 600
+count = 500
+size = 400
+scale = 400
+move = 250
+add = 150
+hole_d = 100
+
+[lora]
+scale = 20.0              # as run 1: the starting adapter's weights mean the same only at the same scale
+
+[train]
+# run 3's settings: run 1's with half its peak learning rate, for a second round
+batch_size = 1
+grad_checkpoint = true
+save_every = 42           # 10 checkpoints with the last (414), 11 points on the learning curve with step 0
+eval_every = 42
+optimizer = "adam"
+learning_rate = 1e-5
+warmup_fraction = 0.05
+warmup_init = 1e-6
+decay_to = 0.1
+init_adapter = "adapters/run1-insurance/0000699_adapters.safetensors"
+init_adapter_sha256 = "8497eff685bcd78ed3d96207a2ae2b700586a057c7689bcbe8622e0dcadb2406"

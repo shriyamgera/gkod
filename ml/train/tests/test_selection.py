@@ -116,6 +116,16 @@ def test_run5b_is_run1_with_three_steps_in_one_row_and_wider_checkpoints():
     assert {k for k in run1["train"] if run1["train"][k] != run5b["train"][k]} == {"save_every", "eval_every"}
 
 
+def test_run7_is_run3s_second_round_with_edits_instead_of_practice_answers():
+    run3, run7 = load_config(CONFIGS / "run3-selfcheck.toml"), load_config(CONFIGS / "run7-edits.toml")
+    assert run7["lora"] == run3["lora"] and run7["model"] == run3["model"] and run7["valid"] == run3["valid"]
+    assert {k for k in run3["train"] if run3["train"][k] != run7["train"][k]} == {"save_every", "eval_every"}
+    groups = {g.name: g.weight for g in groups_from_config(run7["rows"], FAMILIES)}
+    assert sum(groups.values()) == run7["rows"]["count"] == 3360
+    # every fresh edit there is, by the counts of `datagen sets edits`
+    assert sum(v for k, v in groups.items() if k.startswith("fresh:")) == 2400 and groups["fresh:remove"] == 600
+
+
 def test_the_base_config_leaves_the_learning_settings_to_each_run():
     base = load_config(CONFIGS / "base.toml")
     for key in ("optimizer", "learning_rate", "warmup_fraction", "decay_to"):
