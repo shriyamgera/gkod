@@ -384,6 +384,21 @@ def read_extra(rows_cfg: dict, sets_dir: Path) -> tuple[list[tuple[str, dict]], 
         return [("create", json.loads(line)) for line in f if line.strip()], files
 
 
+def read_fresh_edits(rows_cfg: dict, sets_dir: Path) -> tuple[list[tuple[str, dict]], dict[str, str]]:
+    """More train edits from `[rows.edit_set]` (datagen `sets edits`), checked against their own committed hashes."""
+    cfg = rows_cfg.get("edit_set")
+    if bool(cfg) != bool(rows_cfg.get("fresh")):
+        raise ValueError("[rows.edit_set] (the file) and [rows.fresh] (how many of each kind) go together")
+    if not cfg:
+        return [], {}
+    folder, hashes = repo_path(cfg["sets"]), repo_path(cfg["hashes"])
+    path = folder / "train" / "edit.jsonl"
+    refuse_test_path(path, sets_dir)
+    files = {f"{display(folder)}/train/edit.jsonl": verify(folder, "train/edit.jsonl", hashes)}
+    with path.open() as f:
+        return [("edit", json.loads(line)) for line in f if line.strip()], files
+
+
 def pass_problem(record: dict | None, item_id: str, practice_sha: str) -> str | None:
     """Why a practice answer is not a verified answer, or None. Verified means our scorer called it the right part."""
     if record is None:
@@ -639,7 +654,9 @@ def build(
     selfcheck_items, selfcheck_kinds, selfcheck_files, selfcheck_report = read_selfcheck(config, sets_dir)
     # a practice tree is never one the model trained on before (datagen `sets practice` keeps clear of v1 and v1-ext)
     seen_trees = v1_trees | {row.get("tree_sha256") for _, row in extra_items}
-    items = items + extra_items + selfcheck_items
+    fresh_items, fresh_files = read_fresh_edits(rows_cfg, sets_dir)
+    fresh_ids = {row.get("id") for _, row in fresh_items}
+    items = items + extra_items + selfcheck_items + fresh_items
     overlay, wording_files = read_wording(rows_cfg, sets_dir)
     plans, plan_files = read_plans(rows_cfg, sets_dir)
     steps, steps_files = read_steps(rows_cfg, sets_dir)
@@ -663,6 +680,8 @@ def build(
             refused.setdefault(REPEAT, []).append(row["id"])
         elif row["id"] in selfcheck_kinds and row.get("tree_sha256") in seen_trees:
             refused.setdefault(REPEAT, []).append(row["id"])
+        elif row["id"] in fresh_ids and row["b"]["tree_sha256"] in seen_trees:
+            refused.setdefault(REPEAT, []).append(row["id"])
         else:
             kept.append((task, row))
 
@@ -682,7 +701,14 @@ def build(
             continue
         messages[rid] = msgs
         tokens[rid] = (prompt, total)
-        groups[rid] = f"selfcheck:{selfcheck_kinds[rid]}" if rid in selfcheck_kinds else f"boost:{row['family']}" if rid in extra_ids else group_of(task, row)
+        if rid in selfcheck_kinds:
+            groups[rid] = f"selfcheck:{selfcheck_kinds[rid]}"
+        elif rid in extra_ids:
+            groups[rid] = f"boost:{row['family']}"
+        elif rid in fresh_ids:
+            groups[rid] = f"fresh:{row['op']['kind']}"
+        else:
+            groups[rid] = group_of(task, row)
     log(f"{len(messages)} rows pass every check; refused: " + (", ".join(f"{k} {len(v)}" for k, v in sorted(refused.items())) or "none"))
 
     candidates: dict[str, list[str]] = {}
@@ -826,8 +852,9 @@ def build(
         "max_tokens": max_tokens,
         "max_seq_length": max_seq_length,
         "order": "longest first (probe only)" if longest_first else "length buckets one batch long, seeded",
-        "sources": {**train_files, **dev_files, **extra_files, **wording_files, **selfcheck_files, **plan_files, **steps_files},
+        "sources": {**train_files, **dev_files, **extra_files, **fresh_files, **wording_files, **selfcheck_files, **plan_files, **steps_files},
         "extra": {"rows_read": len(extra_items), "rows_in_train": sum(1 for i in train_ids if i in extra_ids)} if extra_items else None,
+        "fresh_edits": {"rows_read": len(fresh_items), "rows_in_train": sum(1 for i in train_ids if i in fresh_ids)} if fresh_items else None,
         "selfcheck": {**selfcheck_report, "in_train": {k: sum(1 for i in train_ids if selfcheck_kinds.get(i) == k) for k in ("verified", "generator")}} if selfcheck_report else None,
         "wording": {
             "overlay_rows": len(overlay),
@@ -888,6 +915,8 @@ def build(
     log(f"held out of training: {len(held_out)} rows made from the same part as a validation row")
     if extra_items:
         log(f"extra parts in training: {meta['extra']['rows_in_train']} of {len(extra_items)}")
+    if fresh_items:
+        log(f"more edits in training: {meta['fresh_edits']['rows_in_train']} of {len(fresh_items)}")
     if overlay:
         log(f"training creates in everyday words: {len(everyday)} ({len(too_long_everyday)} kept their v1 words, too long)")
     if steps:

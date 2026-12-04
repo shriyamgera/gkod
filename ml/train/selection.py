@@ -1,7 +1,7 @@
 """Which train rows a run uses. Rule, not judgement: nothing here looks at how well a row trains.
 
 - Every row belongs to one group: `create:<family>` or `edit:<kind>`, or `boost:<family>` for the extra parts of
-  `datagen sets extend` (never validation rows).
+  `datagen sets extend` and `fresh:<kind>` for the edits of `datagen sets edits` (never validation rows).
 - The validation rows are picked first, by their own salt, the same for every run, so validation losses of different
   runs are comparable. They are never trained on.
 - A run's config gives each group a weight. `--rows N` (rounded down to a whole number of updates) is shared out in
@@ -44,7 +44,7 @@ SELFCHECK_KINDS = ("verified", "generator")
 
 def groups_from_config(rows_cfg: dict, families: list[str]) -> list[Group]:
     """The weighted groups of a run. `[rows.create]` and `[rows.boost]` take family names, or "*" for every train
-    family; `[rows.edit]` takes edit kinds. A group left out, or with weight 0, gets no rows."""
+    family; `[rows.edit]` and `[rows.fresh]` take edit kinds. A group left out, or with weight 0, gets no rows."""
     create = dict(rows_cfg.get("create", {}))
     boost = dict(rows_cfg.get("boost", {}))
     edit = dict(rows_cfg.get("edit", {}))
@@ -52,9 +52,11 @@ def groups_from_config(rows_cfg: dict, families: list[str]) -> list[Group]:
         unknown = sorted(k for k in table if k != "*" and k not in families)
         if unknown:
             raise ValueError(f"[rows.{name}] names families that are not in the train split: {', '.join(unknown)}")
-    unknown = sorted(k for k in edit if k not in EDIT_KINDS)
-    if unknown:
-        raise ValueError(f"[rows.edit] names unknown edit kinds: {', '.join(unknown)} (kinds: {', '.join(EDIT_KINDS)})")
+    fresh = dict(rows_cfg.get("fresh", {}))
+    for name, table in (("edit", edit), ("fresh", fresh)):
+        unknown = sorted(k for k in table if k not in EDIT_KINDS)
+        if unknown:
+            raise ValueError(f"[rows.{name}] names unknown edit kinds: {', '.join(unknown)} (kinds: {', '.join(EDIT_KINDS)})")
     groups = []
     for family in sorted(families):
         weight = create.get(family, create.get("*", 0))
@@ -78,11 +80,12 @@ def groups_from_config(rows_cfg: dict, families: list[str]) -> list[Group]:
             raise ValueError(f"[rows.selfcheck] {kind}: a weight cannot be negative")
         if weight:
             groups.append(Group(f"selfcheck:{kind}", Fraction(weight)))
-    for kind in sorted(edit):
-        if edit[kind] < 0:
-            raise ValueError(f"[rows.edit] {kind}: a weight cannot be negative")
-        if edit[kind]:
-            groups.append(Group(f"edit:{kind}", Fraction(edit[kind])))
+    for name, table in (("edit", edit), ("fresh", fresh)):
+        for kind in sorted(table):
+            if table[kind] < 0:
+                raise ValueError(f"[rows.{name}] {kind}: a weight cannot be negative")
+            if table[kind]:
+                groups.append(Group(f"{name}:{kind}", Fraction(table[kind])))
     if not groups:
         raise ValueError("the config gives no group any weight")
     return groups

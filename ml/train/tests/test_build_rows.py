@@ -338,6 +338,46 @@ def test_extra_parts_train_in_boost_groups_and_everyday_words_never_reach_valida
         assert "EVERYDAY" not in row["messages"][1]["content"]
 
 
+def _edit_set(tmp_path: Path, made: dict) -> tuple[dict, list[str]]:
+    """More train edits in a folder of their own: good ones, one that gives a v1 tree again, and a practice edit."""
+    train = read(made["sets"], "train/create.jsonl")
+    good = [tf.edit_row(f"e109-{kind[:2]}{n:03d}", kind, 400 + n) for kind in ("remove", "count") for n in range(8)]
+    repeat = tf.edit_row("e109-repeat", "remove", 500)
+    repeat["b"]["tree_sha256"] = train[0]["tree_sha256"]
+    practice = tf.edit_row("e110-000001", "remove", 501)
+    practice["split"] = practice["source_tier"] = "practice"
+    tf.write_jsonl(tmp_path / "more" / "train" / "edit.jsonl", [*good, repeat, practice])
+    hashes = tmp_path / "more.sha256"
+    hashes.write_text(f"{hashlib.sha256((tmp_path / 'more' / 'train' / 'edit.jsonl').read_bytes()).hexdigest()}  train/edit.jsonl\n")
+    return {"edit_set": {"sets": str(tmp_path / "more"), "hashes": str(hashes)}, "fresh": {"remove": 4, "count": 2}}, [r["id"] for r in good]
+
+
+def test_more_edits_train_in_fresh_groups_and_never_validate(tmp_path, gkod):
+    made = tf.make_set(tmp_path)
+    rows_cfg, good = _edit_set(tmp_path, made)
+    plain = build(made, tmp_path / "plain", gkod, rows=24, config=tf.config())
+    meta = build(made, tmp_path / "out", gkod, rows=24, config=tf.config(**rows_cfg))
+    assert meta["refused_ids"][br.REPEAT] == ["e109-repeat"] and "e110-000001" in meta["refused_ids"][br.NOT_TRAIN]
+    fresh = {i: g for i, g, *_ in meta["train"]["rows_detail"] if g.startswith("fresh:")}
+    assert fresh and set(fresh) <= set(good) and set(fresh.values()) == {"fresh:remove", "fresh:count"}
+    assert meta["fresh_edits"] == {"rows_read": 18, "rows_in_train": len(fresh)}
+    # the validation rows are the same with and without them, so the runs' losses compare
+    assert [i for i, *_ in meta["valid"]["rows_detail"]] == [i for i, *_ in plain["valid"]["rows_detail"]]
+    assert plain["fresh_edits"] is None
+
+
+def test_more_edits_need_both_their_file_and_their_counts_and_the_committed_hash(tmp_path, gkod):
+    made = tf.make_set(tmp_path)
+    rows_cfg, _ = _edit_set(tmp_path, made)
+    for key in ("edit_set", "fresh"):
+        with pytest.raises(ValueError, match="go together"):
+            build(made, tmp_path / "half", gkod, rows=24, config=tf.config(**{key: rows_cfg[key]}))
+    with (tmp_path / "more" / "train" / "edit.jsonl").open("a") as f:
+        f.write(json.dumps(tf.edit_row("e109-late", "remove", 600)) + "\n")
+    with pytest.raises(ValueError, match="has changed"):
+        build(made, tmp_path / "changed", gkod, rows=24, config=tf.config(**rows_cfg))
+
+
 def test_the_extension_and_the_overlay_are_checked_against_their_hashes(tmp_path, gkod):
     made = tf.make_set(tmp_path)
     rows_cfg, _, _ = _extra_and_overlay(tmp_path, made)
