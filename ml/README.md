@@ -690,6 +690,33 @@ min and the practice edits 46 min.
   with other parts. They say nothing about families never seen. It has had no full-dev look, so run 1 is still the picked
   model.
 
+## The family test (built 5 Dec)
+
+No run has made a single good part of a family it never saw: run 1 gets 0 of the 100 tier 3 prompts of dev, with a mean
+overlap of 0.25 (0.89 on easy requests of families it knows). Those parts can be made: on the 12 of them that were asked,
+Claude Code made 8 good ones. Before anyone writes new part families into the generator, this test asks the question
+behind that work: **does seeing more families help with a family never seen?** It picks no model, looks at no dev
+prompt and needs no download.
+
+1. **Hidden families.** The 15 training families are put in a fixed order (sha256 of the name and a seed,
+   `subsets.family_order`). The first four are hidden from training: spacer, tray, bit_holder and shelf.
+2. **Three runs** (`ml/configs/families-4.toml`, `-7`, `-11`) train on the next 4, 7 and 11 families in that order. Each has
+   1,600 new parts and 200 updates with run 1's settings, so more families means fewer examples of each (400, about 229,
+   about 145). No edits: they are drawn from every family and would show the hidden ones.
+3. **The measure.** Each run's last step, and the untrained model, answer the same 240 practice requests of the hidden
+   families, 60 each, 16 at a time (`gkod_bench run --split practice --subset hidden-families`, results in
+   `data/families`). Run 1 answered the same requests on 29 Nov, and it has seen all 15 families, so it shows what knowing
+   them is worth.
+
+**Readings, named before training (5 Dec):**
+
+- **Main:** good part, 11 families against 4, on the 240 requests (McNemar p < 0.05 is a real gain).
+- **Beside it:** the mean overlap and the stated sizes, the same pair; then the step from 7 to 11, and each hidden family by
+  itself (bit_holder and shelf have a body like one in every run, spacer and tray have not).
+- **What follows.** A real gain in good parts: new families go into the generator, and a run with them comes next. Only
+  the overlap or the sizes rise: that is written down, and new families wait until after the bigger base model. No
+  gain: new families are not worth building for this model.
+
 ## The classic-ML model (`ml/tree`, built 3 Dec)
 
 A second answer to "is a language model needed for this?": the same requests, with no language model at all. It learns
