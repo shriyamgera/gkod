@@ -79,7 +79,7 @@ def parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
 
     def split_args(q: argparse.ArgumentParser) -> None:
-        q.add_argument("--split", default="dev", choices=["dev", "test", "real", "practice"])
+        q.add_argument("--split", default="dev", choices=["dev", "test", "real", "practice", "practice-edits"])
         q.add_argument("--final", action="store_true", help="the final run only: opens the test split and the real-world set")
         q.add_argument("--results", type=Path, default=RESULTS)
         q.add_argument("--sets", type=Path, default=SETS)

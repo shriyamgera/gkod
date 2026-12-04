@@ -12,6 +12,9 @@ REAL_HASHES = REPO / "datagen" / "real-1.sha256"
 # practice requests for the self-check round (datagen `sets practice`): training material, not a benchmark split
 PRACTICE_SETS = REPO / "data" / "sets" / "v1-practice"
 PRACTICE_HASHES = REPO / "datagen" / "sets-v1-practice.sha256"
+# practice edits (datagen `sets edits`): edits of the practice parts, to measure an edit round without a dev look
+EDIT_SETS = REPO / "data" / "sets" / "v1-edits"
+EDIT_HASHES = REPO / "datagen" / "sets-v1-edits.sha256"
 RESULTS = REPO / "results"
 ENV_FILE = REPO / ".env"
 MCP_PYTHON = REPO / "mcp" / ".venv" / "bin" / "python"

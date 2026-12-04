@@ -154,3 +154,23 @@ def test_practice_requests_are_open_and_read_from_their_own_set(tmp_path, monkey
     (tmp_path / "practice.sha256").write_text(f"{digest}  practice/create.jsonl\n")
     with pytest.raises(ValueError, match="not a practice request"):
         load_split("practice")
+
+
+def test_practice_edits_are_open_and_read_from_their_own_set(tmp_path, monkeypatch):
+    from gkod_bench import data
+
+    rows = [{"id": f"e110-{i:06d}", "split": "practice", "tier": "practice", "source_tier": "practice", "family": "plate", "instruction": "Make it wider.",
+             "a": {"code": "cube(1);"}, "b": {"code": "cube(2);"}, "labels": {"stl_sha256": f"s{i}"}} for i in range(3)]
+    (tmp_path / "practice").mkdir()
+    (tmp_path / "practice" / "edit.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    digest = hashlib.sha256((tmp_path / "practice" / "edit.jsonl").read_bytes()).hexdigest()
+    (tmp_path / "edits.sha256").write_text(f"{digest}  practice/edit.jsonl\n")
+    monkeypatch.setattr(data, "EDIT_SETS", tmp_path)
+    monkeypatch.setattr(data, "EDIT_HASHES", tmp_path / "edits.sha256")
+    items, files = load_split("practice-edits")
+    assert files == {"practice/edit.jsonl": digest} and {(i.task, i.tier) for i in items} == {("edit", "practice")}
+    # each record names the file its prompt came from
+    assert data.file_of("practice-edits", "edit") == "practice/edit.jsonl" and data.file_of("dev", "edit") == "dev/edit.jsonl"
+    (tmp_path / "practice" / "edit.jsonl").write_text(json.dumps({**rows[0], "split": "train"}) + "\n")
+    with pytest.raises(ValueError, match="frozen"):
+        load_split("practice-edits")

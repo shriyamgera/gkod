@@ -8,16 +8,18 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from gkod_bench.paths import PRACTICE_HASHES, PRACTICE_SETS, REAL_HASHES, REAL_SETS, SETS, SETS_HASHES
+from gkod_bench.paths import EDIT_HASHES, EDIT_SETS, PRACTICE_HASHES, PRACTICE_SETS, REAL_HASHES, REAL_SETS, SETS, SETS_HASHES
 
 FROZEN = "The test split is frozen until the final run. Only the final run passes --final to read it."
 REAL_FROZEN = "The real-world set is scored only in the final run. Only the final run passes --final to read it."
 # real: 200 Thingiverse parts made by people (gkod_bench/realset.py), create prompts only, tier "real"
 # practice: fresh training-family create requests (datagen `sets practice`) the trained model answers for the
 # self-check round; open, never used to pick, tier "practice"
-SPLITS = ("dev", "test", "real", "practice")
+# practice-edits: edits of the practice parts (datagen `sets edits`); open, to compare trained models without a dev look
+SPLITS = ("dev", "test", "real", "practice", "practice-edits")
 REAL_FILE = "real-1/test.jsonl"
 PRACTICE_FILE = "practice/create.jsonl"
+PRACTICE_EDIT_FILE = "practice/edit.jsonl"
 TASKS = ("create", "edit")
 TIERS = ("t1", "t2", "t3", "edit", "real", "practice")
 
@@ -51,7 +53,7 @@ def check_open(split: str, final: bool = False) -> None:
     if split == "real" and final is not True:
         raise SplitClosed(REAL_FROZEN)
     if split not in SPLITS:
-        raise ValueError(f"The benchmark reads the dev or test split, the real-world set or the practice requests, not {split!r}.")
+        raise ValueError(f"The benchmark reads the dev or test split, the real-world set, the practice requests or the practice edits, not {split!r}.")
 
 
 def sha256_file(path: Path) -> str:
@@ -102,7 +104,9 @@ def load_split(split: str, final: bool = False, sets_dir: Path = SETS, hashes: P
         # read at call time, so a test can point the module at its own set
         return _load_real(real_dir or REAL_SETS, real_hashes or REAL_HASHES, check_hashes)
     if split == "practice":
-        return _load_practice(practice_dir or PRACTICE_SETS, practice_hashes or PRACTICE_HASHES, check_hashes)
+        return _load_practice(practice_dir or PRACTICE_SETS, practice_hashes or PRACTICE_HASHES, check_hashes, "create")
+    if split == "practice-edits":
+        return _load_practice(practice_dir or EDIT_SETS, practice_hashes or EDIT_HASHES, check_hashes, "edit")
     items: list[Item] = []
     files = {}
     for task in TASKS:
@@ -118,19 +122,23 @@ def load_split(split: str, final: bool = False, sets_dir: Path = SETS, hashes: P
 
 def file_of(split: str, task: str) -> str:
     """The set file a split's prompts of a task come from, as named in its hash list."""
-    return REAL_FILE if split == "real" else f"{split}/{task}.jsonl"
+    if split == "real":
+        return REAL_FILE
+    return PRACTICE_EDIT_FILE if split == "practice-edits" else f"{split}/{task}.jsonl"
 
 
-def _load_practice(practice_dir: Path, practice_hashes: Path, check_hashes: bool) -> tuple[list[Item], dict]:
-    """The practice requests: training-family create prompts from their own set, checked against its committed hashes."""
-    digest = verify(practice_dir, PRACTICE_FILE, practice_hashes) if check_hashes else sha256_file(practice_dir / PRACTICE_FILE)
+def _load_practice(practice_dir: Path, practice_hashes: Path, check_hashes: bool, task: str) -> tuple[list[Item], dict]:
+    """The practice requests (create prompts of the training families) or the practice edits (edits of those parts),
+    from their own set, checked against its committed hashes."""
+    name = PRACTICE_FILE if task == "create" else PRACTICE_EDIT_FILE
+    digest = verify(practice_dir, name, practice_hashes) if check_hashes else sha256_file(practice_dir / name)
     items = []
-    for row in _read_jsonl(practice_dir / PRACTICE_FILE):
+    for row in _read_jsonl(practice_dir / name):
         if row.get("split") != "practice" or row.get("tier") != "practice":
-            raise ValueError(f"{PRACTICE_FILE} holds a row that is not a practice request ({row.get('id')}).")
-        items.append(Item(id=row["id"], task="create", tier="practice", family=row["family"], row=row))
+            raise ValueError(f"{name} holds a row that is not a practice request ({row.get('id')}).")
+        items.append(Item(id=row["id"], task=task, tier="practice", family=row["family"], row=row))
     items.sort(key=lambda item: order_key(item.id))
-    return items, {PRACTICE_FILE: digest}
+    return items, {name: digest}
 
 
 def _load_real(real_dir: Path, real_hashes: Path, check_hashes: bool) -> tuple[list[Item], dict]:
