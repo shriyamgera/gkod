@@ -7,7 +7,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from train.config import CONFIGS, load_config, merge  # noqa: E402
-from train.selection import Group, groups_from_config, order_key, pick_rows, pick_valid, quotas  # noqa: E402
+from train.selection import Group, fresh_group, groups_from_config, order_key, pick_rows, pick_valid, quotas  # noqa: E402
 
 FAMILIES = sorted(
     ["plate", "bracket", "channel", "tray", "spacer", "hook", "knob", "clip", "shelf", "tool_holder", "divider", "grommet", "cup", "bit_holder", "battery_holder"]
@@ -124,6 +124,28 @@ def test_run7_is_run3s_second_round_with_edits_instead_of_practice_answers():
     assert sum(groups.values()) == run7["rows"]["count"] == 3360
     # every fresh edit there is, by the counts of `datagen sets edits`
     assert sum(v for k, v in groups.items() if k.startswith("fresh:")) == 2400 and groups["fresh:remove"] == 600
+
+
+def test_run8_is_run7_with_count_edits_balanced_and_twice_the_creates():
+    run7, run8 = load_config(CONFIGS / "run7-edits.toml"), load_config(CONFIGS / "run8-balanced.toml")
+    assert run8["lora"] == run7["lora"] and run8["model"] == run7["model"] and run8["valid"] == run7["valid"]
+    assert {k for k in run7["train"] if run7["train"][k] != run8["train"][k]} == {"save_every", "eval_every"}
+    assert run8["rows"]["edit"] == run7["rows"]["edit"] and run8["rows"]["edit_set"] == run7["rows"]["edit_set"]
+    assert run8["rows"]["create"] == {"*": 96} and run7["rows"]["create"] == {"*": 48}
+    fresh7, fresh8 = dict(run7["rows"]["fresh"]), dict(run8["rows"]["fresh"])
+    assert (fresh8.pop("count"), fresh8.pop("count_fewer"), fresh7.pop("count")) == (143, 141, 500) and fresh8 == fresh7
+    groups = {g.name: g.weight for g in groups_from_config(run8["rows"], FAMILIES)}
+    assert sum(groups.values()) == run8["rows"]["count"] == 3864 and run8["rows"]["count"] % 8 == 0
+
+
+def test_count_edits_split_by_direction_only_when_a_run_asks():
+    fewer, more = {"op": {"kind": "count", "from": 2, "to": 1}}, {"op": {"kind": "count", "from": 1, "to": 2}}
+    assert fresh_group(fewer, {"count": 5}) == fresh_group(more, {"count": 5}) == "fresh:count"
+    assert fresh_group(fewer, {"count": 5, "count_fewer": 5}) == "fresh:count_fewer"
+    assert fresh_group(more, {"count": 5, "count_fewer": 5}) == "fresh:count"
+    assert fresh_group({"op": {"kind": "remove"}}, {"count_fewer": 5}) == "fresh:remove"
+    with pytest.raises(ValueError, match="unknown edit kinds"):
+        groups_from_config({"edit": {"count_fewer": 1}}, FAMILIES)
 
 
 def test_the_base_config_leaves_the_learning_settings_to_each_run():

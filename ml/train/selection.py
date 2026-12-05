@@ -1,7 +1,9 @@
 """Which train rows a run uses. Rule, not judgement: nothing here looks at how well a row trains.
 
 - Every row belongs to one group: `create:<family>` or `edit:<kind>`, or `boost:<family>` for the extra parts of
-  `datagen sets extend` and `fresh:<kind>` for the edits of `datagen sets edits` (never validation rows).
+  `datagen sets extend` and `fresh:<kind>` for the edits of `datagen sets edits` (never validation rows). When a run's
+  `[rows.fresh]` names `count_fewer`, a fresh count edit to fewer holes or gussets is in `fresh:count_fewer` and
+  `fresh:count` keeps those to more; without it every fresh count edit is in `fresh:count`, as in run 7.
 - The validation rows are picked first, by their own salt, the same for every run, so validation losses of different
   runs are comparable. They are never trained on.
 - A run's config gives each group a weight. `--rows N` (rounded down to a whole number of updates) is shared out in
@@ -17,6 +19,17 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 EDIT_KINDS = ("size", "hole_d", "move", "count", "scale", "add", "remove")
+# `[rows.fresh]` may also split count edits by their direction (run 8): `count` is then only those to more
+FRESH_KINDS = (*EDIT_KINDS, "count_fewer")
+COUNT_FEWER = "count_fewer"
+
+
+def fresh_group(row: dict, fresh_cfg: dict) -> str:
+    """The group of a fresh edit (`datagen sets edits`)."""
+    op = row["op"]
+    if COUNT_FEWER in fresh_cfg and op["kind"] == "count" and op["to"] < op["from"]:
+        return f"fresh:{COUNT_FEWER}"
+    return f"fresh:{op['kind']}"
 
 
 def order_key(row_id: str, salt: str) -> str:
@@ -53,10 +66,10 @@ def groups_from_config(rows_cfg: dict, families: list[str]) -> list[Group]:
         if unknown:
             raise ValueError(f"[rows.{name}] names families that are not in the train split: {', '.join(unknown)}")
     fresh = dict(rows_cfg.get("fresh", {}))
-    for name, table in (("edit", edit), ("fresh", fresh)):
-        unknown = sorted(k for k in table if k not in EDIT_KINDS)
+    for name, table, kinds in (("edit", edit, EDIT_KINDS), ("fresh", fresh, FRESH_KINDS)):
+        unknown = sorted(k for k in table if k not in kinds)
         if unknown:
-            raise ValueError(f"[rows.{name}] names unknown edit kinds: {', '.join(unknown)} (kinds: {', '.join(EDIT_KINDS)})")
+            raise ValueError(f"[rows.{name}] names unknown edit kinds: {', '.join(unknown)} (kinds: {', '.join(kinds)})")
     groups = []
     for family in sorted(families):
         weight = create.get(family, create.get("*", 0))

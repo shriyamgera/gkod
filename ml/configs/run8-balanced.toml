@@ -1,0 +1,62 @@
+# Run 8: the edit round again, with count edits balanced and more creates (ml/README.md, "Run 8").
+#
+# Why: run 7 raised the practice edits from 294 to 338 of 400 and kept right parts level on the 1,600 practice
+# requests (384 against run 1's 392, p 0.57), but its new parts lost stated sizes (95.8% against 99.0%, p 1e-10), most
+# of them a pair of holes or slots made as one. Of its 500 fresh count edits, 357 go to fewer holes or gussets (296 of
+# them from two to one) and 143 to more, so the round taught "one" far more often than "two".
+#
+# What changes from run 7, and nothing else: the fresh count edits are split by direction (`count_fewer`, in
+# train/selection.py), with every one to more (143) and as many to fewer, less 2 for whole updates; and twice the plain
+# creates (96 a family instead of 48). Same start (run 1's step 699), settings, edits of every other kind and v1 edits.
+
+extends = "base.toml"
+name = "run8-balanced"
+method = "edit-round"
+
+[rows]
+salt = "sft-v1"
+count = 3864
+
+[rows.create]
+"*" = 96                  # 15 families: 1,440, rows run 1 trained on (run 7: 48 a family)
+
+[rows.edit]
+# run 1's edit mix at a fifth, as run 7
+add = 56
+remove = 66
+count = 52
+scale = 32
+size = 20
+move = 8
+hole_d = 6
+
+[rows.edit_set]
+sets = "data/sets/v1-edits"
+hashes = "datagen/sets-v1-edits.sha256"
+
+[rows.fresh]
+remove = 600
+count = 143               # every fresh count edit to more holes or gussets
+count_fewer = 141         # as many to fewer (run 7 had all 357), less 2 so the rows make whole updates
+size = 400
+scale = 400
+move = 250
+add = 150
+hole_d = 100
+
+[lora]
+scale = 20.0              # as run 1 and run 7
+
+[train]
+# run 7's settings
+batch_size = 1
+grad_checkpoint = true
+save_every = 48           # about 10 checkpoints with the last, and step 0
+eval_every = 48
+optimizer = "adam"
+learning_rate = 1e-5
+warmup_fraction = 0.05
+warmup_init = 1e-6
+decay_to = 0.1
+init_adapter = "adapters/run1-insurance/0000699_adapters.safetensors"
+init_adapter_sha256 = "8497eff685bcd78ed3d96207a2ae2b700586a057c7689bcbe8622e0dcadb2406"

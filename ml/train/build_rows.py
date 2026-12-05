@@ -60,7 +60,7 @@ from gkod_bench.paths import REPO, SETS, SETS_HASHES  # noqa: E402
 from gkod_bench.prompts import answer_of, request_of  # noqa: E402
 
 from train.config import canonical_sha256, display, load_config, repo_path  # noqa: E402
-from train.selection import group_of, groups_from_config, order_key, pick_rows, pick_valid  # noqa: E402
+from train.selection import fresh_group, group_of, groups_from_config, order_key, pick_rows, pick_valid  # noqa: E402
 
 FORMAT = "gkod-train-rows/1"
 EXAMPLES = REPO / "app" / "src" / "examples"
@@ -706,7 +706,7 @@ def build(
         elif rid in extra_ids:
             groups[rid] = f"boost:{row['family']}"
         elif rid in fresh_ids:
-            groups[rid] = f"fresh:{row['op']['kind']}"
+            groups[rid] = fresh_group(row, rows_cfg.get("fresh", {}))
         else:
             groups[rid] = group_of(task, row)
     log(f"{len(messages)} rows pass every check; refused: " + (", ".join(f"{k} {len(v)}" for k, v in sorted(refused.items())) or "none"))
