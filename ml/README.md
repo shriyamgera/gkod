@@ -725,6 +725,35 @@ asked (above). Run 8 changes only the data that likely taught it that, and keeps
   round's candidate for the last full-dev look. Stated sizes still fall: the count edits were not the whole reason, and
   run 7's data is looked at again before any further round.
 
+## Run 9: the base-model test (built 6 Dec)
+
+Every run so far is the same 1.5B model, and none has beaten run 1 on new parts. Run 9 asks how much of that is the
+model's size: **run 1's exact recipe on a bigger base model**, Qwen3-4B-Instruct-2507 (Apache-2.0, 36 blocks).
+
+1. **The same rows.** `ml/configs/run9-4b.toml` extends run 1's config and changes only `[model]`. Its rows, built with
+   the 4B model's tokenizer, are byte for byte run 1's `train.jsonl` and `valid.jsonl` (5,592 and 100; 4,983,818
+   tokens with Qwen3's chat template, run 1 has 4,971,290).
+2. **The same settings:** LoRA rank 16 on the last 16 blocks (of 36 here), scale 20, Adam at 2e-5, 699 updates of 8 rows.
+   A recipe tuned for the bigger model is a later question.
+3. **8-bit weights.** The base is the mlx-community 8-bit copy of Qwen's release (`fetch-model.py --model
+   qwen3-4b-instruct-2507-8bit`, 4.3 GB, sha256 pinned). Qwen's bf16 weights (8.0 GB) would leave less than the 8 GB of
+   disk that must stay free, and need about 11 GB of the 16 GB memory to train. So this is QLoRA at 8 bits, while the
+   1.5B runs train on bf16. 8-bit weights are usually close to bf16, but if run 9 is level, this is one reason it
+   could be.
+4. `lora_parameter_count` now reads Qwen3's `head_dim` (its attention is 4,096 wide on a 2,560-wide model): 14,680,064
+   LoRA weights, about 59 MB a checkpoint.
+
+**Readings, named before training (6 Dec):** run 9's last step (699) against run 1's step 699, on the practice sets.
+
+- **Main:** right part on the 1,600 practice requests against run 1 (392, 24.5%): a real gain (McNemar p < 0.05).
+- **Beside it:** good part, stated sizes and compiles on the 1,600 (run 1: 59.6%, 99.0%, 100.0%); the 400 practice
+  edits against run 1 (294); dev-curve, one look per checkpoint, whose step 0 is the untrained 4B model (the untrained
+  1.5B has 7 of 50, run 1 13; new parts 2 of 37).
+- **What follows.** A real gain: the bigger model is the base for the next rounds (the edit round's data on top of it),
+  and the strongest candidate for the last full-dev look. Level: at this recipe the model's size is not what holds new
+  parts back, and the 1.5B model stays, being faster and small enough to serve here. Either way the 1.5B model stays
+  for the in-browser demo.
+
 ## The family test (built 5 Dec)
 
 No run has made a single good part of a family it never saw: run 1 gets 0 of the 100 tier 3 prompts of dev, with a mean
