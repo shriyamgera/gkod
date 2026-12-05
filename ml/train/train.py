@@ -320,11 +320,14 @@ def load_init_adapter(path: Path, sha256: str, names: set[str]) -> dict:
 
 
 def lora_parameter_count(model_config: dict, num_layers: int, rank: int) -> int:
-    """LoRA weights in the last num_layers blocks of a Qwen2-style model, on all 7 projections: (in + out) x rank."""
+    """LoRA weights in the last num_layers blocks of a Qwen2- or Qwen3-style model, on all 7 projections: (in + out) x
+    rank. Qwen3 names its head size (`head_dim`), so its attention width is not the hidden size."""
     hidden = model_config["hidden_size"]
     inter = model_config["intermediate_size"]
-    kv = model_config["num_key_value_heads"] * (hidden // model_config["num_attention_heads"])
-    shapes = [(hidden, hidden), (hidden, kv), (hidden, kv), (hidden, hidden), (hidden, inter), (hidden, inter), (inter, hidden)]
+    head = model_config.get("head_dim") or hidden // model_config["num_attention_heads"]
+    q = model_config["num_attention_heads"] * head
+    kv = model_config["num_key_value_heads"] * head
+    shapes = [(hidden, q), (hidden, kv), (hidden, kv), (q, hidden), (hidden, inter), (hidden, inter), (inter, hidden)]
     return num_layers * sum((a + b) * rank for a, b in shapes)
 
 

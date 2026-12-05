@@ -1,0 +1,19 @@
+# Run 9: the base-model test (PLAN.md, GPU queue item 4). Run 1's exact recipe (same rows, same LoRA, same learning
+# settings) on a bigger base model, Qwen3-4B-Instruct-2507, to learn how much of the remaining gap is the 1.5B model's
+# size. The 1.5B model stays for the in-browser demo either way.
+#
+# The base is the mlx-community 8-bit copy of Qwen's release (ml/scripts/fetch-model.py says why: Qwen's bf16 weights
+# would leave too little disk and need about 11 GB of memory to train here). LoRA trains on top of the 8-bit weights,
+# so this is QLoRA at 8 bits; the 1.5B runs train on bf16 weights.
+#
+# Kept from run 1 on purpose, though the model has 36 blocks, not 28: LoRA on the last 16 blocks at rank 16. A
+# recipe tuned for the bigger model is a later question; this one asks only what the base model changes.
+
+extends = "run1-insurance.toml"
+name = "run9-4b"
+method = "insurance-first"
+
+[model]
+path = "ml/models/qwen3-4b-instruct-2507-8bit"
+# model.safetensors of mlx-community/Qwen3-4B-Instruct-2507-8bit@0e42af5, as fetch-model.py checks it
+weights_sha256 = "a6d98b6b22bd3928f0a9e38aea84c085e678bba1e03d028f21cbf6e0f6ed9f2c"

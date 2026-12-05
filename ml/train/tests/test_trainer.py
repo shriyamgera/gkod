@@ -15,6 +15,8 @@ from train import train as tr  # noqa: E402
 from train.config import CONFIGS, REPO, load_config  # noqa: E402
 
 QWEN_15B = {"hidden_size": 1536, "intermediate_size": 8960, "num_attention_heads": 12, "num_key_value_heads": 2}
+# Qwen3-4B-Instruct-2507: 32 heads of 128 make a 4,096-wide attention on a 2,560-wide model
+QWEN3_4B = {"hidden_size": 2560, "intermediate_size": 9728, "num_attention_heads": 32, "num_key_value_heads": 8, "head_dim": 128}
 
 
 def meta(rows=5696, batch_size=1, longest=2003) -> dict:
@@ -120,6 +122,14 @@ def test_the_lora_size_of_the_real_model():
     model_config = REPO / "ml" / "models" / "qwen2.5-coder-1.5b-instruct" / "config.json"
     if model_config.is_file():
         assert tr.lora_parameter_count(json.loads(model_config.read_text()), 16, 16) == 10_551_296
+
+
+def test_the_lora_size_of_the_4b_model():
+    # q is 2,560 -> 4,096 and o 4,096 -> 2,560, so the attention width counts, not the hidden size: about 59 MB a checkpoint
+    assert tr.lora_parameter_count(QWEN3_4B, 16, 16) == 14_680_064
+    model_config = REPO / "ml" / "models" / "qwen3-4b-instruct-2507-8bit" / "config.json"
+    if model_config.is_file():
+        assert tr.lora_parameter_count(json.loads(model_config.read_text()), 16, 16) == 14_680_064
 
 
 # Rows and batches
