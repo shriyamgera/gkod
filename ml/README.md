@@ -690,6 +690,12 @@ min and the practice edits 46 min.
   with other parts. They say nothing about families never seen. It has had no full-dev look, so run 1 is still the picked
   model.
 
+**Next check, named before it runs (5 Dec).** Dev-curve has only 37 new parts, too few to see a small loss. So run 7's step
+414 answers all 1,600 practice requests (new parts of the training families, the same ones run 1 answered on 29 Nov) and
+is compared with run 1's saved row (`practice-run1-s699-greedy-b16`, 392 right). Reading: right part, run 7 against run 1,
+McNemar. Level or better: run 7 joins the candidates for the last full-dev look. Worse by a real margin (p < 0.05): it
+does not, and the next round needs more creates in its mix.
+
 ## The family test (built 5 Dec)
 
 No run has made a single good part of a family it never saw: run 1 gets 0 of the 100 tier 3 prompts of dev, with a mean
@@ -716,6 +722,31 @@ prompt and needs no download.
 - **What follows.** A real gain in good parts: new families go into the generator, and a run with them comes next. Only
   the overlap or the sizes rise: that is written down, and new families wait until after the bigger base model. No
   gain: new families are not worth building for this model.
+
+**Result (5 Dec): no gain.** Each run's last step on the 240 requests of the four hidden families (60 each):
+
+| | Good part | Right part | Mean overlap | Stated sizes | Compiles |
+|---|---|---|---|---|---|
+| Untrained | 0 | 0 | 0.09 | 8 | 107 |
+| 4 families | 8 | 0 | 0.44 | 74 | 197 |
+| 7 families | 6 | 1 | 0.33 | 69 | 210 |
+| 11 families | 6 | 3 | 0.32 | 82 | 193 |
+| Run 1 (has seen all 15) | 138 | 70 | 0.88 | 240 | 240 |
+
+- **Main reading:** good part, 11 families against 4: 6 against 8 (only 11: 3, only 4: 5, p 0.73). No gain.
+- **Beside it:** the overlap falls with more families (0.32 against 0.44, sign p 0.004, the other way); stated sizes 82
+  against 74 (p 0.37). From 7 to 11: good part level (6 and 6), overlap level (0.33 and 0.32).
+- **By family** (good part, then overlap, for 4 / 7 / 11 families): bit_holder 5, 5, 3 (0.55, 0.52, 0.43); shelf 3, 0, 0
+  (0.80, 0.35, 0.31); spacer 0, 1, 3 (0.34, 0.28, 0.42); tray 0 in every run (0.08 to 0.16). The 4-family run's high
+  shelf overlap (54 of 60 at 0.5 or more) is likely borrowed from one of its four families: it is gone once more families
+  share the 1,600 rows. Spacer, the
+  simplest body, is the only family that rises with more families, and only to 3 of 60.
+- **What it means.** Any trained run learns the format (good code, print checks, stated sizes), but a family it never saw
+  stays out of reach whether it saw 4 other families or 11. Knowing the family is what counts: run 1, which saw all four,
+  makes 138 good parts of the same 240. So, as named beforehand, **new families are not worth building for this model**:
+  each would help only its own requests, and only after it is in the training data. The never-seen tier waits for the
+  bigger base model.
+- One limit, set by the design: every run had 1,600 rows, so more families meant fewer rows of each.
 
 ## The classic-ML model (`ml/tree`, built 3 Dec)
 
