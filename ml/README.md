@@ -696,6 +696,35 @@ is compared with run 1's saved row (`practice-run1-s699-greedy-b16`, 392 right).
 McNemar. Level or better: run 7 joins the candidates for the last full-dev look. Worse by a real margin (p < 0.05): it
 does not, and the next round needs more creates in its mix.
 
+**Its result (5 Dec, 12:09): level on right part, so run 7 joins the candidates, but it lost stated sizes.** Right part 384
+against run 1's 392 of 1,600 (only run 7 71, only run 1 79, p 0.57). Beside it, two real losses: stated sizes 95.8%
+against 99.0% (only run 1 59, only run 7 8, p 1e-10) and good part 57.1% against 59.6% (p 0.015). Of the 59 requests whose
+sizes run 1 gets and run 7 does not, 45 miss a hole or slot count: run 7 makes one where two were asked (53 answers with
+a wrong hole count, run 1 11). The likely reason is in its data: of the 500 fresh count edits, 357 go to fewer (296 from
+two to one) and 143 to more. Run 8 tests that.
+
+## Run 8: the edit round, balanced (built 5 Dec)
+
+Run 7 is the only run whose own answers clearly improved, on edits, but it learned to make one hole where two were
+asked (above). Run 8 changes only the data that likely taught it that, and keeps everything else of run 7.
+
+1. **Count edits by direction.** `[rows.fresh]` can now split count edits (`count_fewer`, `train/selection.py`; a run
+   without it groups them as before, so run 7's rows are unchanged). Run 8 takes every fresh count edit to more (141 of
+   143 make it past the checks) and as many to fewer (141; run 7 had all 357).
+2. **Twice the plain creates:** 96 a family (1,440) instead of 48, rows run 1 trained on.
+3. The rest is run 7's: the start (run 1's step 699, fresh optimizer), the settings, every other fresh edit and run 1's
+   edit mix at a fifth (`ml/configs/run8-balanced.toml`). 3,824 rows, 478 updates, about 7 h.
+
+**Readings, named before training (5 Dec):** run 8's last step, on the practice sets only.
+
+- **Main, both needed:** stated sizes on the 1,600 practice requests against run 1 (99.0%): level (McNemar p ≥ 0.05) or
+  better; and the 400 practice edits against run 1 (294): a real gain (p < 0.05).
+- **Beside them:** right part on the 1,600 against run 1 (392) and run 7 (384); the 400 practice edits against run 7 (338);
+  answers with a wrong hole count (run 1 11, run 7 53); dev-curve, one look per checkpoint, as every run.
+- **What follows.** Both main readings hold, with right part level or better: run 8 takes run 7's place as the edit
+  round's candidate for the last full-dev look. Stated sizes still fall: the count edits were not the whole reason, and
+  run 7's data is looked at again before any further round.
+
 ## The family test (built 5 Dec)
 
 No run has made a single good part of a family it never saw: run 1 gets 0 of the 100 tier 3 prompts of dev, with a mean
