@@ -921,6 +921,22 @@ one. Its gain is edits only. It shows a part that prints 99% of the time, but by
 part fails the checks it shows the classic model's instead, and of the 65 new parts swapped in this way only 1 was the
 part asked for.
 
+**A size fixer (H3), counted on the practice set and not built (6 Dec).** The plan's third pair: the classic model's
+tagger reads the sizes a request states, and where the language model's code has a top-level size of the same name with
+another value, the tagger's value replaces it. Before scoring anything, a count of what it would touch on the 1,600
+practice requests (the tagger's sizes from `data/ml/ml3-practice-clean.jsonl`):
+
+| Language model | Answers it would change | Of them, sizes wrong now | Of them, right part now |
+|---|---|---|---|
+| Run 1, step 699 | 13 | 4 | 2 |
+| Run 7, step 414 | 27 | 9 | 1 |
+| Run 8, step 478 | 21 | 9 | 2 |
+
+At most 9 of 1,600 answers could become right, too few for a real margin even if every change helped, and most changes
+would land on answers whose sizes are already right (where the tagger is the one that is wrong). Run 7's wrong hole
+counts are out of its reach: of its 53 answers with a wrong hole count, 43 have no count size at all, 7 already state
+the asked count but draw another number of holes, and it would change 1. So it was not scored.
+
 **On the site** (`serve.py`, `ml/scripts/serve-edits.sh`, port 8091). The API's `/make` recognises an edit by the site's
 fixed words and asks this model first; whenever it has no answer, or is not running, the language model answers as before.
 Real sentences are wider than the benchmark's, so here it is stricter (`scope.py`): it must know every word, the sentence
