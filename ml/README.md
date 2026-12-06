@@ -777,6 +777,11 @@ model's size: **run 1's exact recipe on a bigger base model**, Qwen3-4B-Instruct
    could be.
 4. `lora_parameter_count` now reads Qwen3's `head_dim` (its attention is 4,096 wide on a 2,560-wide model): 14,680,064
    LoRA weights, about 59 MB a checkpoint.
+5. **The probe (6 Dec, 18:12 to 18:33):** 5 steps on the 40 longest rows (`results/smoke/run9-probe`), stopped at a 12 GB
+   peak. Peak memory 6.57 GB (run 1: 5.59 GB); 84 to 100 tokens a second, against run 1's 265 on average; a validation of
+   the 100 rows takes 411 to 440 s (run 1: about 170). Validation loss at step 0 is 1.33, run 1's untrained model 0.65:
+   the 4B model is a general one, not a coder, and Qwen3's chat template differs. So the 699 steps take about 15 to 17
+   hours. Training started at 18:33.
 
 **Readings, named before training (6 Dec):** run 9's last step (699) against run 1's step 699, on the practice sets.
 
