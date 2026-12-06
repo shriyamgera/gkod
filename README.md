@@ -6,7 +6,7 @@ The name is a short form of G-code, the file a 3D printer runs.
 
 ## Status
 
-Build day 12 (3 December 2026). This section is updated as each piece lands.
+Updated 6 December 2026. The 12 build days are done and training experiments continue; this section is updated as each piece lands.
 
 **Our own fine-tuned model is working.** On 400 held-out requests it makes exactly the right part 24.5% of the time (the untrained model: 10%) and a part ready to print 82.5% of the time (untrained: 40%). Training continues; the numbers and the method are under [The fine-tuned model](#the-fine-tuned-model). You can open 13 of its saved answers on the live site under "Made by our own model", with no key and no server.
 
@@ -40,7 +40,7 @@ What works today:
 
 The Gemini engine uses **your own free Gemini key**. It stays in your browser: in memory by default, or on your device only if you tick "Remember on this device". It is sent only to Google, in a request header. Parts you make are kept in the browser tab that made them. Gemini's output is shown to you only; it is never used to train the GKod model.
 
-Not built yet: the fine-tuned model. The slicer has no layer preview yet. The print checks do not yet look at wall thickness or compare the sizes with your words, and the size check measures the part as it is placed, without trying to turn it on the bed. Everything under "How it will work" below is the plan, not the current state.
+Not built yet: the slicer has no layer preview. The print checks do not yet look at wall thickness or compare the sizes with your words, and the size check measures the part as it is placed, without trying to turn it on the bed. Everything under "How it will work" below is the plan, not the current state.
 
 Four feasibility tests were done before the build started. Their code and measured results are in [spikes/](spikes/).
 
@@ -135,6 +135,18 @@ GKod returns **OpenSCAD code with named sizes**. Saying "make it 10 mm wider" ch
 
 - **What the numbers say.** Training lifts every score, and search helps the untrained model (a real difference, p < 0.0001). Runs 2 and 3 tie with run 1, and run 4's plans did not help (10 fewer right parts, short of a real margin), so run 1 stays the pick. A fifth run that draws the outline first and then the whole part was level on new parts and worse at edits on a 50-request subset (8 right at its end, run 1 has 13), so it was not scored on all 400. All three runs sit near the most that guessing can reach on simple parts: a request leaves some sizes out, and guessing those as the usual value tops out at about 27%. None of them makes an exact part from a family it never trained on (0 of 100), which is where the next runs aim.
 - **Is a language model needed for this?** We tested it. A classic model ([ml/tree](ml/README.md#the-classic-ml-model-mltree-built-3-dec): logistic regressions that pick a structure, sizes or an edit, with our generator writing the code) ties the fine-tuned model on new parts of the kinds both trained on, and knows nothing else. It is better at reading edits ("make the holes 5 mm"). Together, with the classic model taking the edits it can make and the language model everything else, they get 27.8% against 24.5% for the language model alone (15 requests gained, 2 lost, p = 0.002). All of that gain is edits: 83 of 100 right against 71. This was the second version of the pair tried on the dev set, so the number may lean high; the test set decides. "Ready to print" is 99% because the pair swaps in a part that prints when the language model's does not, which does not make it the part you asked for.
+- **Later runs, judged on practice sets.** Only one more look at the dev set is allowed before the final test, so later runs are judged on fresh requests the same generator makes from parts no training row came from: 1,600 practice requests and 400 practice edits.
+
+| Practice sets | Right, of 1,600 requests | Right, of 400 edits | Stated sizes right (1,600) |
+|---|---|---|---|
+| Run 1 (the picked model) | 392 (24.5%) | 294 (73.5%) | 99.0% |
+| Run 7, a second round on 2,352 fresh edits | 384 (24.0%) | **338 (84.5%)** | 95.8% |
+| Run 8, run 7 with its count edits balanced | 393 (24.6%) | 316 (79.0%) | 97.0% |
+
+  - Run 7 is the first run whose own answers clearly improved: 48 edits gained and 4 lost against run 1 (p < 0.0001), most of them scalings. New parts stayed level, but it learned to make one hole where two were asked, so stated sizes fell. Run 8 balanced the examples behind that: it makes half as many wrong hole counts (29 against 53; run 1 makes 11) but gets fewer edits right than run 7, so run 7 stays the edit round's candidate.
+  - Drawing step by step does not help: a run that writes the outline, then the body, then the whole part is level with run 1 (14 against 13 of 50 dev-curve requests).
+  - More part families do not help unseen ones: small models trained on 4, 7 and 11 families made 8, 6 and 6 good parts out of 240 requests for 4 hidden families (no real difference), while run 1, which trained on those families, makes 138. A new family helps only its own requests.
+  - **Running now:** run 1's exact recipe and training rows on a bigger base model, [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) (an 8-bit copy, to fit in 16 GB of memory), to learn whether the 1.5B model's size is what holds new parts back. The pass mark was written before training: more right parts than run 1 on the 1,600 practice requests, by a real margin. The 1.5B model stays for the site either way.
 - **Still to come:** the frozen test set and a 200-part real-world set (Thingiverse parts by 172 people) are scored once, at the end, with the picked model. These dev numbers are not those.
 
 ## Built on
@@ -148,6 +160,7 @@ GKod returns **OpenSCAD code with named sizes**. Saying "make it 10 mm wider" ch
 | 3D viewer | [three.js](https://threejs.org) with [react-three-fiber](https://github.com/pmndrs/react-three-fiber) | MIT | In use |
 | Slicer | [Kiri:Moto](https://github.com/GridSpace/grid-apps) engine, built from a pinned commit | MIT | In use |
 | Engine option on the owner's Mac | Our fine-tuned model: [Qwen2.5-Coder-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct) with our LoRA adapter, behind the GKod API | Apache-2.0 (base model) | In use (owner only) |
+| Base-model test (6 Dec) | [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507), the [mlx-community 8-bit copy](https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-8bit) | Apache-2.0 | Training (on the Mac) |
 | Training and the model server | [MLX LM](https://github.com/ml-explore/mlx-lm) | MIT | In use (on the Mac) |
 | Search by meaning (API) | [fastembed](https://github.com/qdrant/fastembed) with [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5), [pgvector](https://github.com/pgvector/pgvector) in PostgreSQL | Apache-2.0, MIT, PostgreSQL | In use (local backend) |
 
