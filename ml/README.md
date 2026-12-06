@@ -725,6 +725,41 @@ asked (above). Run 8 changes only the data that likely taught it that, and keeps
   round's candidate for the last full-dev look. Stated sizes still fall: the count edits were not the whole reason, and
   run 7's data is looked at again before any further round.
 
+**Result (6 Dec): stated sizes still fall, and the edits fell back against run 7, so run 8 does not replace run 7.** The
+1,600 practice requests took 2 h 0 min and the practice edits 47 min of running (spread from 04:21 to 17:59: the Mac
+slept on battery).
+
+| Right, of the 400 practice edits | Run 1, step 699 | Run 7, step 414 | Run 8, step 478 |
+|---|---|---|---|
+| All 400 | 294 (73.5%) | **338 (84.5%)** | 316 (79.0%) |
+| Size (80) | 69 | 78 | 75 |
+| Remove (80) | 74 | 79 | 65 |
+| Count (70) | 68 | 70 | 70 |
+| Move (40) | 34 | 40 | 39 |
+| Hole diameter (30) | 23 | 30 | 30 |
+| Scale (50) | 14 | 30 | 26 |
+| Add (50) | 12 | 11 | 11 |
+
+- **Main readings: one of the two holds.** Stated sizes on the 1,600: 97.0% against run 1's 99.0% (only run 1 43, only
+  run 8 11, p 1e-05), a real loss. Practice edits: 316 against run 1's 294 (40 gained, 18 lost, p 0.005), a real gain.
+- **Beside them.** Right part on the 1,600: 393, level with run 1 (392, p 1) and run 7 (384, p 0.55). Practice edits
+  against run 7: 316 against 338 (1 gained, 23 lost, p 3e-06), a real loss. Answers with a wrong hole count: 29 (run 1
+  11, run 7 53), so balancing the count edits halved run 7's problem but did not remove it. Dev-curve: 15 of 50 at the
+  last step (run 1 13), level (`PICK_RULE.md`).
+- **Two new misses, neither in run 1 or run 7.**
+  - *Holes on a pattern.* Of the 33 practice requests for holes on a pattern ("four holes on a 15 x 23 mm pattern"),
+    run 8 writes 20 as one row of holes (`hole_count`, `hole_inset`); runs 1 and 7 write none so. 10 of them are cups,
+    which then use a `width` the cup does not have and do not compile (compiles 99.4%, run 1 100%). No training row of
+    run 7 or run 8 turns a pattern into a row, and no cup row has a row of holes.
+  - *Removals that leave nothing.* 14 of the 80 practice removals keep the part's modules but drop the last statement
+    that draws them, so the answer makes no shape (runs 1 and 7: none). All 14 of run 8's lost removals against run 7
+    are these.
+- **What follows, as named.** Run 8 does not take run 7's place; run 7 stays the edit round's candidate. Run 7's data
+  was looked at again: run 8's rows differ from run 7's only in the count edits (141 to fewer instead of 357) and twice
+  the plain creates, and neither change has a row that shows either new miss. So some of the gap between the two runs
+  may be one training against another, which one training of each cannot separate. No further edit round is planned
+  until the base-model test (run 9) is read.
+
 ## Run 9: the base-model test (built 6 Dec)
 
 Every run so far is the same 1.5B model, and none has beaten run 1 on new parts. Run 9 asks how much of that is the
