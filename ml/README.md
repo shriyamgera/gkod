@@ -782,6 +782,11 @@ model's size: **run 1's exact recipe on a bigger base model**, Qwen3-4B-Instruct
    the 100 rows takes 411 to 440 s (run 1: about 170). Validation loss at step 0 is 1.33, run 1's untrained model 0.65:
    the 4B model is a general one, not a coder, and Qwen3's chat template differs. So the 699 steps take about 15 to 17
    hours. Training started at 18:33.
+6. **Stopped once by the disk guard (6 Dec, 21:12, step 103), resumed from step 100 at 21:16.** A macOS background
+   service (`triald`, which downloads Apple's assets) was writing and deleting about 1.5 GB every 20 s, so free disk swung
+   between 5.2 and 6.9 GB and one check found 4.96 GB. The resumed run stops under 3 GB instead of 5: the rest of the run
+   writes about 0.7 GB. The resume loads the step-100 weights and optimizer state and keeps the same row order, so steps
+   101 to 103 are trained again from the same state.
 
 **Readings, named before training (6 Dec):** run 9's last step (699) against run 1's step 699, on the practice sets.
 
