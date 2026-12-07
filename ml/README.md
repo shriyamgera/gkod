@@ -808,10 +808,17 @@ validation loss 0.0343. On the 1,600 practice requests run 9 made **379 right pa
   10 are plates whose mesh is not closed) and stated sizes 97.6% against 99.0% (only run 9 12, only run 1 34, p 0.002).
 - By family it moves both ways and evens out: plates 36 against 29 and brackets 42 against 39; battery holders 26
   against 33 and shelves 13 against 18.
-- Every run 9 answer starts with an empty `<think></think>` block before the code. The scorer reads the code block,
-  so it changes no score.
-- **What follows, as named:** at this recipe the model's size is not what holds new parts back, so the 1.5B model
-  stays. The practice edits and the dev-curve are read below when they finish.
+- Every run 9 answer starts with an empty `<think></think>` block before the code. Qwen3's chat template puts that
+  block at the start of each training answer, but not in the prompt a test sends, so the model learned to write it.
+  The scorer reads the code block after it, so it changes no score.
+- **The 400 practice edits (16:35): better than run 1, not as good as run 7.** Run 9 made 317 right, run 1 294
+  (only run 9 53, only run 1 30, McNemar p 0.015), run 7 338 (only run 9 15, only run 7 36, p 0.005). Nearly all of
+  the gain is the scale edits, which multiply every size: 37 of 50 against run 1's 14 (run 7 30). It also gains on
+  hole sizes (30 against 23) and moves (39 against 34), and loses on removals (66 against 74) and adds (7 against 12).
+  Compiles 97.5% against 98.8% (p 0.30).
+- **What follows, as named:** the main reading is level, so at this recipe the model's size is not what holds new
+  parts back, and the 1.5B model stays. The edits show what the bigger model does better, sums, and run 7's edit round
+  gets more from the 1.5B model on the same 400 edits. The dev-curve is read below when it finishes.
 - Since 11:55 a batched test scores each answer on a helper thread while the next batch is written
   (`gkod_bench/run.py`): the same answers and records, about 20% faster (10.2 s to 8.0 s an answer). Run 9's test was
   resumed at answer 608, a batch boundary, so its batches are the ones a single run makes.
