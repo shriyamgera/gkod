@@ -799,6 +799,23 @@ model's size: **run 1's exact recipe on a bigger base model**, Qwen3-4B-Instruct
   parts back, and the 1.5B model stays, being faster and small enough to serve here. Either way the 1.5B model stays
   for the in-browser demo.
 
+**Result on the practice requests (7 Dec): level.** Training ended at 10:04 (12 h 49 min with the resume); last
+validation loss 0.0343. On the 1,600 practice requests run 9 made **379 right parts, run 1 392** (23.7% against
+24.5%; only run 9 64, only run 1 77; McNemar p 0.31). The main reading is not met.
+
+- Good part 59.5% against 59.6% (p 0.95); compiles 99.9% against 100.0% (p 0.5); IoU 0.881 against 0.885.
+- A little worse on two beside readings: print checks 99.3% against 99.9% (10 lost, none gained, p 0.002; 6 of the
+  10 are plates whose mesh is not closed) and stated sizes 97.6% against 99.0% (only run 9 12, only run 1 34, p 0.002).
+- By family it moves both ways and evens out: plates 36 against 29 and brackets 42 against 39; battery holders 26
+  against 33 and shelves 13 against 18.
+- Every run 9 answer starts with an empty `<think></think>` block before the code. The scorer reads the code block,
+  so it changes no score.
+- **What follows, as named:** at this recipe the model's size is not what holds new parts back, so the 1.5B model
+  stays. The practice edits and the dev-curve are read below when they finish.
+- Since 11:55 a batched test scores each answer on a helper thread while the next batch is written
+  (`gkod_bench/run.py`): the same answers and records, about 20% faster (10.2 s to 8.0 s an answer). Run 9's test was
+  resumed at answer 608, a batch boundary, so its batches are the ones a single run makes.
+
 ## Run 6: the reader check (built 7 Dec)
 
 Run 6 is the owner's picture-first idea: make a picture of the part, let the visitor approve it, then make the part
