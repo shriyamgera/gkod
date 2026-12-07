@@ -877,6 +877,52 @@ any image model the question is the reader's: **can a small local model that rea
   made with their own Gemini key, and the part is made from the words. Together with Gemini's 29 Nov test, two models
   of different sizes have now made no better part from a picture of the exact right part.
 
+## The last full-dev look: run 7 (8 Dec)
+
+Run 7 won the one reading named for it (the 400 practice edits) and was level on the practice requests, so it took the
+12th and last full-dev look, logged in [PICK_RULE.md](PICK_RULE.md) before it was made: its last step (414) and its best
+on dev-curve (42), each on all 400 dev prompts, one at a time.
+
+| Right, of the 400 dev prompts | Run 1, step 699 | Run 7, step 414 | Run 7, step 42 |
+|---|---|---|---|
+| All 400 | 98 | **107** | 101 |
+| The 350 outside dev-curve | 85 | **93** | 86 |
+| New parts (300) | 27 | 26 | 28 |
+| Edits (100) | 71 | **81** | 73 |
+
+- **Rule 3:** run 7's checkpoint is step 414 (93 against 86 on the 350).
+- **Final-model rule: run 1 stays.** Against run 1, step 414 gets 19 that run 1 misses and misses 10 that run 1 gets
+  (McNemar p 0.136; on the 350, p 0.185). Run 7 is a second round on top of run 1, so it needed p < 0.05.
+- Beside it, reported and never picking: ready to print 87.8% against 82.5% (p 0.008) and edit sizes kept 85% against
+  73% (p 0.004). Run 7's gain is real on the practice edits but too small on 100 dev edits to clear the rule.
+- No full-dev looks are left. The final model is **run 1, step 699**.
+
+## The final test (run once, from 8 Dec)
+
+The test split (400 prompts: 300 new parts, 100 edits) and the real-world set real-1 (200 Thingiverse Customizer parts)
+are read once, with `--final`, by the rows the test rule allows: the final model and the baselines that already have a
+full dev row with the same settings. Logged in [PICK_RULE.md](PICK_RULE.md) before it starts.
+
+| Row on test and real-1 | Its full dev row | Settings |
+|---|---|---|
+| **Run 1, step 699 (the final model)** | `full-dev-run1-insurance-s0000699` | 0-shot, greedy, one prompt at a time |
+| Untrained, 0-shot | `local-qwen2.5-coder-1.5b-instruct-0shot` | the same |
+| Untrained, 3 examples | `local-qwen2.5-coder-1.5b-instruct-3shot` | the 3 fixed training examples |
+| Untrained, 3 examples and 3 found by search | `local-qwen2.5-coder-1.5b-instruct-3shot-rag3` | pgvector, bge-small |
+| Run 1, 3 examples and 3 found by search | `full-dev-run1-insurance-s0000699-3shot-rag3` | the same |
+| Classic model ML-3 | `full-dev-ml3` | `ml/tree` at `d0f2893` |
+| Hybrid 1 (run 1 and ML-3) | `full-dev-hybrid-run1-ml3` | `ml/tree` at `d23037a` |
+| Hybrid 2 (run 1 and ML-4) | `full-dev-hybrid2-run1-ml4` | ML-4 at `72ac266`, hybrid at `7009ea4` |
+
+- **A gate first.** Before the test is opened, each language-model row makes its first 2 dev answers again; they must
+  match its saved answers byte for byte, or nothing runs. The classic model and the hybrids run from git worktrees at
+  the commits that made their dev rows (each was checked on 8 Dec to give the same 400 dev lines), scored by today's
+  scorer (unchanged since `55fe896`).
+- **No Gemini or Claude Code row:** neither has a full dev row with the same settings (Gemini was tried on 50 dev
+  prompts only), so the rule leaves them out.
+- **What the numbers can do:** nothing. They never change the pick, and nothing is trained or tuned after them. A stop
+  part way carries on with the same rows. About 16 hours.
+
 ## The family test (built 5 Dec)
 
 No run has made a single good part of a family it never saw: run 1 gets 0 of the 100 tier 3 prompts of dev, with a mean
