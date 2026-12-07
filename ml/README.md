@@ -799,6 +799,33 @@ model's size: **run 1's exact recipe on a bigger base model**, Qwen3-4B-Instruct
   parts back, and the 1.5B model stays, being faster and small enough to serve here. Either way the 1.5B model stays
   for the in-browser demo.
 
+## Run 6: the reader check (built 7 Dec)
+
+Run 6 is the owner's picture-first idea: make a picture of the part, let the visitor approve it, then make the part
+from the picture and the words, in one step (6a, a model that reads pictures and writes the code) or step by step
+(6b, trace the picture's outline into a sketch). Its best case was tested on 29 Nov: Gemini 3.1 Flash Lite given a
+plain picture of the **exact right part** made the same 6 right parts of 50 as with the words alone (above,
+"Pictures"; research/gkod-picture-test.md). A picture from an image model can only be worse than that one, so before
+any image model the question is the reader's: **can a small local model that reads pictures make use of one?**
+
+1. **Model.** Qwen3-VL-4B-Instruct (Apache-2.0), the mlx-community 8-bit copy (5.1 GB,
+   `ml/scripts/fetch-model.py --model qwen3-vl-4b-instruct-8bit`, sha256 `49313ba7…`), through mlx-vlm 0.8.3 in its own
+   venv (`ml/.venv-vlm`), so the venv every other row uses is untouched. Engine `--engine vlm`
+   ([engines/vlm.py](bench/gkod_bench/engines/vlm.py)): greedy, 1,024 tokens, one prompt at a time, the site's system
+   prompt, the picture after the words in the user turn. Not trained on anything of ours.
+2. **Arms.** The same 50 prompts as the Gemini test (`--subset picture-test`, dev creates outside dev-curve), the same
+   words as that test: **A** text only, **C** the site's words for a create with a picture plus one plain iso picture
+   of the reference part (`--picture reference`, the same renderer, so the same picture bytes).
+3. **Readings, named now.** A 4B model never trained on OpenSCAD will make few right parts, and with 50 prompts few
+   right parts cannot show a margin either way. So the **main reading is the shape**: the overlap (IoU) of C's part
+   with the right part against A's, paired on the 50, sign test p < 0.05 in C's favour. Beside: right part (McNemar),
+   good part, stated sizes, compiles and print checks, each C against A.
+4. **What it decides, named now.** If C wins the main reading, run 6a (our own model that reads pictures, trained on
+   our own renders only) is worth building after the GPU queue. If not, picture first stays a site feature (the
+   visitor approves the look, made with their own Gemini key at run time) and gets no training run.
+5. **Rules kept.** No test or real split; logged in [PICK_RULE.md](PICK_RULE.md) before it runs; it picks nothing.
+   No picture or answer from it goes into training.
+
 ## The family test (built 5 Dec)
 
 No run has made a single good part of a family it never saw: run 1 gets 0 of the 100 tier 3 prompts of dev, with a mean
@@ -1093,7 +1120,7 @@ the split it is read from.
   saved. Unlike the site there is no fallback to another model: a row is one model. A 429, 5xx or network failure is
   sent again after a wait; a wrong key or a model the key cannot use stops the run; a prompt turned down is an answer
   with no code.
-- **Pictures (Gemini only).** A picture row (`--picture reference`) sends every create prompt the way the site sends a
+- **Pictures (Gemini and the vision model).** A picture row (`--picture reference`) sends every create prompt the way the site sends a
   create with a picture (`buildBody` in [app/src/engine/gemini.ts](../app/src/engine/gemini.ts)): the site's words for
   a create with a picture attached (from `gkod batch`, so they cannot drift), as a text part, then the picture as an
   image part; `--picture-views iso,side` sends two pictures in that order (the site sends one). The only source,
@@ -1102,7 +1129,8 @@ the split it is read from.
   the right part, so it is the best case for any picture pipeline, never what a visitor has. Pictures are PNG, 1,024
   pixels across by default (the site's limit), drawn again each run into `results/pictures/` (the renderer gives the
   same bytes for the same part), and each record keeps their paths and sha256. The row keeps the picture settings, so
-  it cannot resume with others. Edits stay text only; few-shot rows and the other engines refuse a picture.
+  it cannot resume with others. Edits stay text only; few-shot rows and the other engines refuse a picture. The vision model (`--engine vlm`, run 6's
+  reader check, below) takes the same pictures as a local file each.
   The picture test (29 Nov) runs on `--subset picture-test`: 50 dev create prompts outside dev-curve, picked by a
   seeded rule (`picture-test-v1`; t1 17, t2 16, t3 17, spread over families like dev-curve's rule, in
   [bench/gkod_bench/subsets.py](bench/gkod_bench/subsets.py)), so dev-curve stays clean for checkpoints;
