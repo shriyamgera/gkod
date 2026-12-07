@@ -252,3 +252,38 @@ def test_a_rag_row_stops_on_a_part_that_is_not_from_train(fake):
 
     with pytest.raises(RagError, match="not a train part"):
         run_row(ScriptedEngine(echo_reference), "ragbad", "dev", shots=3, rag=1, rag_fetch=fetch, **fake)
+
+
+def test_a_batched_engine_gets_the_same_records_with_scoring_on_the_helper(fake):
+    """A batched engine's answers are scored on a helper thread while it writes the next ones: same records, same
+    order of log lines, and a scoring error still stops the run."""
+    plain_log, batched_log = [], []
+    run_row(ScriptedEngine(echo_reference), "plain", "dev", **{**fake, "log": plain_log.append})
+    engine = ScriptedEngine(echo_reference)
+    engine.batch_size = 2
+    run_row(engine, "batched", "dev", **{**fake, "log": batched_log.append})
+    def timeless(x):
+        # compile times (compile.ms and the like) are the only fields that may differ between two runs
+        if isinstance(x, dict):
+            return {k: timeless(v) for k, v in x.items() if k not in ("ms", "score_s")}
+        return x
+
+    keep = lambda r: json.dumps([r["id"], r["status"], r["answer"], r["code"], timeless(r["scores"])], sort_keys=True)  # noqa: E731
+    plain = sorted(map(keep, read_records(fake["results"], "plain", "dev")))
+    batched = sorted(map(keep, read_records(fake["results"], "batched", "dev")))
+    assert plain == batched and len(batched) == 4
+    lines = lambda log: [line.split("] ", 1)[1].rsplit(" (", 1)[0] for line in log if line.startswith("[")]  # noqa: E731
+    assert lines(plain_log) == lines(batched_log)
+
+
+def test_a_scoring_error_on_the_helper_stops_the_run(fake, monkeypatch):
+    import gkod_bench.run as run_module
+
+    def broken(*a, **k):
+        raise RuntimeError("scorer broke")
+
+    monkeypatch.setattr(run_module, "score_answer", broken)
+    engine = ScriptedEngine(echo_reference)
+    engine.batch_size = 2
+    with pytest.raises(RuntimeError, match="scorer broke"):
+        run_row(engine, "broken", "dev", **fake)

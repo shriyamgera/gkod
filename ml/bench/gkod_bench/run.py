@@ -20,7 +20,9 @@ import os
 import shutil
 import subprocess
 import tempfile
+from collections import deque
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -241,51 +243,78 @@ def run_row(
             # an engine that answers several prompts at once (the local engine with --batch) sees what comes next
             engine.prepare([messages[i.id] for i in todo])
 
+        # A batched engine writes its next answers while the last ones are scored: one helper thread scores and saves
+        # them in order, so the answers, scores and log lines are the same as one after the other, only sooner.
+        helper = ThreadPoolExecutor(max_workers=1) if getattr(engine, "batch_size", 1) > 1 else None
+        pending: deque = deque()
+
+        def later(job: Callable[[], None]) -> None:
+            if helper is None:
+                job()
+                return
+            while pending and (pending[0].done() or len(pending) > 2 * engine.batch_size):
+                pending.popleft().result()  # a scoring error stops the run, as it does without the helper
+            pending.append(helper.submit(job))
+
         errors_in_a_row = failures_in_a_row = 0
-        for n, item in enumerate(todo, 1):
-            if shutil.disk_usage(results.parent if not results.exists() else results).free < MIN_FREE_BYTES:
-                log("Stopping: less than 5 GB of disk is free.")
-                break
-            msgs = messages[item.id]
-            answer = engine.answer(msgs)
-            record = {
-                "id": item.id,
-                "row": row,
-                "split": split,
-                "task": item.task,
-                "tier": item.tier,
-                "family": item.family,
-                "held_out_pair": item.row.get("held_out_pair"),
-                "source_tier": item.row.get("source_tier"),
-                "data_sha256": files[file_of(split, item.task)],
-                "prompt": msgs.record(),
-                **({"rag": rag_notes[item.id]} if item.id in rag_notes else {}),
-                "answer": answer.text,
-                "engine_error": answer.error,
-                "engine_meta": answer.meta,
-                "at": datetime.now(UTC).isoformat(timespec="seconds"),
-                "harness": config["harness"],
-            }
-            path = raw_dir(results, row, split) / f"{item.id}.json"
-            if answer.text is None:
-                errors_in_a_row += 1
-                write_json(path, {**record, "status": "error", "timings": {"engine_s": round(answer.seconds, 3)}})
-                log(f"[{n}/{len(todo)}] {item.id} {item.tier}: no answer ({answer.error})")
-                if errors_in_a_row >= max_errors:
-                    log(f"Stopping: {errors_in_a_row} prompts in a row got no answer.")
+        try:
+            for n, item in enumerate(todo, 1):
+                if shutil.disk_usage(results.parent if not results.exists() else results).free < MIN_FREE_BYTES:
+                    log("Stopping: less than 5 GB of disk is free.")
                     break
-                continue
-            errors_in_a_row = 0
-            scores = score_answer(gkod, item.row, item.task, answer.text, slider_ends=slider_ends)
-            code = scores.pop("code")
-            record.update(status="done", code=code, scores=scores, timings={"engine_s": round(answer.seconds, 3), "score_s": scores.pop("score_s")})
-            write_json(path, record)
-            log(_line(n, len(todo), item, scores, answer.seconds) + (f" [{answer.error}]" if answer.error else ""))
-            failures_in_a_row = failures_in_a_row + 1 if answer.error else 0
-            if failures_in_a_row >= max_errors:
-                # every prompt turned down or timed out is more likely the setup than the model: stop and look
-                log(f"Stopping: {failures_in_a_row} prompts in a row were turned down or ran out of time ({answer.error}). Check the engine's settings; they are scored as no code.")
-                break
+                msgs = messages[item.id]
+                answer = engine.answer(msgs)
+                record = {
+                    "id": item.id,
+                    "row": row,
+                    "split": split,
+                    "task": item.task,
+                    "tier": item.tier,
+                    "family": item.family,
+                    "held_out_pair": item.row.get("held_out_pair"),
+                    "source_tier": item.row.get("source_tier"),
+                    "data_sha256": files[file_of(split, item.task)],
+                    "prompt": msgs.record(),
+                    **({"rag": rag_notes[item.id]} if item.id in rag_notes else {}),
+                    "answer": answer.text,
+                    "engine_error": answer.error,
+                    "engine_meta": answer.meta,
+                    "at": datetime.now(UTC).isoformat(timespec="seconds"),
+                    "harness": config["harness"],
+                }
+                path = raw_dir(results, row, split) / f"{item.id}.json"
+                if answer.text is None:
+                    errors_in_a_row += 1
+
+                    def save_error(path=path, record=record, n=n, item=item, answer=answer) -> None:
+                        write_json(path, {**record, "status": "error", "timings": {"engine_s": round(answer.seconds, 3)}})
+                        log(f"[{n}/{len(todo)}] {item.id} {item.tier}: no answer ({answer.error})")
+
+                    later(save_error)
+                    if errors_in_a_row >= max_errors:
+                        log(f"Stopping: {errors_in_a_row} prompts in a row got no answer.")
+                        break
+                    continue
+                errors_in_a_row = 0
+
+                def score_and_save(path=path, record=record, n=n, item=item, answer=answer) -> None:
+                    scores = score_answer(gkod, item.row, item.task, answer.text, slider_ends=slider_ends)
+                    code = scores.pop("code")
+                    record.update(status="done", code=code, scores=scores, timings={"engine_s": round(answer.seconds, 3), "score_s": scores.pop("score_s")})
+                    write_json(path, record)
+                    log(_line(n, len(todo), item, scores, answer.seconds) + (f" [{answer.error}]" if answer.error else ""))
+
+                later(score_and_save)
+                failures_in_a_row = failures_in_a_row + 1 if answer.error else 0
+                if failures_in_a_row >= max_errors:
+                    # every prompt turned down or timed out is more likely the setup than the model: stop and look
+                    log(f"Stopping: {failures_in_a_row} prompts in a row were turned down or ran out of time ({answer.error}). Check the engine's settings; they are scored as no code.")
+                    break
+        finally:
+            if helper is not None:
+                helper.shutdown(wait=True)
+        while pending:
+            pending.popleft().result()
     return write_summary(results, row, split, items, config, files)
 
 
