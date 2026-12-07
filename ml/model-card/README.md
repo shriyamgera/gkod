@@ -75,7 +75,9 @@ wording "Make this part: ...". An edit sends the current code and the change in 
   guessing tops out at about 27% exactly right on simple parts.
 - English requests in the generator's wording, and everyday rewordings of them. Free-form descriptions, photos and
   sketches are outside its training (the site uses Gemini for pictures).
-- No moving parts (hinges, threads). Always check a part before printing it.
+- **A part can print and still be wrong.** For the example request above it makes a hook that prints, but its two
+  screw holes are placed off the back plate (tried 7 Dec, greedy). Look at the part before printing it.
+- No moving parts (hinges, threads).
 
 ## Licence
 
