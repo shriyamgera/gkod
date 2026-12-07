@@ -10,6 +10,10 @@ The 4B model is for the base-model test (PLAN.md, GPU queue item 4). Qwen's own 
 would leave less than the 8 GB that must stay free, and training it needs about 11 GB of the 16 GB memory. So the test
 uses the mlx-community 8-bit copy of that release (4.3 GB, made with mlx-lm's convert; its tokenizer.json is byte for
 byte Qwen's), and LoRA trains on top of the 8-bit weights.
+
+The vision model (qwen3-vl-4b-instruct-8bit) is for run 6's reader check: does a small local model that can see
+make better parts when it also gets a picture of the right part? It runs through mlx-vlm, in its own venv
+(ml/.venv-vlm), so the venv every scored row uses stays as it is.
 """
 
 from __future__ import annotations
@@ -36,6 +40,14 @@ MODELS = {
         "weights_sha256": "a6d98b6b22bd3928f0a9e38aea84c085e678bba1e03d028f21cbf6e0f6ed9f2c",
         "weights_bytes": 4_274_158_989,
         "made_from": "Qwen/Qwen3-4B-Instruct-2507@cdbee75f17c01a7cc42f958dc650907174af0554",
+    },
+    "qwen3-vl-4b-instruct-8bit": {
+        "repo": "mlx-community/Qwen3-VL-4B-Instruct-8bit",
+        "revision": "0943db6e15185b86be368d3cf0704aec740b142b",
+        "license": "Apache-2.0",
+        "weights_sha256": "49313ba7eb04191cb38fff8486ff87436d5fb6dcbb3eb9a32df250b0bef7f60d",
+        "weights_bytes": 5_104_903_807,
+        "made_from": "Qwen/Qwen3-VL-4B-Instruct (mlx-vlm 0.3.4 convert, 8-bit, group size 64)",
     },
 }
 DEFAULT = "qwen2.5-coder-1.5b-instruct"
