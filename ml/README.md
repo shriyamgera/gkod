@@ -818,7 +818,17 @@ validation loss 0.0343. On the 1,600 practice requests run 9 made **379 right pa
   Compiles 97.5% against 98.8% (p 0.30).
 - **What follows, as named:** the main reading is level, so at this recipe the model's size is not what holds new
   parts back, and the 1.5B model stays. The edits show what the bigger model does better, sums, and run 7's edit round
-  gets more from the 1.5B model on the same 400 edits. The dev-curve is read below when it finishes.
+  gets more from the 1.5B model on the same 400 edits.
+- **The dev-curve (22:31):** 7 of 50 at step 0 (the untrained 4B model; the untrained 1.5B also has 7), then 11, 0,
+  11, 12, 14, 13, 13, 12, 13, 14, 14, 13, 15 and 15 at step 699. The last step against run 1's (13): only run 9 2,
+  only run 1 0 (p 0.5), not a real gain; new parts (tier 3) 0 of 12 for both. No full-dev look, as logged.
+- **Step 100 writes no code.** All 50 answers are one tag, `</tool_call>`, over and over until the 1,024-token limit;
+  asked again after the curve, it does the same. Its weights are sound (no NaN, sizes in line with steps 50 and 150,
+  and training went on from them smoothly). The cause is the empty `<think>` block above: the answer's first token
+  is `<think>`, a tag this instruct model never uses, so its output row is much like the other unused tags. At steps
+  50, 100 and 150 the top first token has only 5 to 7% of the chance, with `<think>`, `<tool_call>` and `</tool_call>`
+  close together. Greedy decoding takes `</tool_call>` at step 100 and loops on it; from step 150 `<think>` wins, by
+  a small margin. A later run on this model should take the empty block out of the training answers.
 - Since 11:55 a batched test scores each answer on a helper thread while the next batch is written
   (`gkod_bench/run.py`): the same answers and records, about 20% faster (10.2 s to 8.0 s an answer). Run 9's test was
   resumed at answer 608, a batch boundary, so its batches are the ones a single run makes.
@@ -849,6 +859,23 @@ any image model the question is the reader's: **can a small local model that rea
    visitor approves the look, made with their own Gemini key at run time) and gets no training run.
 5. **Rules kept.** No test or real split; logged in [PICK_RULE.md](PICK_RULE.md) before it runs; it picks nothing.
    No picture or answer from it goes into training.
+
+**Result (7 Dec, 22:32 to 23:30): the picture does not help.**
+
+| On the 50 prompts | A, words only | C, words and a picture of the right part |
+|---|---|---|
+| Shape overlap (IoU), mean | 0.256 | 0.278 |
+| Right part | 1 | 1 |
+| Compiles | 27 | 30 |
+| Print checks | 21 | 21 |
+| Stated sizes match | 7 | 10 |
+
+- **Main reading not met:** C's overlap is higher on 21 prompts and lower on 16 (13 the same), sign test p 0.51. The
+  one right part in each arm is a different prompt (McNemar p 1). Compiles p 0.63, stated sizes p 0.45.
+- The picture costs time: 39 s an answer against 28 s (about 660 more prompt tokens).
+- **What follows, as named:** no run 6a. Picture first stays a site feature: the visitor sees and approves a picture
+  made with their own Gemini key, and the part is made from the words. Together with Gemini's 29 Nov test, two models
+  of different sizes have now made no better part from a picture of the exact right part.
 
 ## The family test (built 5 Dec)
 
