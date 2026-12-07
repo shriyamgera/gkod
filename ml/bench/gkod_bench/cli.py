@@ -10,7 +10,7 @@ from pathlib import Path
 from gkod_bench.data import FROZEN, SplitClosed, check_open, fewshot
 from gkod_bench.paths import LOCAL_MODEL, RESULTS, SETS
 
-ENGINES = ("local", "gemini", "claude-code", "replay")
+ENGINES = ("local", "gemini", "claude-code", "replay", "vlm")
 
 
 def default_row(args: argparse.Namespace) -> str:
@@ -24,6 +24,13 @@ def default_row(args: argparse.Namespace) -> str:
             name += f"-{args.subset}"
         if getattr(args, "temperature", None) is not None:
             name += f"-t{args.temperature:g}"
+        if getattr(args, "picture", None):
+            name += f"-pic-{picture_of(args).name}"
+        return name
+    if args.engine == "vlm":
+        name = f"vlm-{Path(args.model).name}-{args.shots}shot"
+        if getattr(args, "subset", None):
+            name += f"-{args.subset}"
         if getattr(args, "picture", None):
             name += f"-pic-{picture_of(args).name}"
         return name
@@ -50,6 +57,12 @@ def make_engine(args: argparse.Namespace):
 
             return StepsEngine(engine, args.steps)
         return engine
+    if args.engine == "vlm":
+        from gkod_bench.engines.vlm import VisionEngine
+
+        if not args.model:
+            raise SystemExit("--engine vlm needs --model (a vision model folder, e.g. ml/models/qwen3-vl-4b-instruct-8bit).")
+        return VisionEngine(Path(args.model), max_tokens=args.max_tokens)
     if args.engine == "replay":
         from gkod_bench.engines.replay import ReplayEngine
 
@@ -107,7 +120,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--no-slider-ends", action="store_true", help="skip compiling at both ends of every slider")
     r.add_argument("--subset", help="only the prompts of a fixed subset (ml/bench/subsets/<name>.json), e.g. dev-curve, or hidden-families with --split practice")
     r.add_argument("--batch", type=int, default=1, help="local: answer this many prompts at once (greedy only; may differ from one at a time, so rows for picking keep 1)")
-    r.add_argument("--picture", choices=["reference"], help="gemini: send every create with pictures; reference: the reference part drawn plain (the best case)")
+    r.add_argument("--picture", choices=["reference"], help="gemini or vlm: send every create with pictures; reference: the reference part drawn plain (the best case)")
     r.add_argument("--picture-views", default="iso", help="views to send with --picture, in order, e.g. iso or iso,side")
     r.add_argument("--picture-size", type=int, default=1024, help="picture width in pixels with --picture (at most 1024, the site's limit)")
 
