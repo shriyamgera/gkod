@@ -289,8 +289,8 @@ export function StartPage() {
         </h2>
         <p className="start-examples-note muted">
           GKod's fine-tuned model, a 1.5B code model we trained on parts our own generator made, wrote these from the
-          requests shown, none of which it saw in training. On all 400 held-out requests it gets 24.5% exactly right (the
-          untrained model: 10%) and 82.5% ready to print.
+          requests shown, none of which it saw in training. On 400 test requests, scored once at the end, it gets 27.3%
+          exactly right (the untrained model: 13%) and 86.8% ready to print.
         </p>
         <ul className="example-list">
           {modelExamples.map((example) => (
