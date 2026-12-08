@@ -923,6 +923,62 @@ full dev row with the same settings. Logged in [PICK_RULE.md](PICK_RULE.md) befo
 - **What the numbers can do:** nothing. They never change the pick, and nothing is trained or tuned after them. A stop
   part way carries on with the same rows. About 16 hours.
 
+### Result (8 Dec, run once)
+
+It ran from 03:40 to 20:45 (with the stop and the restart logged in PICK_RULE.md) and nothing was changed after. Made
+by [scripts/final-table.py](scripts/final-table.py) from the saved records; the pick does not change: **the final model
+is run 1's step 699.**
+
+| Test split (400: 300 new parts, 100 edits) | Exactly right, dev | **Exactly right, test** | New parts right (300) | Edits right (100) | Ready to print | Compiles | Against run 1 on test: only this row, only run 1, McNemar p |
+|---|---|---|---|---|---|---|---|
+| **Run 1, step 699 (the final model)** | 24.5% | **27.3%** | 42 | 67 | 86.8% | 92.2% | the final model |
+| Untrained, 0-shot | 10.2% | **13.0%** | 0 | 52 | 31.8% | 53.2% | 5, 62, p 1e-13 |
+| Untrained, 3 examples | 12.5% | **16.0%** | 3 | 61 | 66.5% | 81.5% | 6, 51, p 6e-10 |
+| Untrained, 3 examples found by search | 17.5% | **22.0%** | 27 | 61 | 80.0% | 84.2% | 14, 35, p 0.004 |
+| Run 1, 3 examples found by search | 23.2% | **27.0%** | 36 | 72 | 79.0% | 83.5% | 24, 25, p 1.000 |
+| Classic model ML-3 (no language model) | 15.5% | **17.5%** | 37 | 33 | 84.5% | 84.5% | 23, 62, p 3e-05 |
+| Hybrid 1: run 1 + ML-3 | 26.0% | **29.2%** | 42 | 75 | 99.2% | 99.2% | 8, 0, p 0.008 |
+| Hybrid 2: run 1 + ML-4 | 27.8% | **32.5%** | 42 | 88 | 99.2% | 99.2% | 21, 0, p 1e-06 |
+
+- **Training beats every untrained prompt, by a real margin.** Against the best of them, 3 examples found by search,
+  run 1 gets 35 prompts it misses and misses 14 it gets (p 0.004). Against the untrained model with no examples:
+  62 and 5.
+- **Search adds nothing to the trained model** (24 and 25, p 1.0), as on dev.
+- **Both hybrids beat run 1 by a real margin** and lose no prompt: hybrid 1 by 8 (p 0.008), hybrid 2 by 21
+  (p 1e-06), all of it edits (88 of 100 against 67). Hybrid 2 was the second pair tried on dev, so its dev number could
+  have leaned high; the test says the gain is real. Its 99.2% ready to print is the swap (the classic part when run 1's
+  does not print), not better answers.
+- **The classic model** gets more simple new parts right than run 1 (tier 1: 33 against 25) but far fewer edits (33
+  against 67), and knows no part outside its training families.
+- **Test reads a little higher than dev for every row** (2.0 to 4.7 points). The rows are compared on the same 400
+  prompts, so the margins hold; the levels should be read with dev beside them. Most of run 1's rise is new parts: tier 2
+  10 right (dev 3) and tier 3 7 (dev 0). The 7 are all washers, one of the 6 tier 3 families on test that no training
+  row has (dev's 3 gave none): a washer is a flat ring, close to the spacers and grommets it trained on. The other 5 give 0 of 83.
+- **The guess ceiling on test** (worked out after the run, as the rule says): 85 of 300 creates (28.3%; tier 1 29,
+  tier 2 13, tier 3 43, of which 33 kept a true value, so tier 3's leans high). Run 1 gets 42: 25 of tier 1's 29.
+
+| Real-world set real-1 (200 Thingiverse Customizer parts) | **Ready to print** | Compiles | Print checks | Shape overlap, mean | Exactly right | Ready to print against run 1: only this row, only run 1, McNemar p |
+|---|---|---|---|---|---|---|
+| **Run 1, step 699 (the final model)** | **64.0%** | 76.0% | 64.5% | 0.061 | 0 | the final model |
+| Untrained, 0-shot | **17.0%** | 30.0% | 17.0% | 0.016 | 0 | 12, 106, p 6e-20 |
+| Untrained, 3 examples | **37.0%** | 48.5% | 37.0% | 0.038 | 0 | 25, 79, p 1e-07 |
+| Untrained, 3 examples found by search | **51.0%** | 62.0% | 51.0% | 0.049 | 0 | 24, 50, p 0.003 |
+| Run 1, 3 examples found by search | **43.0%** | 50.0% | 43.5% | 0.050 | 0 | 22, 64, p 7e-06 |
+| Classic model ML-3 (no language model) | **100.0%** | 100.0% | 100.0% | 0.094 | 0 | 72, 0, p 4e-22 |
+| Hybrid 1: run 1 + ML-3 | **99.5%** | 100.0% | 100.0% | 0.084 | 0 | 71, 0, p 8e-22 |
+| Hybrid 2: run 1 + ML-4 | **99.5%** | 100.0% | 100.0% | 0.084 | 0 | 71, 0, p 8e-22 |
+
+- **The headline here is ready to print** (it compiles, passes the four print checks and has a named size). Real
+  requests state no sizes and describe parts no generator family covers, so no row makes the exact part (0 of 200 for
+  every row, mean overlap 0.094 at best): ready to print says a printable part came back, not the part asked for.
+- **Training lifts it on real requests:** 64.0% against 17.0% untrained, and against 51.0% for the best untrained
+  prompt (50 and 24, p 0.003).
+- **Search hurts the trained model here:** 43.0% against 64.0% (64 and 22, p 7e-06); on dev it also cost ready to
+  print (72.5% against 82.5%).
+- **The classic model's 100% and the hybrids' 99.5% are by construction:** the classic model always answers with one
+  of its known parts, written by our generator, which always compiles and passes the checks; the hybrids fall back to
+  it. A known part is rarely the asked-for one.
+
 ## The family test (built 5 Dec)
 
 No run has made a single good part of a family it never saw: run 1 gets 0 of the 100 tier 3 prompts of dev, with a mean
