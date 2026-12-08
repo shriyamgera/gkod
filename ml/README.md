@@ -979,6 +979,27 @@ is run 1's step 699.**
   of its known parts, written by our generator, which always compiles and passes the checks; the hybrids fall back to
   it. A known part is rarely the asked-for one.
 
+**Why the final model's test answers miss** (`gkod_bench failures ROW --split test --final`, from the saved records,
+read after the run like the guess ceiling; nothing is fixed from them):
+
+| Test, 400 prompts | Untrained, no examples | Run 1, step 699 |
+|---|---|---|
+| Right | 52 (all edits) | 109 |
+| Did not compile (first miss) | 187 (no code 59, syntax errors 55, no solid 42) | 31 (unknown variable 18) |
+| Print check failures (a part can fail more than one) | overhang 75, flat base 28, too big for the bed 15, not closed 11 | flat base 15, overhang 8, not closed 3 |
+| New sizes (t1): missed only on shape | 0 of 100 | 74 of 100; for 68 the median guess misses too |
+| New feature pairs (t2): missed only on shape | 2 | 55; for 48 the median guess misses too |
+| New families (t3): first miss | compiles 63, checks 28, facts 9 | compiles 24, checks 7, facts 44, shape 18 |
+| Most failed stated facts | width 56, height 45, hole count 41 | height 34, hole count 10, width 10 |
+
+- The same picture as on dev: training fixes the code itself (compile failures 187 to 31), and on the trained families
+  nearly every miss is a part with the right stated sizes where the request leaves other sizes unsaid and a median
+  guess misses too. The gaps are the new families (stated sizes wrong on 44 of 100, heights most) and flat bases.
+- **Time per part** (the MacBook M4, one prompt at a time, greedy): run 1 takes 15.7 s an answer on test (median
+  15.6 s, 422 tokens on average; 1 of 400 reached the 1,024-token cap, the untrained model 60) and 10.9 s on real-1
+  (291 tokens). The classic model takes about 4 ms (measured on dev; its test rows replay saved answers, so their times
+  are not its own).
+
 ## The family test (built 5 Dec)
 
 No run has made a single good part of a family it never saw: run 1 gets 0 of the 100 tier 3 prompts of dev, with a mean
