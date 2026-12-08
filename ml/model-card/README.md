@@ -82,9 +82,11 @@ wording "Make this part: ...". An edit sends the current code and the change in 
 ## Limits
 
 - **Only the part families it trained on** (15: hooks, brackets, cups, trays, plates, clips and others). For families
-  it never saw it makes 0 of 100 exactly right on dev; a part from a new family will usually be a near miss.
+  it never saw it makes 0 of 100 exactly right on dev, and 7 of 100 on test, all of them washers (a flat ring, close
+  to the spacers it trained on); the other five new families on test gave 0 of 83. A part from a new family will
+  usually be a near miss, and on 200 real Thingiverse requests none of its answers is exactly the part asked for.
 - **Sizes a request leaves out are guessed**, as the usual value for that family. Most of the gap to 100% is here:
-  guessing tops out at about 27% exactly right on simple parts.
+  guessing tops out at about 27% exactly right on simple parts (dev; 29% on test).
 - English requests in the generator's wording, and everyday rewordings of them. Free-form descriptions, photos and
   sketches are outside its training (the site uses Gemini for pictures).
 - **A part can print and still be wrong.** For the example request above it makes a hook that prints, but its two
