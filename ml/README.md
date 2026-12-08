@@ -908,8 +908,8 @@ full dev row with the same settings. Logged in [PICK_RULE.md](PICK_RULE.md) befo
 | **Run 1, step 699 (the final model)** | `full-dev-run1-insurance-s0000699` | 0-shot, greedy, one prompt at a time |
 | Untrained, 0-shot | `local-qwen2.5-coder-1.5b-instruct-0shot` | the same |
 | Untrained, 3 examples | `local-qwen2.5-coder-1.5b-instruct-3shot` | the 3 fixed training examples |
-| Untrained, 3 examples and 3 found by search | `local-qwen2.5-coder-1.5b-instruct-3shot-rag3` | pgvector, bge-small |
-| Run 1, 3 examples and 3 found by search | `full-dev-run1-insurance-s0000699-3shot-rag3` | the same |
+| Untrained, 3 examples found by search | `local-qwen2.5-coder-1.5b-instruct-3shot-rag3` | each new part gets the 3 train parts pgvector search finds (bge-small) in place of the fixed 3; edits keep the fixed 3 |
+| Run 1, 3 examples found by search | `full-dev-run1-insurance-s0000699-3shot-rag3` | the same |
 | Classic model ML-3 | `full-dev-ml3` | `ml/tree` at `d0f2893` |
 | Hybrid 1 (run 1 and ML-3) | `full-dev-hybrid-run1-ml3` | `ml/tree` at `d23037a` |
 | Hybrid 2 (run 1 and ML-4) | `full-dev-hybrid2-run1-ml4` | ML-4 at `72ac266`, hybrid at `7009ea4` |
