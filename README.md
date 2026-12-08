@@ -4,6 +4,10 @@ Describe a part in words, a sketch or a photo. GKod writes it as editable code, 
 
 The name is a short form of G-code, the file a 3D printer runs.
 
+![A saved answer of GKod's own model opens with no key, two sizes change by slider, the print checks pass, and the part is sliced for a Kobra 2 Neo](docs/demo.gif)
+
+The built site, recorded by `npm run demo:video` at its real speed ([MP4](docs/demo.mp4)): a battery organizer our own model wrote opens with no key, the socket columns and rows change by slider and recompile in the browser, the print checks pass, and it is sliced for the printer.
+
 ## Status
 
 Updated 8 December 2026. The 12 build days are done, and the final test has been run once, so the model numbers below are final.
