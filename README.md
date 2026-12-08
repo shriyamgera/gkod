@@ -40,7 +40,7 @@ What works today:
 
 The Gemini engine uses **your own free Gemini key**. It stays in your browser: in memory by default, or on your device only if you tick "Remember on this device". It is sent only to Google, in a request header. Parts you make are kept in the browser tab that made them. Gemini's output is shown to you only; it is never used to train the GKod model.
 
-Not built yet: the slicer has no layer preview. The print checks do not yet look at wall thickness or compare the sizes with your words, and the size check measures the part as it is placed, without trying to turn it on the bed. Everything under "How it will work" below is the plan, not the current state.
+Not built yet: the slicer has no layer preview. The print checks do not yet look at wall thickness or compare the sizes with your words, and the size check measures the part as it is placed, without trying to turn it on the bed.
 
 Four feasibility tests were done before the build started. Their code and measured results are in [spikes/](spikes/).
 
@@ -75,7 +75,7 @@ curl http://127.0.0.1:8000/health
 npm run api:down
 ```
 
-Today it loads the generator's `parts.jsonl` files (refusing any row that does not name the generator, version and commit that made it) and answers `/health`, `/parts`, `/parts/{id}` and `/stats`. Embeddings and search come on day 8, and the local model behind the API on day 9. How to load parts, the endpoints and the tests are in [api/README.md](api/README.md).
+It loads the generator's `parts.jsonl` files (refusing any row that does not name the generator, version and commit that made it) and answers `/health`, `/parts`, `/parts/{id}` and `/stats`. `/search` finds the training parts closest in meaning to a request (bge-small embeddings stored in pgvector); the benchmark's search rows take their examples from it. `/make` passes the site's request to our fine-tuned model, and small typed changes to the classic model when it is sure of them. How to load parts, the endpoints and the tests are in [api/README.md](api/README.md).
 
 ## Claude Code engine (on your own Mac)
 
@@ -103,15 +103,45 @@ Most "text to 3D" tools return a fixed mesh. If the hole is 2 mm too small, you 
 
 GKod returns **OpenSCAD code with named sizes**. Saying "make it 10 mm wider" changes one number, and nothing else moves. The same code can be re-opened and edited later.
 
-## How it will work
+## How it works
+
+```mermaid
+flowchart LR
+  you["Your request:<br>words, a sketch or a photo"] --> engine{"Engine"}
+  engine -->|"your own key"| gemini["Gemini"]
+  engine -->|"owner's Mac"| api["GKod API (FastAPI)"]
+  engine -->|"owner's Mac"| bridge["Claude Code bridge"]
+  api --> lora["Our fine-tuned model<br>Qwen2.5-Coder-1.5B + LoRA (MLX)"]
+  api --> edits["Classic model for small edits<br>(scikit-learn)"]
+  api --- db[("PostgreSQL + pgvector<br>parts library")]
+  gemini --> code["OpenSCAD code<br>with named sizes"]
+  lora --> code
+  edits --> code
+  bridge --> code
+  subgraph browser["In your browser"]
+    wasm["OpenSCAD (WebAssembly)<br>in a Web Worker"]
+    viewer["3D viewer and size sliders"]
+    checks["Four print checks"]
+    kiri["Kiri:Moto slicer"]
+    gcode["G-code safety check"]
+    out["G-code file for your printer"]
+  end
+  code --> wasm
+  wasm --> viewer
+  wasm --> checks
+  checks --> kiri
+  kiri --> gcode
+  gcode --> out
+```
 
 1. **You describe the part.** Words, a sketch or a photo.
-2. **A model writes OpenSCAD.** You choose the engine:
-   - **GKod model**: a small open model, fine-tuned for this job on a laptop.
-   - **Your own Gemini key**: kept in your browser, never stored on a server.
-3. **The code compiles in the browser** and appears in a 3D viewer. You change it by typing, or with sliders.
+2. **A model writes OpenSCAD with named sizes.** You choose the engine:
+   - **Your own Gemini key**: kept in your browser, never stored on a server. Photos and sketches go here.
+   - **GKod model** (on the owner's Mac): our small open model, fine-tuned for this job on a laptop, behind the GKod API.
+   - **Claude Code** (on the owner's Mac): through a local bridge, with only GKod's tools.
+3. **The code compiles in your browser** and appears in a 3D viewer. You change it by typing, or with sliders.
 4. **Print checks run on the shape**: closed shape, flat base, overhangs, fits the bed.
-5. **The built-in slicer** produces the printer file, with suggested settings you can accept or ignore.
+5. **The built-in slicer** makes the printer file, and every file is checked before it can be downloaded.
 
 ## The fine-tuned model
 
