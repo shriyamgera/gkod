@@ -30,15 +30,27 @@ Measured by code, never by eye: the answer must compile, pass four print checks 
 sagging overhang), match every size the request states, and overlap the reference part by at least 99% to count as
 **exactly right**. A difference counts only if a paired McNemar test gives p < 0.05.
 
-| 400 held-out dev requests (300 new parts, 100 edits) | Exactly right | Ready to print | Compiles |
+The test set and a real-world set were scored once, on 8 December, after this adapter was picked on the dev set;
+nothing was changed after.
+
+| 400 test requests (300 new parts, 100 edits), run once | Exactly right | Ready to print | Compiles |
 |---|---|---|---|
-| Qwen2.5-Coder-1.5B-Instruct, untrained | 10.2% | 39.8% | 58.8% |
-| **This adapter** | **24.5%** | **82.5%** | **93.5%** |
+| Qwen2.5-Coder-1.5B-Instruct, untrained | 13.0% | 31.8% | 53.2% |
+| The untrained model with 3 examples found by search | 22.0% | 80.0% | 84.2% |
+| **This adapter** | **27.3%** | **86.8%** | **92.2%** |
 
-On 1,600 further practice requests it gets 392 exactly right (24.5%), and 294 of 400 practice edits (73.5%).
+| 200 real Thingiverse Customizer parts, run once | Ready to print | Compiles |
+|---|---|---|
+| Qwen2.5-Coder-1.5B-Instruct, untrained | 17.0% | 30.0% |
+| **This adapter** | **64.0%** | **76.0%** |
 
-**The frozen test set and a 200-part real-world set (Thingiverse Customizer parts) have not been scored yet.** They are
-run once, at the end; until then these are dev numbers, and the dev set was looked at during the project.
+- On test, the adapter beats the untrained model with search examples by a real margin (35 requests gained, 14 lost,
+  p = 0.004). Its exact parts are 42 of 300 new parts and 67 of 100 edits.
+- On the real parts none of its answers is exactly the part asked for: the requests state no sizes and describe parts
+  outside the training families. Ready to print there means a part that prints came back, not the right one.
+- On the 400 dev requests it was picked on: 24.5% exactly right, 82.5% ready to print (untrained 10.2% and 39.8%).
+  Every row scored a little higher on test than on dev. On 1,600 further practice requests it gets 392 exactly right
+  (24.5%), and 294 of 400 practice edits (73.5%).
 
 ## Use
 
