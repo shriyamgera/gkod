@@ -23,6 +23,7 @@
     "check:gcode": "node scripts/check-gcode.mjs",
     "slice:printers": "node scripts/slice-printers.mjs",
     "e2e": "playwright test -c e2e",
+    "demo:video": "node e2e/demo/record-demo.mjs",
     "api:up": "test -f .env || cp .env.example .env; docker compose up -d --build --wait",
     "api:down": "docker compose down"
   },
