@@ -6,15 +6,9 @@ A small Python service (package `gkod_api`) in front of the **parts library** an
 
 - **Keeps the parts library** in PostgreSQL. Plain SQL migrations in [migrations/](migrations/) build it; `python -m gkod_api.migrate` applies each one once.
 - **Loads the generator's output.** `python -m gkod_api.load` reads a `parts.jsonl` file in batches. A row that does not name the generator that made it is refused, so every part in the library can be traced to its source (details below). Loading the same file again adds nothing.
-- **Answers four read-only endpoints**: health, the parts with filters, one part, and counts.
+- **Answers four read-only endpoints**: health, the parts with filters, one part, and counts. Each part carries its split (`gkod_api.split` copies the row's own `split` field into the `split` column).
 - **Searches by meaning** (29 Nov): the requests of the train parts are embedded with BAAI/bge-small-en-v1.5 (fastembed, ONNX Runtime on the CPU) and stored in pgvector; `GET /search` finds the train parts closest to a text. Details below.
 - **Puts our model behind `/make`** (29 Nov): the site sends its own words, the API passes them to the model server on the Mac and returns the answer. Details below.
-
-## What comes later
-
-- **Day 7:** the train, valid and test split is filled in (the `split` column is there already, empty).
-- **Day 8:** embeddings of each request from a small Hugging Face model, stored in the `embedding` column (384 numbers, pgvector), and a search endpoint over them: done on 29 Nov, see "Search by meaning" below.
-- **Day 9:** the fine-tuned GKod model behind the API: done, see "Our model" below.
 
 ## Run it with Docker Compose
 
