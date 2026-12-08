@@ -6,9 +6,9 @@ The name is a short form of G-code, the file a 3D printer runs.
 
 ## Status
 
-Updated 6 December 2026. The 12 build days are done and training experiments continue; this section is updated as each piece lands.
+Updated 8 December 2026. The 12 build days are done, and the final test has been run once, so the model numbers below are final.
 
-**Our own fine-tuned model is working.** On 400 held-out requests it makes exactly the right part 24.5% of the time (the untrained model: 10%) and a part ready to print 82.5% of the time (untrained: 40%). Training continues; the numbers and the method are under [The fine-tuned model](#the-fine-tuned-model). You can open 13 of its saved answers on the live site under "Made by our own model", with no key and no server.
+**Our own fine-tuned model is working.** On 400 test requests scored once at the end, it makes exactly the right part 27.3% of the time (the untrained model: 13.0%) and a part ready to print 86.8% of the time (untrained: 31.8%). On 200 real requests from Thingiverse, 64% of its answers are ready to print (untrained: 17%), but none is exactly the part asked for. The numbers and the method are under [The fine-tuned model](#the-fine-tuned-model). You can open 13 of its saved answers on the live site under "Made by our own model", with no key and no server.
 
 What works today:
 
@@ -118,7 +118,31 @@ GKod returns **OpenSCAD code with named sizes**. Saying "make it 10 mm wider" ch
 - **No model-written training examples.** A seeded generator builds every training part: it picks the features and sizes, writes the code, compiles it and runs the print checks on it. The request text for each part is put together by the same program, from short word lists. Every row records the generator commit and seed. How it works is in [datagen/](datagen/README.md).
 - **Training runs on a MacBook** (M4, 16 GB) with LoRA.
 - **The model:** Qwen2.5-Coder-1.5B-Instruct with a LoRA adapter (rank 16, the last 16 layers), trained with Apple's MLX in about 6 hours per run. How to train and score it is in [ml/](ml/README.md).
-- **Results are measured, not claimed.** Every row below is the same 400 held-out dev requests (300 new parts, 100 edits), scored by code. "Exactly right" is strict: it compiles, passes the four print checks, every stated size is right, and it overlaps the reference part by at least 99%. Which run counts was fixed by a rule written before any training ([ml/PICK_RULE.md](ml/PICK_RULE.md)). A difference counts only if a paired McNemar test gives p < 0.05.
+- **Results are measured, not claimed.** Every answer is scored by code. "Exactly right" is strict: it compiles, passes the four print checks, every stated size is right, and it overlaps the reference part by at least 99%. Which run counts was fixed by a rule written before any training ([ml/PICK_RULE.md](ml/PICK_RULE.md)). A difference counts only if a paired McNemar test gives p < 0.05.
+- **The final test (8 December, run once).** Two sets nothing had been scored on were opened once, after the pick was fixed: a test set of 400 requests from the same generator (300 new parts, 100 edits), and a real-world set of 200 Thingiverse Customizer parts by 172 people. Every row that had a dev row with the same settings was scored. Nothing was changed after.
+
+| Test set, 400 requests, run once | Exactly right | New parts right (of 300) | Edits right (of 100) | Ready to print | Exactly right on dev |
+|---|---|---|---|---|---|
+| Untrained model, no examples | 13.0% | 0 | 52 | 31.8% | 10.2% |
+| Untrained, 3 fixed examples | 16.0% | 3 | 61 | 66.5% | 12.5% |
+| Untrained, 3 examples found by search (pgvector) | 22.0% | 27 | 61 | 80.0% | 17.5% |
+| **Run 1 (the picked model)** | **27.3%** | 42 | 67 | **86.8%** | 24.5% |
+| Run 1 with 3 examples found by search | 27.0% | 36 | 72 | 79.0% | 23.2% |
+| A classic model, no language model | 17.5% | 37 | 33 | 84.5% | 15.5% |
+| Run 1 and the classic model together, first version | 29.2% | 42 | 75 | 99.2% | 26.0% |
+| **Run 1 and the classic model together, second version** | **32.5%** | 42 | 88 | 99.2% | 27.8% |
+
+| Real-world set, 200 Thingiverse parts, run once | Ready to print | Compiles |
+|---|---|---|
+| Untrained model, no examples | 17.0% | 30.0% |
+| Untrained, 3 fixed examples | 37.0% | 48.5% |
+| Untrained, 3 examples found by search | 51.0% | 62.0% |
+| **Run 1 (the picked model)** | **64.0%** | **76.0%** |
+| Run 1 with 3 examples found by search | 43.0% | 50.0% |
+| The classic model, and both pairs | 100%, 99.5%, 99.5% | 100% |
+
+- **What the test says.** Run 1 beats every untrained setup by a real margin on both sets; against the best of them, examples found by search, it gains 35 requests and loses 14 on test (p = 0.004), and 50 and 24 on real parts (p = 0.003). Search adds nothing to the trained model, and on real parts it costs a lot (43% against 64%). Both pairs with the classic model beat run 1 alone by a real margin, all of it edits (the second: 21 gained, 0 lost, p < 0.0001). Every row scored 2 to 5 points higher on test than on dev, so compare rows within a set, not across sets. On real parts no row makes the exact part (0 of 200): the requests state no sizes and ask for parts outside the generator's families, so "ready to print" there means a part that prints came back, not the part asked for. The classic model's 100% is by construction: it always answers with a part it knows. Full tables: [ml/README.md](ml/README.md#the-final-test-run-once-from-8-dec).
+- **The dev set**, the same mix of 400 requests, is where runs were compared during the project, and the pick was made on it:
 
 | Dev set, 400 requests | Exactly right | Ready to print | Compiles |
 |---|---|---|---|
@@ -134,7 +158,7 @@ GKod returns **OpenSCAD code with named sizes**. Saying "make it 10 mm wider" ch
 | **Run 1 and the classic model together** | **27.8%** | 99.0% | 99.0% |
 
 - **What the numbers say.** Training lifts every score, and search helps the untrained model (a real difference, p < 0.0001). Runs 2 and 3 tie with run 1, and run 4's plans did not help (10 fewer right parts, short of a real margin), so run 1 stays the pick. A fifth run that draws the outline first and then the whole part was level on new parts and worse at edits on a 50-request subset (8 right at its end, run 1 has 13), so it was not scored on all 400. All three runs sit near the most that guessing can reach on simple parts: a request leaves some sizes out, and guessing those as the usual value tops out at about 27%. None of them makes an exact part from a family it never trained on (0 of 100), which is where the next runs aim.
-- **Is a language model needed for this?** We tested it. A classic model ([ml/tree](ml/README.md#the-classic-ml-model-mltree-built-3-dec): logistic regressions that pick a structure, sizes or an edit, with our generator writing the code) ties the fine-tuned model on new parts of the kinds both trained on, and knows nothing else. It is better at reading edits ("make the holes 5 mm"). Together, with the classic model taking the edits it can make and the language model everything else, they get 27.8% against 24.5% for the language model alone (15 requests gained, 2 lost, p = 0.002). All of that gain is edits: 83 of 100 right against 71. This was the second version of the pair tried on the dev set, so the number may lean high; the test set decides. "Ready to print" is 99% because the pair swaps in a part that prints when the language model's does not, which does not make it the part you asked for.
+- **Is a language model needed for this?** We tested it. A classic model ([ml/tree](ml/README.md#the-classic-ml-model-mltree-built-3-dec): logistic regressions that pick a structure, sizes or an edit, with our generator writing the code) ties the fine-tuned model on new parts of the kinds both trained on, and knows nothing else. It is better at reading edits ("make the holes 5 mm"). Together, with the classic model taking the edits it can make and the language model everything else, they get 27.8% against 24.5% for the language model alone (15 requests gained, 2 lost, p = 0.002). All of that gain is edits: 83 of 100 right against 71. This was the second version of the pair tried on the dev set, so the number could have leaned high; on the test set the gain held (32.5% against 27.3%, 21 gained and none lost). "Ready to print" is 99% because the pair swaps in a part that prints when the language model's does not, which does not make it the part you asked for.
 - **Later runs, judged on practice sets.** Only one more look at the dev set is allowed before the final test, so later runs are judged on fresh requests the same generator makes from parts no training row came from: 1,600 practice requests and 400 practice edits.
 
 | Practice sets | Right, of 1,600 requests | Right, of 400 edits | Stated sizes right (1,600) |
@@ -149,7 +173,7 @@ GKod returns **OpenSCAD code with named sizes**. Saying "make it 10 mm wider" ch
   - More part families do not help unseen ones: small models trained on 4, 7 and 11 families made 8, 6 and 6 good parts out of 240 requests for 4 hidden families (no real difference), while run 1, which trained on those families, makes 138. A new family helps only its own requests.
   - A bigger base model does not help new parts. Run 9 is run 1's exact recipe and training rows on [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) (an 8-bit copy, to fit in 16 GB of memory). The pass mark, written before training, was more right parts than run 1 on the 1,600 practice requests by a real margin; it made 379 against 392 (p = 0.31). It is better than run 1 at edits (317 against 294, p = 0.015), nearly all of it scalings, where every size is multiplied (37 of 50 against 14), but not as good as run 7. So the 1.5B model stays: as good on new parts, and faster.
   - A picture of the part does not help either. Given a plain picture of the exact right part next to the words, Gemini 3.1 Flash Lite made the same right parts out of 50 as from the words alone, and a small local model that reads pictures (Qwen3-VL-4B) matched the shape no better (overlap 0.278 against 0.256, p = 0.51). A picture made by an image model can only be worse than that one, so no picture-reading model is trained; on the site a picture stays an input for Gemini.
-- **Still to come:** the frozen test set and a 200-part real-world set (Thingiverse parts by 172 people) are scored once, at the end, with the picked model. These dev numbers are not those.
+- **What is still weak.** Parts from families no training row has: on test, 7 of 100 are exactly right, all of them washers, which are close to the spacers it trained on; the other five families gave none. And real requests, which name no sizes and ask for parts outside the generator's families: no row makes the exact part.
 
 ## Built on
 
