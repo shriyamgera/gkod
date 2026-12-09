@@ -201,6 +201,7 @@ def test_the_run10_pick_rule_takes_places_201_to_250_of_the_benchmark_order():
         subsets.choose_run10_pick(items[:240])
 
 
+@pytest.mark.skipif(not (REPO / "data" / "sets" / "v1-practice").exists(), reason="the practice requests are only on the Mac")
 def test_the_committed_run10_files_are_the_first_200_practice_requests_and_the_next_50():
     from gkod_bench.data import load_split
 
