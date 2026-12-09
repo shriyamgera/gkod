@@ -374,8 +374,26 @@ def _steady_base(turned: Mesh, com: np.ndarray, floor_mm: float, max_depth_mm: f
     return None, best
 
 
+def _resting_downs(mesh: Mesh, com: np.ndarray, count: int = 30) -> np.ndarray:
+    """Down directions of the poses the figure can rest in on its own: faces of its convex hull with the centre of
+    mass above them (as tail curl, crayon tip and a foot), the widest margins first."""
+    hull = ConvexHull(mesh.vertices)
+    _, group = np.unique(np.round(hull.equations, 4), axis=0, return_inverse=True)
+    found = []
+    for g in np.unique(group):
+        rows = np.flatnonzero(group == g)
+        n = hull.equations[rows[0], :3]
+        R = rotation_between(n, (0, 0, -1))
+        pts = (mesh.vertices[np.unique(hull.simplices[rows])] @ R.T)[:, :2]
+        margin = _margin((R @ com)[:2], _hull2d(pts), pts)
+        if margin > 0:
+            found.append((margin, n))
+    found.sort(key=lambda t: -t[0])
+    return np.array([n for _, n in found[:count]]).reshape(-1, 3)
+
+
 def best_orientation(mesh: Mesh, directions: int = 40, floor_mm: float = 2.0, shortlist: int = 8,
-                     use_gkod: bool = True, max_depth_mm: float = 3.0) -> tuple[np.ndarray, dict]:
+                     use_gkod: bool = True, max_depth_mm: float = 3.0, resting_poses: bool = True) -> tuple[np.ndarray, dict]:
     """The rotation that leaves the least area to sag, among the mesh as it is, 6 axis turns and `directions` more
     spread over the sphere. Only steady poses count: a flat base cut at most max_depth_mm deep must leave the centre of
     mass at least floor_mm inside it. Every pose is ranked by steep_area; the best few are then measured by GKod's own
@@ -383,7 +401,8 @@ def best_orientation(mesh: Mesh, directions: int = 40, floor_mm: float = 2.0, sh
     from . import gkodcheck
 
     com = mesh.center_mass()
-    downs = np.concatenate([[[0, 0, -1.0]], [[0, 0, 1.0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]], _fibonacci(directions)])
+    downs = np.concatenate([[[0, 0, -1.0]], [[0, 0, 1.0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]], _fibonacci(directions)]
+                           + ([_resting_downs(mesh, com)] if resting_poses else []))
     poses = []
     for d in downs:
         R = rotation_between(d, (0, 0, -1))
