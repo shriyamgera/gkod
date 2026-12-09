@@ -176,6 +176,10 @@ def _duration(seconds: float) -> str:
     return f"{seconds / 60:g} minutes" if seconds >= 120 else f"{seconds:g} seconds"
 
 
+def _memory(mb: float) -> str:
+    return f"{mb / 1024:g} GB" if mb >= 1024 else f"{mb:g} MB"
+
+
 class FigurineJob:
     def __init__(self, runner: "FigurineRunner", words: list[str], picture: bytes, media_type: str, fmt: str) -> None:
         self.runner = runner
@@ -189,6 +193,8 @@ class FigurineJob:
         self.output = self.folder / f"result.{fmt}"
         self.workdir = self.folder / "work"
         self.state = "running"
+        # how the job ended (state and error), shown only once its processes are gone and its folder is tidied
+        self.outcome: tuple[str, dict[str, str] | None] | None = None
         self.step: str | None = None
         self.step_pct = dict.fromkeys(STEP_NAMES, 0.0)
         self.pct = 0.0
@@ -250,8 +256,7 @@ class FigurineJob:
         self.pct = max(self.pct, whole)
 
     def fail(self, problem: str, message: str | None = None) -> None:
-        self.state = "failed"
-        self.error = {"problem": problem, "message": message or MESSAGES[problem]}
+        self.outcome = ("failed", {"problem": problem, "message": message or MESSAGES[problem]})
 
     async def main(self) -> None:
         try:
@@ -262,8 +267,7 @@ class FigurineJob:
                 limit = _duration(self.settings.figurine_timeout_s)
                 self.fail("timeout", f"The figurine took longer than {limit}, so it was stopped. Try again, or try a simpler picture.")
         except asyncio.CancelledError:
-            self.state = "cancelled"
-            self.error = {"problem": "cancelled", "message": MESSAGES["cancelled"]}
+            self.outcome = None
         finally:
             if self.proc:
                 await asyncio.shield(kill_tree(self.proc, self.settings.kill_grace_s))
@@ -306,8 +310,8 @@ class FigurineJob:
             if not stderr.done():
                 stderr.cancel()
         if self.over_memory:
-            gb = f"{self.settings.figurine_max_mb / 1024:g} GB"
-            self.fail("out-of-memory", f"The figurine engine used more than {gb} of memory, so it was stopped. Try a smaller picture.")
+            limit = _memory(self.settings.figurine_max_mb)
+            self.fail("out-of-memory", f"The figurine engine used more than {limit} of memory, so it was stopped. Try a smaller picture.")
             return
         if returncode != 0:
             self.fail("engine-failed")
@@ -317,7 +321,7 @@ class FigurineJob:
             self.fail(problem)
             return
         self.result_bytes = self.output.stat().st_size
-        self.state = "done"
+        self.outcome = ("done", None)
 
     async def _watch_memory(self, proc: asyncio.subprocess.Process) -> None:
         while proc.returncode is None:
@@ -328,15 +332,15 @@ class FigurineJob:
             await asyncio.sleep(self.settings.figurine_poll_s)
 
     def ended_now(self, _: asyncio.Task[None]) -> None:
-        """Runs when the job's task ends, however it ends: frees the slot, tidies up and logs one line."""
-        if self.state == "running":
-            # cancelled before it started, or while it was being stopped
-            self.state = "cancelled"
-            self.error = {"problem": "cancelled", "message": MESSAGES["cancelled"]}
-        self.ended = time.monotonic()
-        if self.state != "done":
+        """Runs when the job's task ends, however it ends, after its processes are gone: tidies up, frees the slot,
+        then shows the outcome, so a page that sees the job ended may start the next one at once."""
+        # no outcome: cancelled, maybe before it even started
+        state, error = self.outcome or ("cancelled", {"problem": "cancelled", "message": MESSAGES["cancelled"]})
+        if state != "done":
             self.remove()
         self.runner.release(self)
+        self.ended = time.monotonic()
+        self.state, self.error = state, error
         self.log()
 
     def log(self) -> None:
