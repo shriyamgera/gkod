@@ -95,7 +95,7 @@ def exact(row: str) -> int:
     return int(data["overall"]["right_part"]["k"])
 
 
-def pick(dry: bool) -> int:
+def pick(dry: bool, checkpoints: tuple[int, ...] = CHECKPOINTS) -> int:
     """Score every checkpoint on run10-pick and return the picked iteration (most exact over both rows; ties later)."""
     choice = OUT / "pick.json"
     if choice.exists():
@@ -103,7 +103,7 @@ def pick(dry: bool) -> int:
         say(f"checkpoint already picked: {picked}")
         return picked
     scores = {}
-    for iteration in CHECKPOINTS:
+    for iteration in checkpoints:
         folder = checkpoint_folder(iteration) if not dry else RUN / "at" / f"{iteration:07d}"
         for kind, extra in (("words", []), ("only", ["--picture-only"])):
             bench(f"run10-pick-c{iteration:07d}-{kind}", folder, ["--subset", "run10-pick", *extra], dry)
@@ -111,12 +111,13 @@ def pick(dry: bool) -> int:
             scores[iteration] = {kind: exact(f"run10-pick-c{iteration:07d}-{kind}") for kind in ("words", "only")}
             say(f"checkpoint {iteration}: {scores[iteration]}")
     if dry:
-        return CHECKPOINTS[-1]
+        return checkpoints[-1]
     # the most exact parts over both rows; on a tie the later checkpoint (max over (total, iteration))
     picked = max(scores, key=lambda it: (scores[it]["words"] + scores[it]["only"], it))
     OUT.mkdir(parents=True, exist_ok=True)
     choice.write_text(json.dumps({
         "rule": "the most exact parts on run10-pick over two rows (picture and words, picture only); a tie goes to the later checkpoint",
+        "checkpoints": list(checkpoints),
         "scores": {str(k): v for k, v in scores.items()},
         "iteration": picked,
         "updates": picked // 8,
@@ -140,10 +141,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--wait", type=Path, help="the training log to wait on before scoring")
     parser.add_argument("--dry-run", action="store_true", help="print the benchmark commands, run nothing")
+    parser.add_argument("--checkpoints", help="iterations to score, comma separated (default: all five); used when a checkpoint is missing")
     args = parser.parse_args()
     if args.wait and not args.dry_run:
         wait_for(args.wait)
-    picked = pick(args.dry_run)
+    checkpoints = tuple(int(x) for x in args.checkpoints.split(",")) if args.checkpoints else CHECKPOINTS
+    picked = pick(args.dry_run, checkpoints)
     readings(picked, args.dry_run)
     say("run 10 scored" if not args.dry_run else "dry run done")
     return 0
