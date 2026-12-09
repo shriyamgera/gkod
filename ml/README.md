@@ -1000,6 +1000,42 @@ read after the run like the guess ceiling; nothing is fixed from them):
   (291 tokens). The classic model takes about 4 ms (measured on dev; its test rows replay saved answers, so their times
   are not its own).
 
+## Run 10: our model reads pictures (from 9 Dec)
+
+The owner asked for our model to see pictures. Run 6's reader check (7 Dec) found that an **untrained** small
+vision model makes no better parts with a picture of the right part; that left run 6a (train one) unbuilt. Run 10
+builds it: the same idea as run 1, on a base model that can see, taught on pictures of our own training parts.
+
+1. **Base.** Qwen3-VL-2B-Instruct (Apache-2.0), the mlx-community bf16 copy (4.3 GB, sha256 `dee5597b…`, revision
+   `c8a67a8`; `ml/scripts/fetch-model.py --model qwen3-vl-2b-instruct-bf16`), through mlx-vlm 0.8.3 (`ml/.venv-vlm`).
+   2B, not the 4B used in run 6, so a training pass fits a working day on this Mac.
+2. **Pictures.** Every training part drawn by the site's renderer, plain (no bed, no grid, no size label, so no text
+   and no scale), iso view, 448 px wide (`ml/scripts/train-pictures.py`). The same style as the benchmark's
+   reference pictures. No picture comes from another model.
+3. **Rows** (`ml/scripts/picture-rows.py`, `data/train-rows/run10-pictures`): one row for each of the 6,000 training
+   parts minus 100 held out for validation; half (by a fixed hash of the part id) send the request words with the
+   picture, half the picture alone, both in the site's own words for a create with a picture; the answer is the
+   part's generator code. Plus run 1's 1,169 edit rows (words only), so it keeps run 1's edits. No row was written by
+   a language model.
+4. **Training.** LoRA on the language model only (the vision tower stays as Qwen made it), answers only, one pass,
+   batch 1 with 8 rows of gradient accumulation, a checkpoint every 100 updates. Settings fixed after a short probe
+   (speed, memory, the loss falls), before any scored look.
+5. **Readings, named now.** On the first 200 practice requests (never trained on), with the reference part's plain
+   picture at 448 px (`--picture reference --picture-size 448`), greedy, one at a time:
+   - **A** run 1, words only (its existing practice answers); **B** untrained Qwen3-VL-2B, picture and words;
+     **C** run 10, picture and words; **D** run 10, picture only; **E** untrained Qwen3-VL-2B, picture only.
+   - **Main: does it see?** D against E: exactly right (McNemar) and the overlap with the right part (IoU, sign test),
+     each p < 0.05 in D's favour.
+   - **Does the picture add to the words?** C against A, exactly right, McNemar p < 0.05. Not expected: the words
+     already state the sizes, and a plain picture carries no scale.
+   - Reported beside: ready to print, compiles, stated sizes, D against A (picture alone against words alone).
+6. **Checkpoint.** Scored on practice requests 201 to 250 (a separate 50, picture and words plus picture only): the
+   checkpoint with the most exact parts over both; a tie goes to the later one. Logged in `ml/PICK_RULE.md` before
+   the first look.
+7. **Limits, said now.** It learns pictures of the 15 kinds of part it trained on, drawn the way our renderer draws
+   them. A photo, a sketch or a cartoon (like the chameleon tried on 9 Dec) is a different picture; that is a later
+   step (sketch-style renders, photos of printed parts), not this run.
+
 ## Our model in the browser (9 Dec)
 
 The "GKod model" engine needs the API and the model server on the owner's Mac, so a visitor could not use our model.
