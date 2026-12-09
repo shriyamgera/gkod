@@ -359,7 +359,7 @@ def _steady_base(turned: Mesh, com: np.ndarray, floor_mm: float, max_depth_mm: f
     zmin = float(turned.vertices[:, 2].min())
     need = max(1.5 * MIN_CONTACT_MM2, 1.5 * MIN_CONTACT_SHARE * float(np.prod(turned.extents[:2])))  # GKod's flat-base rule
     best = -math.inf
-    for depth in (0.6, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0):
+    for depth in (0.05, 0.6, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0):  # 0.05: it already has a flat face down (a cut face)
         if depth > max_depth_mm:
             break
         level = safe_level(turned, zmin + depth)
@@ -895,26 +895,38 @@ def _with_pegs(mesh: Mesh, level: float, spots: dict, peg: Peg) -> Mesh:
 
 
 def _with_sockets(mesh: Mesh, level: float, spots: dict, peg: Peg) -> Mesh:
+    widen = 1 / math.cos(math.pi / peg.segments)  # corners further out, so even the flats keep the full clearance
+    holes = [(spots["peg"], (peg.diameter / 2 + peg.clearance) * widen, peg.length + peg.end_gap),
+             (spots["key"], (peg.key_diameter / 2 + peg.clearance) * widen, peg.key_length + peg.end_gap)]
+    return holes_above(mesh, level, holes, peg.segments)
+
+
+def holes_above(mesh: Mesh, level: float, holes: list, n: int = 48) -> Mesh:
+    """The part of a closed mesh above the level, capped flat, with blind round holes ((cx, cy), corner radius, depth)
+    going up into it from the cut face."""
     part, loops = cut(mesh, level, "above")
     verts = [part.vertices]
     nv = len(part.vertices)
     faces = [part.faces]
-    holes = []
-    n = peg.segments
-    widen = 1 / math.cos(math.pi / n)  # corners further out, so even the flats keep the full clearance
-    for (cx, cy), r, length in ((spots["peg"], peg.diameter / 2, peg.length), (spots["key"], peg.key_diameter / 2, peg.key_length)):
-        rs = (r + peg.clearance) * widen
-        depth = length + peg.end_gap
+    mouths = []
+    for (cx, cy), rs, depth in holes:
         rings = [_ring(cx, cy, rs, rs, level, n), _ring(cx, cy, rs, rs, level + depth, n)]
         idx = [np.arange(nv, nv + n), np.arange(nv + n, nv + 2 * n)]
         centre = nv + 2 * n
         verts += rings + [np.array([[cx, cy, level + depth]])]
         faces += [_band(idx[0], idx[1], outward=False), _fan(centre, idx[1], up=False)]
-        holes.append(idx[0])
+        mouths.append(idx[0])
         nv = centre + 1
     v = np.concatenate(verts)
-    cap = flat_faces(v, [l[::-1] for l in loops] + holes, up=False)
+    cap = flat_faces(v, [l[::-1] for l in loops] + mouths, up=False)
     return Mesh(v, np.concatenate(faces + [cap]))
+
+
+def holes_below(mesh: Mesh, level: float, holes: list, n: int = 48) -> Mesh:
+    """The part below the level with blind holes going down into it from the cut face (holes_above, mirrored)."""
+    flip = np.diag([1.0, -1.0, -1.0])
+    mirrored = [((cx, -cy), rs, depth) for (cx, cy), rs, depth in holes]
+    return holes_above(mesh.transformed(flip), -level, mirrored, n).transformed(flip)
 
 
 # ---------------------------------------------------------------- the whole job
