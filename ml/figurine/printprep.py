@@ -357,6 +357,7 @@ def _steady_base(turned: Mesh, com: np.ndarray, floor_mm: float, max_depth_mm: f
     """The shallowest flat-base cut (up to max_depth_mm) that leaves enough flat area on the bed and the centre of mass
     at least floor_mm inside it: (depth, margin), or (None, best margin seen)."""
     zmin = float(turned.vertices[:, 2].min())
+    need = max(1.5 * MIN_CONTACT_MM2, 1.5 * MIN_CONTACT_SHARE * float(np.prod(turned.extents[:2])))  # GKod's flat-base rule
     best = -math.inf
     for depth in (0.6, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0):
         if depth > max_depth_mm:
@@ -369,7 +370,7 @@ def _steady_base(turned: Mesh, com: np.ndarray, floor_mm: float, max_depth_mm: f
         pts = segs.reshape(-1, 2)
         margin = _margin(com[:2], _hull2d(pts), pts)
         best = max(best, margin)
-        if area >= 1.5 * MIN_CONTACT_MM2 and margin >= floor_mm:
+        if area >= need and margin >= floor_mm:
             return depth, margin
     return None, best
 

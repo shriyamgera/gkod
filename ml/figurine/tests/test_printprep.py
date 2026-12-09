@@ -241,3 +241,5 @@ def test_best_orientation_turns_a_mushroom_onto_its_cap(use_gkod):
     printed = pp.orient_for_print(standing, use_gkod=use_gkod)
     assert mo.is_closed(printed.mesh) and printed.mesh.vertices[:, 2].min() == pytest.approx(0, abs=1e-9)
     assert pp.stability(printed.mesh)["stable"] and pp.steep_area(printed.mesh) < 0.05 * pp.steep_area(standing)
+    footprint = float(np.prod(printed.mesh.extents[:2]))
+    assert bed_area(printed.mesh) >= max(20, 0.01 * footprint)  # GKod's flat-base rule
