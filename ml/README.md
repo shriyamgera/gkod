@@ -1040,6 +1040,10 @@ builds it: the same idea as run 1, on a base model that can see, taught on pictu
    over both; a tie goes to the later one. Logged in `ml/PICK_RULE.md` before the first look.
    `ml/scripts/run10-score.py --wait <training log>` does items 5 and 6 in order once training ends: a folder for
    each checkpoint, the ten pick rows, the choice written to `results/run10/pick.json`, then readings B to E.
+   **10 Dec: paused, resumed, one checkpoint lost.** The owner paused training at iteration 1,200 (9 Dec, 20:39);
+   it resumed from the saved trainer state (optimizer, random state and data position) on 10 Dec. The resumed run
+   counts iterations from 1 and names its saves that way, so it overwrote the 75-update checkpoint; the rule now picks
+   among the other four (150, 225, 300 and 375 updates), logged in `ml/PICK_RULE.md` before any scored look.
 7. **Limits, said now.** It learns pictures of the 15 kinds of part it trained on, drawn the way our renderer draws
    them. A photo, a sketch or a cartoon (like the chameleon tried on 9 Dec) is a different picture; that is a later
    step (sketch-style renders, photos of printed parts), not this run.
