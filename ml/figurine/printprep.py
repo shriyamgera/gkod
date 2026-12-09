@@ -558,18 +558,26 @@ def split_with_peg(mesh: Mesh, z: float | str = "auto", peg: Peg | None = None, 
     return Split(parts, [lower, upper], info, cut_z=level, peg_xy=spots["peg"], key_xy=spots["key"])
 
 
-def _side_by_side(parts: list[Mesh], gap: float) -> list[Mesh]:
-    out, x = [], 0.0
-    widths = [float(p.extents[0]) for p in parts]
-    start = -(sum(widths) + gap * (len(parts) - 1)) / 2
-    x = start
-    for p, w in zip(parts, widths):
-        lo, hi = p.bounds
-        q = p.copy()
-        q.vertices -= np.array([lo[0] - x, (lo[1] + hi[1]) / 2, 0.0])
-        out.append(q)
-        x += w + gap
-    return out
+def _side_by_side(parts: list[Mesh], gap: float, bed=KOBRA_2_NEO_BED) -> list[Mesh]:
+    """Lays the parts out in a row along x or along y, whichever fits the bed (else whichever is smaller)."""
+    layouts = []
+    for axis in (0, 1):
+        other = 1 - axis
+        sizes = [float(p.extents[axis]) for p in parts]
+        pos = -(sum(sizes) + gap * (len(parts) - 1)) / 2
+        out = []
+        for p, s in zip(parts, sizes):
+            lo, hi = p.bounds
+            shift = np.zeros(3)
+            shift[axis] = lo[axis] - pos
+            shift[other] = (lo[other] + hi[other]) / 2
+            q = p.copy()
+            q.vertices -= shift
+            out.append(q)
+            pos += s + gap
+        size = concatenate(out).extents
+        layouts.append((not fits(concatenate(out), bed), float(size[:2].max()), out))
+    return min(layouts, key=lambda t: (t[0], t[1]))[2]
 
 
 def _with_pegs(mesh: Mesh, level: float, spots: dict, peg: Peg) -> Mesh:

@@ -151,7 +151,8 @@ def test_split_gives_two_closed_parts_and_a_peg_that_fits():
     assert bed_area(split.parts[1]) == pytest.approx(neck - sockets, rel=0.03)
     lo0, hi0 = split.parts[0].bounds
     lo1, hi1 = split.parts[1].bounds
-    assert hi0[0] < lo1[0]  # laid out side by side
+    assert hi0[0] < lo1[0] or hi0[1] < lo1[1]  # laid out side by side
+    assert pp.fits(pp.plate(split.parts))
 
 
 def test_split_refuses_a_neck_too_thin_for_the_peg():
