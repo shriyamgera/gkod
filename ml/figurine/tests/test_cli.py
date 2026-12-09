@@ -21,6 +21,8 @@ def test_prep_plinth_writes_stl_and_3mf(tmp_path, capsys):
     assert mo.is_closed(back) and back.extents[2] == pytest.approx(60, abs=1e-3)
     with zipfile.ZipFile(out.with_suffix(".3mf")) as z:
         assert '<model unit="millimeter"' in z.read("3D/3dmodel.model").decode()
+    assert "Anycubic Slicer Next" in (tmp_path / "out" / "fig-supports.txt").read_text()
+    assert report["supports"]["figurine"]["slicer_settings"]
 
 
 def test_prep_split_writes_both_parts(tmp_path, capsys):

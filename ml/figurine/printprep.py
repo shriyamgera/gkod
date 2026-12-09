@@ -562,6 +562,37 @@ def overhang_report(mesh: Mesh, deg: float = OVERHANG_DEG, band_mm: float = 5.0)
     }
 
 
+def support_report(mesh: Mesh, band_mm: float = 5.0, use_gkod: bool = True) -> dict:
+    """What is left to hold up, by height band, and a suggested support setting line for Anycubic Slicer Next.
+    Uses GKod's own overhang check (its 5 mm held-up rule) when Node is here, else every steep face."""
+    from . import gkodcheck
+
+    exact = gkodcheck.check(mesh, band_mm=band_mm) if use_gkod else None
+    if exact is not None:
+        bands, total, method = exact[0]["bands"], exact[0]["sag_area_mm2"], "gkod check (5 mm held-up rule)"
+    else:
+        r = overhang_report(mesh, band_mm=band_mm)
+        bands = [{k: b[k] for k in ("from_mm", "to_mm", "area_mm2")} for b in r["bands"]]
+        total, method = r["area_mm2"], "steep faces (GKod's checks not available)"
+    if total <= 0:
+        line = "Anycubic Slicer Next: supports off; nothing underneath would sag."
+    else:
+        interface = 1 if max(b["area_mm2"] for b in bands) >= 500 else 0
+        line = (
+            "Anycubic Slicer Next, Support: enable support on; type tree(auto); threshold angle 45 deg; "
+            f"top Z distance 0.25 mm (0.3 if hard to remove); support/object XY distance 0.7 mm (0.6-0.8); "
+            f"top interface layers {interface} (0-1){'; a big flat underside, so 1 gives a cleaner face' if interface else ''}."
+        )
+    return {"method": method, "total_mm2": round(float(total), 1), "bands": bands, "slicer_settings": line}
+
+
+def support_text(name: str, report: dict) -> str:
+    rows = [f"{name}: {report['total_mm2']:.0f} mm² would sag without supports ({report['method']})"]
+    rows += [f"  {b['from_mm']:>5.0f} to {b['to_mm']:>3.0f} mm above the bed: {b['area_mm2']:>7.1f} mm²" for b in report["bands"]]
+    rows.append(report["slicer_settings"])
+    return "\n".join(rows) + "\n"
+
+
 # ---------------------------------------------------------------- 5. split with a peg
 
 

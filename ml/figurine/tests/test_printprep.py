@@ -193,6 +193,20 @@ def test_load_and_clean_keeps_the_largest_piece(tmp_path):
     assert mesh.volume == pytest.approx(mo.sphere(10).volume, rel=1e-4)
 
 
+@pytest.mark.parametrize("use_gkod", [False, True])
+def test_support_report_lists_the_cap_band_and_a_settings_line(use_gkod):
+    from .. import gkodcheck
+
+    if use_gkod and not gkodcheck.available():
+        pytest.skip("Node or checks/src is not available")
+    r = pp.support_report(mushroom(), use_gkod=use_gkod)
+    assert r["total_mm2"] > 1000 and r["bands"][0]["from_mm"] == 20
+    line = r["slicer_settings"]
+    assert "tree" in line and "top Z distance 0.25" in line and "XY distance 0.7" in line and "interface layers 1" in line
+    assert "would sag" in pp.support_text("mushroom", r)
+    assert "supports off" in pp.support_report(mo.lathe([5, 5], [0, 20]), use_gkod=use_gkod)["slicer_settings"]
+
+
 @pytest.mark.parametrize("shape", ["oval", "round"])
 def test_plinth_is_sized_to_the_contact_points(shape):
     figure = leaning(mo.capsule(4, 30), 0.6)

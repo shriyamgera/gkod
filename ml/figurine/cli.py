@@ -85,6 +85,11 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
     plate = pp.plate(parts)
     mo.write_stl(plate, args.out)
     mo.write_3mf(parts, args.out.with_suffix(".3mf"), names)
+    supports = {name: pp.support_report(part) for name, part in zip(names, parts)}
+    report["supports"] = supports
+    notes = Path(f"{stem}-supports.txt")
+    notes.write_text("".join(pp.support_text(name, r) for name, r in supports.items()))
+    report["supports_file"] = str(notes)
     report["out"] = {"stl": str(args.out), "3mf": str(args.out.with_suffix(".3mf")),
                      "size_mm": [round(float(x), 2) for x in plate.extents], "fits_kobra_2_neo": pp.fits(plate)}
     closed = all(mo.is_closed(p) for p in parts)
