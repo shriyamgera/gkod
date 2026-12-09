@@ -100,7 +100,7 @@ FIGURINE_COMMAND='/path/to/hy3d/.venv/bin/python /path/to/hy3d/gkod_figurine.py 
   bridge/.venv/bin/python -m gkod_bridge
 ```
 
-`{input}` (the picture), `{output}` (where the mesh goes; its extension says STL or GLB) and `{workdir}` (scratch space, deleted with the job) are filled in for each job. `{input}` and `{output}` are required. The script does the five steps its own way and prints the `STEP` lines. Any open model fits behind it:
+`{input}` (the picture), `{output}` (where the mesh goes; its extension says STL or GLB) and `{workdir}` (scratch space, deleted with the job) are filled in for each job. `{input}` and `{output}` are required. The script does the five steps its own way and prints the `STEP` lines. GKod has its own such script, `ml/figurine/engine.py`: see [How to turn on the figurine engine on the owner's Mac](#how-to-turn-on-the-figurine-engine-on-the-owners-mac). Any open model fits behind it:
 
 | Engine | Runs on the M4? | Licence and what it means for GKod |
 |---|---|---|
@@ -110,6 +110,97 @@ FIGURINE_COMMAND='/path/to/hy3d/.venv/bin/python /path/to/hy3d/gkod_figurine.py 
 | Clean-up | | trimesh (MIT), manifold3d (Apache-2.0). |
 
 For a public version, prefer an MIT or Apache stack end to end. Whatever the engine, figurine meshes are never GKod training data: the training data comes only from GKod's own seeded generator.
+
+## How to turn on the figurine engine on the owner's Mac
+
+`ml/figurine/engine.py` is the glue between the bridge and an image-to-3D model the owner installs outside this repository. For each job it:
+
+1. **cutout**: keeps a PNG that already has a clear background, or cuts the subject out (below); then crops it and centres it on a clear square 1.15 times its size.
+2. **shape** and **surface**: runs the owner's generator command and turns its progress bars into `STEP` lines (a bar named like "diffusion" is the shape; one named like "decode", "volume" or "mesh" is the surface). A generator that prints no progress gets an estimate from the time taken, which stops at 90%.
+3. **cleanup**: the print-ready layer (`ml/figurine/cli.py prep`): keeps the largest piece, scales it to the height, cuts a flat base, then turns it to the steady pose with the least overhang (`--orient auto`), or stands it upright on a plinth.
+4. **check**: GKod's own checks (closed, fits the bed, sits flat, overhangs), through Node as `gkod check` runs them.
+
+It writes the mesh to `{output}` (an STL as the print-ready layer made it, or a GLB by glTF's rules: metres, Y up) and a JSON report beside it (`result.json`: the cut-out, the generator's time, the print-ready layer's report, the check and any warnings). It prints only `STEP` lines. When a step fails it exits with 1 (2 when something is not set up) and writes the reason, with the generator's last lines, to its error output, which the bridge prints in its terminal for the owner. A print check that fails (overhangs, say) is a warning in the report, not a failure: the page runs its own checks anyway. A mesh that is not closed is a failure.
+
+None of the owner's paths are in the repository: everything comes from these environment variables, set in the shell that starts the bridge.
+
+| Variable | What it is | Default |
+|---|---|---|
+| `FIGURINE_COMMAND` | The bridge's engine command (below) | none: figurine jobs are off |
+| `GKOD_FIGURINE_GENERATOR` | The image-to-3D command, with `{image}` (the cut-out PNG) and `{mesh}` (where it writes the mesh); `{workdir}` may be used too | none: the engine exits with 2 |
+| `GKOD_FIGURINE_MESH_EXT` | The file type the generator writes: `stl`, `obj` or `3mf` | `stl` |
+| `GKOD_FIGURINE_CUTOUT` | A cut-out command with `{image}` and `{cutout}`, for pictures without a clear background | rembg in the engine's own Python, if it is there |
+| `GKOD_FIGURINE_MODE` | `flat` (laid in its best print pose) or `plinth` (upright on a 3 mm oval plinth) | `flat` |
+| `GKOD_FIGURINE_ORIENT` | `auto` or `upright` (flat mode only; a plinth is always upright) | `auto` |
+| `GKOD_FIGURINE_UP` | Which axis of the generator's mesh points up: `auto`, `z`, `-z`, `y`, `-y`, `x`, `-x` | `auto` |
+| `GKOD_FIGURINE_HEIGHT` | Height in mm, the plinth included | `95` |
+| `GKOD_FIGURINE_EXPECT_S` | Seconds the generator usually takes, for the estimate when it prints no progress | `150` |
+| `GKOD_FIGURINE_TIMEOUT`, `GKOD_FIGURINE_MAX_MB` | The bridge's time limit and memory guard for the whole job (see Limits) | 900 s, 10240 MB |
+
+`--mode`, `--orient` and `--height` on the engine's command line override the variables of the same name.
+
+### The engine command
+
+Paths with spaces need quotes inside the variable; the bridge splits it like a shell would, but never runs a shell.
+
+```sh
+GKOD="/path/to/gkod"     # this checkout
+export FIGURINE_COMMAND="'$GKOD/ml/.venv/bin/python' '$GKOD/ml/figurine/engine.py' --input {input} --output {output} --workdir {workdir}"
+```
+
+The ml virtualenv already has what the engine needs (numpy, scipy, Pillow); the check step also needs Node 22.18 or later on the `PATH` (without it the report says the check was skipped).
+
+### Generator option 1: Hunyuan3D-2mini (owner-only)
+
+Set up by its own `SETUP.md`, outside this repository. Its `scripts/gen.py` takes:
+
+```sh
+HY="/path/to/hunyuan"    # its code, venv and weights
+export GKOD_FIGURINE_GENERATOR="'$HY/venv/bin/python' '$HY/scripts/gen.py' --model-dir '$HY/models/tencent/Hunyuan3D-2mini/hunyuan3d-dit-v2-mini' --image {image} --out {mesh} --steps 50 --octree 384 --floor 20 --stream-dit --q32"
+export GKOD_FIGURINE_UP=y               # its meshes have Y up
+export GKOD_FIGURINE_EXPECT_S=180
+export DYLD_LIBRARY_PATH=/opt/homebrew/opt/expat/lib   # its Homebrew Python needs this (pyexpat)
+```
+
+- Its `diffusion` bar becomes the shape step and its `decode r…` bars the surface step.
+- It writes its checkpoints (`*.ckpt.pt`, `*.latents.pt`, `*.gen.json`) next to `{mesh}`, in the job's work folder, so they go with the job.
+- It stops itself with exit code 3 when free memory falls under `--floor` percent, and exits with 4 when there is too little to start. The job then fails as `engine-failed`; the bridge's terminal says which.
+- The 10 Dec smoke test (20 steps, octree 256) took 121 s with a training job sharing the GPU. With the GPU free, 50 steps at octree 384 took 143 s and 2.2 GB of GPU memory.
+- The print-ready layer took about 20 s and 0.5 GB (plus Node for the overhang check) on a made-up 300,000-face figure, the size of a Hunyuan mesh.
+
+### Generator option 2: TRELLIS.2 (MLX port; MIT weights, preferred for anything public)
+
+```sh
+export GKOD_FIGURINE_GENERATOR="'/path/to/trellis2/run_one.sh' {image} {mesh}"
+export GKOD_FIGURINE_MESH_EXT=obj       # run_one.sh writes the shape-only mesh as OBJ
+export GKOD_FIGURINE_EXPECT_S=150
+```
+
+- `run_one.sh` refuses to start while an MLX training job runs or when free memory is under 40%, and takes only an RGBA cut-out with real transparency. The engine always gives it one.
+- It prints no progress, so the page sees the estimate.
+- Leave `GKOD_FIGURINE_UP=auto` until a first real run shows which way up its meshes come out.
+
+### The cut-out
+
+- A PNG with a clear background is used as it is (only cropped and centred).
+- Otherwise, with rembg in the engine's own Python, it cuts the subject out with U2-Net. The ml virtualenv does not have rembg, so instead point `GKOD_FIGURINE_CUTOUT` at `ml/figurine/cutout.py` run by a Python that has it, such as the Hunyuan venv:
+
+```sh
+export U2NET_HOME="$HY/u2net"           # the folder that already holds u2net/u2net.onnx, so nothing is downloaded
+export GKOD_FIGURINE_CUTOUT="'$HY/venv/bin/python' '$GKOD/ml/figurine/cutout.py' {image} {cutout}"
+```
+
+- With neither, a picture without a clear background fails at once with a plain message (exit 2).
+
+Then start the bridge from the same shell (`bridge/.venv/bin/python -m gkod_bridge`). `GET /health` shows `"figurine_ready": true` once `FIGURINE_COMMAND`'s program is found.
+
+### Licence notes
+
+- **Hunyuan3D-2** (Tencent Hunyuan 3D 2.0 Community License): for the owner's own prints only. Not licensed in the EU, UK or South Korea. Its outputs must never train or improve any AI model, so Hunyuan meshes are never GKod training data. Never commit its weights or its meshes to this repository, and do not put it behind a public GKod service.
+- **TRELLIS.2**: Microsoft's code and weights are MIT, and the MLX port (`mlx-spatial`) is MIT, so prefer it for anything public. Its bundle also carries Meta's DINOv3 image encoder, under the DINOv3 License (read its redistribution and trade-control terms before any public use).
+- **The TRELLIS bundle's RMBG-2.0 (BRIA, CC BY-NC 4.0, non-commercial) must never run.** Always hand TRELLIS an RGBA cut-out (the engine always does) and never pass `--rmbg-root` (`run_one.sh` does not), so an opaque picture is refused instead of going through RMBG.
+- **Cut-out**: rembg (MIT) with U2-Net (Apache-2.0).
+- Whatever made it, a figurine mesh is never GKod training data.
 
 ## Not in this step
 

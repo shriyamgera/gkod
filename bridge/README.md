@@ -74,7 +74,7 @@ A job never runs without GKod's tools, since Claude Code would then answer witho
 
 ## Figurine jobs (picture to mesh)
 
-The back end of a future Figurine mode; the design is in [docs/figurine-bridge.md](../docs/figurine-bridge.md). The bridge has no model of its own: it runs the owner's engine command (`FIGURINE_COMMAND`, for example a Hunyuan3D-2mini or TRELLIS.2 script), without a shell, in the job's own folder in the work folder.
+The back end of a future Figurine mode; the design is in [docs/figurine-bridge.md](../docs/figurine-bridge.md). The bridge has no model of its own: it runs the owner's engine command (`FIGURINE_COMMAND`, for example a Hunyuan3D-2mini or TRELLIS.2 script), without a shell, in the job's own folder in the work folder. GKod's own engine is [ml/figurine/engine.py](../ml/figurine/engine.py), which wraps the owner's image-to-3D model with the cut-out, the print-ready layer and GKod's checks; how to turn it on is in [the design note](../docs/figurine-bridge.md#how-to-turn-on-the-figurine-engine-on-the-owners-mac).
 
 - `POST /figurine` with `{"image", "format"}` (a JPEG or PNG of at most 4 MB and 64 to 4096 px a side; `stl` or `glb`) answers 202 `{"job_id", ...}` at once. 409 while another figurine job runs (Claude Code jobs have their own slot), 503 without a usable engine.
 - `GET /figurine/{job_id}` gives the state (`running`, `done`, `failed`, `cancelled`), the step and the progress. The engine reports progress with lines such as `STEP shape 40` on its standard output, for the steps `cutout`, `shape`, `surface`, `cleanup` and `check`.
@@ -96,7 +96,7 @@ bridge/.venv/bin/python -m pytest bridge
 
 The tests start the bridge on a free port with a fake `claude` ([tests/fake_claude.py](tests/fake_claude.py)) that prints hand-written stream-json lines, records how it was started and calls no model. They cover pairing, CORS and the preflight, the Host check, bad requests and length limits, the body cap (also for a chunked body), progress steps, the code and Assumptions line, sessions (and that only the bridge's own are continued), each job's own `GKOD_OUT`, pictures, 409 when busy, stop, the time limit (killing a process that ignores SIGTERM, and its child), the page going away, missing or failed GKod tools, and each error message.
 
-The figurine tests use a fake engine ([tests/fake_figurine.py](tests/fake_figurine.py)) that prints `STEP` lines and writes a small STL or GLB. They cover a job from start to mesh, progress, 409 when busy, bad pictures, cancel, the time limit, the memory guard, engine failures, a missing engine, pairing and origins, and paths outside the job folder (malformed ids, an engine that leaves a link to another file).
+The figurine tests use a fake engine ([tests/fake_figurine.py](tests/fake_figurine.py)) that prints `STEP` lines and writes a small STL or GLB. They cover a job from start to mesh, progress, 409 when busy, bad pictures, cancel, the time limit, the memory guard, engine failures, a missing engine, pairing and origins, and paths outside the job folder (malformed ids, an engine that leaves a link to another file). [tests/test_figurine_engine.py](tests/test_figurine_engine.py) runs a job through the real engine with a fake image-to-3D generator; it needs the ml virtualenv (`GKOD_ML_PYTHON`, or `ml/.venv` here or in the main checkout) and is skipped without it.
 
 One test uses the real `claude`, the real GKod tools and the owner's plan, so it only runs when asked. It also checks that the tools' files end up in the job's own folder:
 
