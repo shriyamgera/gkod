@@ -734,6 +734,7 @@ def find_split(mesh: Mesh, peg: Peg | None = None, tilt_deg: float = 25.0, steps
     peg = peg or Peg()
     total_v, total_a = mesh.volume, mesh.area
     ref = total_v ** (2 / 3)
+    bed = float(mesh.vertices[:, 2].min())
     found = []
     for n in _main_directions(mesh, tilt_deg):
         R = rotation_between(n, (0, 0, 1))
@@ -751,6 +752,8 @@ def find_split(mesh: Mesh, peg: Peg | None = None, tilt_deg: float = 25.0, steps
             lower, _ = cut(m, level, "below")
             if _pieces(upper) != 1 or _pieces(lower) != 1:
                 continue
+            if float((upper.vertices @ R)[:, 2].min()) < bed + 1.0:
+                continue  # the upper part must not take the base: the lower part keeps standing on it
             t = upper.triangles() - np.array([0, 0, level])  # cap lies in the plane, so it adds no volume
             v_up = float(np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2])).sum() / 6)
             share = v_up / total_v

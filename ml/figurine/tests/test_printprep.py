@@ -176,6 +176,15 @@ def test_split_search_keeps_a_level_neck_level():
     assert all(mo.is_closed(p) for p in split.parts)
 
 
+def test_split_search_leaves_the_plinth_on_the_lower_part():
+    figure = pp.stand_up(snowman(), 67, mode="plinth", up="z").mesh
+    split = pp.split_with_peg(figure, plane="search")
+    lower, upper = split.assembled
+    assert lower.vertices[:, 2].min() == pytest.approx(0, abs=1e-9)
+    assert upper.vertices[:, 2].min() > 1.0
+    assert pp.stability(split.parts[0])["contact_mm2"] > 0.9 * pp.stability(figure)["contact_mm2"]
+
+
 def test_split_refuses_a_neck_too_thin_for_the_peg():
     with pytest.raises(ValueError):
         pp.split_with_peg(snowman(), z=40.0, peg=pp.Peg(diameter=14))
