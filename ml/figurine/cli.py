@@ -1,0 +1,172 @@
+"""Print-ready figurines from the command line.
+
+  python -m ml.figurine.cli prep in.stl --height 95 --mode plinth --out out.stl [--split auto | --split 60]
+
+Writes out.stl and out.3mf (with --split: both parts side by side, plus out-lower.stl and out-upper.stl) and prints a
+JSON report: what was cleaned, how it was stood up, stability, overhangs by height and whether it fits the bed.
+Exit codes: 0 done, 1 written but a check failed (not closed, does not fit, would tip), 2 wrong options or no result."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from . import gkodcheck
+from . import meshops as mo
+from . import printprep as pp
+
+
+def _parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="python -m ml.figurine.cli", description="Make a figurine mesh print-ready.")
+    sub = p.add_subparsers(dest="command", required=True)
+    prep = sub.add_parser("prep", help="clean, stand up, check and optionally split a figurine")
+    prep.add_argument("input", type=Path, help="STL, OBJ or 3MF")
+    prep.add_argument("--height", type=float, required=True, help="total height in mm, the plinth included")
+    prep.add_argument("--mode", choices=["flat", "tilt", "plinth"], default="flat")
+    prep.add_argument("--up", choices=["auto", *pp.AXES], default="auto", help="which axis of the input points up")
+    prep.add_argument("--base", type=float, default=None, help="how deep to cut the bottom flat, mm (default: found)")
+    prep.add_argument("--plinth", type=float, default=3.0, help="plinth thickness, mm")
+    prep.add_argument("--plinth-shape", choices=["oval", "round"], default="oval")
+    prep.add_argument("--plinth-margin", type=float, default=5.0, help="plinth edge beyond the contact points, mm")
+    prep.add_argument("--max-tilt", type=float, default=40.0, help="tilt mode: most it may turn the figure, degrees")
+    prep.add_argument("--orient", choices=["upright", "auto"], default="upright",
+                      help="auto: turn it to the steady pose with the least overhang to sag (not with --mode plinth)")
+    prep.add_argument("--split", default=None,
+                      help="'auto' (best cut plane for a real neck, tilted or not), 'level' (narrowest level neck) "
+                           "or a level cut height in mm")
+    prep.add_argument("--decompose", type=int, default=0, metavar="N",
+                      help="split into at most N parts that print without supports, joined by pegs or filament pins")
+    prep.add_argument("--columns", action="store_true",
+                      help="with --decompose: printed breakaway columns under whatever still sags")
+    prep.add_argument("--out", type=Path, required=True, help="output STL; a 3MF is written next to it")
+    return p
+
+
+def decompose_job(args: argparse.Namespace, figure: mo.Mesh, report: dict, stem: Path) -> tuple[int, dict]:
+    from . import decompose as dc
+
+    parts, joints = dc.decompose(figure, max_parts=args.decompose)
+    report["joints"] = joints
+    report["parts"] = []
+    plate_items, names = [], []
+    for k, part in enumerate(parts, start=1):
+        flat = dc.printed(part)
+        check = gkodcheck.check(flat, triangles=args.columns)
+        columns = []
+        if args.columns and check and not check[0]["overhang_ok"]:
+            columns = dc.support_columns(flat, np.asarray(check[0]["sag_triangles"], dtype=np.int64))
+        item = mo.concatenate([flat] + columns)
+        path = Path(f"{stem}-part{k}.stl")
+        mo.write_stl(item, path)
+        plate_items.append(item)
+        names.append(f"part {k}")
+        entry = {"file": str(path), "size_mm": [round(float(x), 1) for x in flat.extents], "closed": mo.is_closed(flat),
+                 "pegs": len(part.pegs), "steep_estimate_mm2": round(part.pose[2], 1), "stability": pp.stability(flat),
+                 "support_columns": len(columns)}
+        if check:
+            c = check[0]
+            entry["gkod"] = {k2: c[k2] for k2 in ("closed", "fits", "flat", "overhang_ok", "sag_area_mm2", "overhang_detail")}
+        report["parts"].append(entry)
+    plates = dc.plate_layout(plate_items)
+    report["plates"] = []
+    for k, plate in enumerate(plates, start=1):
+        whole = mo.concatenate(plate)
+        path = Path(f"{stem}-plate{k}.stl") if k > 1 else args.out
+        mo.write_stl(whole, path)
+        mo.write_3mf(plate, path.with_suffix(".3mf"))
+        report["plates"].append({"stl": str(path), "parts": len(plate), "size_mm": [round(float(x), 1) for x in whole.extents],
+                                 "fits_kobra_2_neo": pp.fits(whole)})
+    view = Path(f"{stem}-exploded.stl")
+    mo.write_stl(dc.exploded(parts), view)
+    report["exploded_stl"] = str(view)
+    report["ok"] = bool(all(e.get("gkod", {}).get("overhang_ok", False) and e["closed"] for e in report["parts"]))
+    return (0 if report["ok"] else 1), report
+
+
+def prep(args: argparse.Namespace) -> tuple[int, dict]:
+    mesh, cleaned = pp.load_and_clean(args.input)
+    if not (cleaned["watertight"] and cleaned["winding_consistent"]):
+        return 2, {"error": "the input is not a closed surface, so it cannot be cut and capped", "input": cleaned}
+    # With a split, the plinth goes on the lower part after the cut, so no cut plane has to pass through it.
+    plinth_later = args.split is not None and args.mode == "plinth"
+    trim = 0.3
+    standing = pp.stand_up(mesh, args.height - (args.plinth - trim if plinth_later else 0.0),
+                           mode="flat" if plinth_later else args.mode, up=args.up, base_mm=args.base,
+                           plinth_mm=args.plinth, max_tilt_deg=args.max_tilt, plinth_shape=args.plinth_shape,
+                           plinth_margin_mm=args.plinth_margin)
+    figure = standing.mesh
+    report: dict = {"input": cleaned, "stand_up": standing.info}
+    if args.orient == "auto":
+        if args.mode == "plinth":
+            return 2, {"error": "--orient auto lays the figure in its best print pose; a plinth needs it upright"}
+        before = gkodcheck.check(figure)
+        printed = pp.orient_for_print(figure)
+        figure = printed.mesh
+        after = gkodcheck.check(figure)
+        report["orient"] = printed.info
+        if before and after:
+            report["orient"]["gkod_sag_mm2"] = {"upright": before[0]["sag_area_mm2"], "oriented": after[0]["sag_area_mm2"]}
+    report["stability"] = pp.stability(figure)
+    over = pp.overhang_report(figure)
+    over.pop("steep")
+    report["overhangs"] = over
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    stem = args.out.with_suffix("")
+    if args.decompose:
+        if args.mode == "plinth" or args.split is not None or args.orient == "auto":
+            return 2, {"error": "--decompose picks each part's own pose and cuts; use it with --mode flat or tilt alone"}
+        return decompose_job(args, figure, report, stem)
+    if args.split is None:
+        parts, names = [figure], ["figurine"]
+    else:
+        if args.split == "auto":
+            split = pp.split_with_peg(figure, plane="search")
+        elif args.split == "level":
+            split = pp.split_with_peg(figure, z="auto")
+        else:
+            split = pp.split_with_peg(figure, z=float(args.split))
+        parts, names = split.parts, ["lower", "upper"]
+        report["split"] = split.info
+        if plinth_later:
+            lower, report["split"]["plinth_mm"] = pp.add_plinth(parts[0], args.plinth, args.plinth_margin,
+                                                                 args.plinth_shape, trim)
+            parts = pp._side_by_side([lower, parts[1]], 8.0)
+        report["parts"] = {}
+        for name, part in zip(names, parts):
+            path = Path(f"{stem}-{name}.stl")
+            mo.write_stl(part, path)
+            report["parts"][name] = {"file": str(path), "closed": mo.is_closed(part), "stability": pp.stability(part),
+                                     "size_mm": [round(float(x), 2) for x in part.extents]}
+    plate = pp.plate(parts)
+    mo.write_stl(plate, args.out)
+    mo.write_3mf(parts, args.out.with_suffix(".3mf"), names)
+    supports = {name: pp.support_report(part) for name, part in zip(names, parts)}
+    report["supports"] = supports
+    notes = Path(f"{stem}-supports.txt")
+    notes.write_text("".join(pp.support_text(name, r) for name, r in supports.items()))
+    report["supports_file"] = str(notes)
+    report["out"] = {"stl": str(args.out), "3mf": str(args.out.with_suffix(".3mf")),
+                     "size_mm": [round(float(x), 2) for x in plate.extents], "fits_kobra_2_neo": pp.fits(plate)}
+    closed = all(mo.is_closed(p) for p in parts)
+    steady = all(pp.stability(p)["stable"] for p in parts)
+    report["ok"] = bool(closed and steady and pp.fits(plate))
+    return (0 if report["ok"] else 1), report
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        code, report = prep(args)
+    except (ValueError, OSError) as e:
+        print(json.dumps({"error": str(e)}), file=sys.stderr)
+        return 2
+    print(json.dumps(report, indent=2))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
