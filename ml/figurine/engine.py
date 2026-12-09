@@ -171,7 +171,10 @@ def make_cutout(picture: Path, workdir: Path, command: str | None) -> tuple[Path
             raise StepFailed("The cut-out command's picture has no clear background.")
         info["how"] = "cut out by GKOD_FIGURINE_CUTOUT"
     elif cutout.rembg_available():
-        image = cutout.remove_background(image)
+        try:
+            image = cutout.remove_background(image)
+        except Exception as e:  # rembg and onnxruntime raise many kinds; any of them means no cut-out
+            raise StepFailed(f"rembg could not cut out the picture: {e}") from None
         info["how"] = "cut out by rembg (U2-Net)"
     else:
         raise StepFailed("The picture has no clear background and no cut-out tool is set up: set "
@@ -280,6 +283,7 @@ def run_generator(words: list[str], image: Path, mesh: Path, workdir: Path, expe
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+        proc.stdout.close()
     took = round(time.monotonic() - progress.began, 1)
     if returncode != 0:
         how = f"was stopped by signal {-returncode}" if returncode < 0 else f"stopped with exit code {returncode}"
@@ -324,14 +328,12 @@ def write_glb(mesh: mo.Mesh, path: Path) -> None:
     path.write_bytes(b"glTF" + struct.pack("<II", 2, 12 + len(chunks)) + chunks)
 
 
-def write_output(prepped: Path, output: Path) -> mo.Mesh:
+def write_output(mesh: mo.Mesh, prepped: Path, output: Path) -> None:
     """The print-ready mesh at the output path, as a plain file: the STL as cli.prep wrote it, or a GLB."""
-    mesh = mo.weld(mo.read_triangles(prepped))
     if output.suffix.lower() == ".glb":
         write_glb(mesh, output)
     else:
         shutil.copyfile(prepped, output)
-    return mesh
 
 
 # ---------------------------------------------------------------- the job
@@ -404,8 +406,9 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
 
     began = time.monotonic()
     emit("check", 0)
-    mesh = write_output(prepped, output)
-    closed = mo.is_closed(mesh)
+    mesh = mo.weld(mo.read_triangles(prepped))
+    if not mo.is_closed(mesh):
+        raise StepFailed("The print-ready mesh is not a closed surface, so it would not slice.")
     check: dict
     try:
         found = gkodcheck.check(mesh)
@@ -416,13 +419,12 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
             check = {"skipped": "GKod's checks need Node 22.18 or later and the repository's checks/src folder"}
         else:
             check = {k: found[0][k] for k in ("closed", "fits", "flat", "overhang_ok", "sag_area_mm2") if k in found[0]}
+    write_output(mesh, prepped, output)
     emit("check", 100)
     times["check"] = time.monotonic() - began
-    if not closed:
-        raise StepFailed("The print-ready mesh is not a closed surface, so it would not slice.")
     report["check"] = check
     report["output"] = {"file": output.name, "format": output.suffix.lower().lstrip("."), "bytes": output.stat().st_size,
-                        "faces": int(len(mesh.faces)), "closed": closed,
+                        "faces": int(len(mesh.faces)), "closed": True,
                         "size_mm": [round(float(x), 1) for x in mesh.extents]}
     report["warnings"] = [text for ok, text in (
         (prep.get("ok", False), "the print-ready layer's own checks did not all pass (see prep)"),
