@@ -13,7 +13,8 @@ byte Qwen's), and LoRA trains on top of the 8-bit weights.
 
 The vision model (qwen3-vl-4b-instruct-8bit) is for run 6's reader check: does a small local model that can see
 make better parts when it also gets a picture of the right part? It runs through mlx-vlm, in its own venv
-(ml/.venv-vlm), so the venv every scored row uses stays as it is.
+(ml/.venv-vlm), so the venv every scored row uses stays as it is. The 2B vision model (qwen3-vl-2b-instruct-bf16) is
+the base for run 10, which trains our model to read pictures of parts.
 """
 
 from __future__ import annotations
@@ -48,6 +49,14 @@ MODELS = {
         "weights_sha256": "49313ba7eb04191cb38fff8486ff87436d5fb6dcbb3eb9a32df250b0bef7f60d",
         "weights_bytes": 5_104_903_807,
         "made_from": "Qwen/Qwen3-VL-4B-Instruct (mlx-vlm 0.3.4 convert, 8-bit, group size 64)",
+    },
+    "qwen3-vl-2b-instruct-bf16": {
+        "repo": "mlx-community/Qwen3-VL-2B-Instruct-bf16",
+        "revision": "c8a67a84327484ba87f5ec4f8fb927cdafd791aa",
+        "license": "Apache-2.0",
+        "weights_sha256": "dee5597bd93e1b639729d85369ebe941e64030cfb7c5f3bd28d8643173ef6248",
+        "weights_bytes": 4_255_139_955,
+        "made_from": "Qwen/Qwen3-VL-2B-Instruct (bf16, mlx-vlm convert)",
     },
 }
 DEFAULT = "qwen2.5-coder-1.5b-instruct"
