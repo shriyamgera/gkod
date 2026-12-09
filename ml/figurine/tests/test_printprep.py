@@ -170,3 +170,18 @@ def test_load_and_clean_keeps_the_largest_piece(tmp_path):
     assert report["pieces"] == 2 and report["dropped_pieces"] == 1
     assert report["watertight"] and report["winding_consistent"] and report["turned_faces"] > 0
     assert mesh.volume == pytest.approx(mo.sphere(10).volume, rel=1e-4)
+
+
+@pytest.mark.parametrize("use_gkod", [False, True])
+def test_best_orientation_turns_a_mushroom_onto_its_cap(use_gkod):
+    from .. import gkodcheck
+
+    if use_gkod and not gkodcheck.available():
+        pytest.skip("Node or checks/src is not available")
+    standing = pp.stand_up(mushroom(), 28, mode="flat", up="z").mesh
+    R, info = pp.best_orientation(standing, use_gkod=use_gkod)
+    assert info["as_is_mm2"] > 1000 and info["best_mm2"] < 0.05 * info["as_is_mm2"]
+    assert (R @ np.array([0, 0, 1.0]))[2] < -0.99  # upside down, on the flat top of the cap
+    printed = pp.orient_for_print(standing, use_gkod=use_gkod)
+    assert mo.is_closed(printed.mesh) and printed.mesh.vertices[:, 2].min() == pytest.approx(0, abs=1e-9)
+    assert pp.stability(printed.mesh)["stable"] and pp.steep_area(printed.mesh) < 0.05 * pp.steep_area(standing)

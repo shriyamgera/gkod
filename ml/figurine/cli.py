@@ -13,6 +13,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import gkodcheck
 from . import meshops as mo
 from . import printprep as pp
 
@@ -28,6 +29,8 @@ def _parser() -> argparse.ArgumentParser:
     prep.add_argument("--base", type=float, default=None, help="how deep to cut the bottom flat, mm (default: found)")
     prep.add_argument("--plinth", type=float, default=3.0, help="plinth thickness, mm")
     prep.add_argument("--max-tilt", type=float, default=40.0, help="tilt mode: most it may turn the figure, degrees")
+    prep.add_argument("--orient", choices=["upright", "auto"], default="upright",
+                      help="auto: turn it to the steady pose with the least overhang to sag (not with --mode plinth)")
     prep.add_argument("--split", default=None, help="'auto' (the narrowest neck) or a cut height in mm")
     prep.add_argument("--out", type=Path, required=True, help="output STL; a 3MF is written next to it")
     return p
@@ -40,7 +43,18 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
     standing = pp.stand_up(mesh, args.height, mode=args.mode, up=args.up, base_mm=args.base,
                            plinth_mm=args.plinth, max_tilt_deg=args.max_tilt)
     figure = standing.mesh
-    report: dict = {"input": cleaned, "stand_up": standing.info, "stability": pp.stability(figure)}
+    report: dict = {"input": cleaned, "stand_up": standing.info}
+    if args.orient == "auto":
+        if args.mode == "plinth":
+            return 2, {"error": "--orient auto lays the figure in its best print pose; a plinth needs it upright"}
+        before = gkodcheck.check(figure)
+        printed = pp.orient_for_print(figure)
+        figure = printed.mesh
+        after = gkodcheck.check(figure)
+        report["orient"] = printed.info
+        if before and after:
+            report["orient"]["gkod_sag_mm2"] = {"upright": before[0]["sag_area_mm2"], "oriented": after[0]["sag_area_mm2"]}
+    report["stability"] = pp.stability(figure)
     over = pp.overhang_report(figure)
     over.pop("steep")
     report["overhangs"] = over

@@ -330,6 +330,90 @@ def stand_up(
     return Standing(result, info)
 
 
+def _fibonacci(n: int) -> np.ndarray:
+    """n directions spread evenly over the sphere."""
+    k = np.arange(n) + 0.5
+    phi = np.arccos(1 - 2 * k / n)
+    theta = np.pi * (1 + 5**0.5) * k
+    return np.stack([np.cos(theta) * np.sin(phi), np.sin(theta) * np.sin(phi), np.cos(phi)], 1)
+
+
+def steep_area(mesh: Mesh, rotation: np.ndarray | None = None, deg: float = OVERHANG_DEG) -> float:
+    """Area seen from below (mm²) of the faces steeper than deg, not counting those within 1 mm of the bed: GKod's face
+    rule without its 5 mm held-up allowance, so an upper bound on what `gkod check` reports. Fast, numpy only."""
+    normals, areas = mesh.face_normals()
+    r = np.eye(3) if rotation is None else np.asarray(rotation)
+    z = mesh.vertices @ r[2]
+    nz = normals @ r[2]
+    resting = z[mesh.faces].max(1) <= z.min() + NEAR_BED_MM
+    limit = -math.sin(math.radians(min(90.0, deg + OVERHANG_TOLERANCE_DEG)))
+    steep = (nz < limit) & (areas > 0) & ~resting
+    return float((areas[steep] * -nz[steep]).sum())
+
+
+def best_orientation(mesh: Mesh, directions: int = 40, floor_mm: float = 2.0, shortlist: int = 8,
+                     use_gkod: bool = True) -> tuple[np.ndarray, dict]:
+    """The rotation that leaves the least area to sag, among the mesh as it is, 6 axis turns and `directions` more
+    spread over the sphere. Only poses where the centre of mass stands at least floor_mm inside the section 1.5 mm
+    above the bed count. Every pose is ranked by steep_area; the best few are then measured by GKod's own overhang
+    check (with its 5 mm held-up rule) when Node is here, so the numbers match `gkod check`."""
+    from . import gkodcheck
+
+    com = mesh.center_mass()
+    downs = np.concatenate([[[0, 0, -1.0]], [[0, 0, 1.0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]], _fibonacci(directions)])
+    poses = []
+    for d in downs:
+        R = rotation_between(d, (0, 0, -1))
+        turned = mesh.transformed(R)
+        level = safe_level(turned, float(turned.vertices[:, 2].min()) + 1.5)
+        segs = section_segments(turned, level).reshape(-1, 2)
+        margin = _margin((R @ com)[:2], _hull2d(segs), segs) if len(segs) else -math.inf
+        poses.append({"R": R, "down": d, "estimate": steep_area(mesh, R), "margin": margin})
+    steady = sorted([p for p in poses[1:] if p["margin"] >= floor_mm], key=lambda p: p["estimate"])
+    short = [poses[0]] + steady[:shortlist]
+    exact = gkodcheck.check(mesh, [p["R"] for p in short]) if use_gkod else None
+    if exact is not None:
+        scores, method = [e["sag_area_mm2"] for e in exact], "gkod check (5 mm held-up rule)"
+    else:
+        scores, method = [p["estimate"] for p in short], "steep faces (GKod's checks not available)"
+    allowed = [i for i in range(len(short)) if i > 0 or short[0]["margin"] >= floor_mm]
+    best = min(allowed, key=lambda i: scores[i]) if allowed else 0
+    pick = short[best]
+    return pick["R"], {
+        "method": method,
+        "as_is_mm2": round(scores[0], 1),
+        "best_mm2": round(scores[best], 1),
+        "turned_deg": round(math.degrees(math.acos(max(-1.0, min(1.0, -float(pick["down"][2]))))), 1),
+        "down_was": [round(float(x), 3) for x in pick["down"]],
+        "poses_tried": len(poses),
+        "steady_poses": len(steady),
+        "margin_mm": round(float(pick["margin"]), 2),
+    }
+
+
+def _cut_flat(mesh: Mesh, depth: float) -> Mesh:
+    """Cuts the bottom depth mm off, caps it flat at z = 0 and centres the footprint on x = y = 0."""
+    level = safe_level(mesh, float(mesh.vertices[:, 2].min()) + depth)
+    part, loops = cut(mesh, level, "above")
+    part.vertices[:, 2] -= level
+    out = Mesh(part.vertices, np.concatenate([part.faces, flat_faces(part.vertices, [l[::-1] for l in loops], up=False)]))
+    lo, hi = out.bounds
+    out.vertices[:, :2] -= (lo[:2] + hi[:2]) / 2
+    return out
+
+
+def orient_for_print(mesh: Mesh, floor_mm: float = 2.0, directions: int = 40, use_gkod: bool = True) -> Standing:
+    """Turns a closed figure (in mm) to the steady pose with the least area to sag, then cuts a flat base there."""
+    R, info = best_orientation(mesh, directions=directions, floor_mm=floor_mm, use_gkod=use_gkod)
+    turned = mesh.transformed(R)
+    turned.vertices[:, 2] -= turned.vertices[:, 2].min()
+    depth = _base_depth(turned, need_steady=True)
+    out = _cut_flat(turned, depth)
+    info.update({"rotation": np.round(R, 6).tolist(), "base_cut_mm": depth, "size_mm": [round(float(x), 2) for x in out.extents],
+                 "closed": is_closed(out)})
+    return Standing(out, info)
+
+
 def _on_plinth(part: Mesh, loops: list[np.ndarray], thickness: float, margin: float, info: dict) -> Mesh:
     """Sets the cut figure on an oval base: the base's top face has the figure's cut loops as holes,
     so the two are one closed solid."""
