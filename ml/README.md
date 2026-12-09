@@ -1018,8 +1018,13 @@ builds it: the same idea as run 1, on a base model that can see, taught on pictu
    part's generator code. Plus run 1's 1,169 edit rows (words only), so it keeps run 1's edits. No row was written by
    a language model.
 4. **Training.** LoRA on the language model only (the vision tower stays as Qwen made it), answers only, one pass,
-   batch 1 with 8 rows of gradient accumulation, a checkpoint every 100 updates. Settings fixed after a short probe
-   (speed, memory, the loss falls), before any scored look.
+   batch 1 with 8 rows of gradient accumulation. **The probe (9 Dec, 48 rows): 12 s a row (85 tokens a second), 8.3 GB
+   peak, validation loss 0.77 after 6 updates.** A pass over all 7,069 rows would take about 24 hours, so the run uses
+   a fixed subset, chosen before any scored look: 2,400 picture rows (1,200 with words, 1,200 picture only, by the
+   same hash) and 600 of run 1's edit rows (a fixed shuffle), 3,000 rows in all (`picture-rows.py --picture-limit 2400
+   --edit-limit 600`, train sha256 `18eda8bd…`), about 10 hours. LoRA rank 16, alpha 32, dropout 0.05, learning rate
+   1e-4 with 20 warm-up updates and a cosine decay, rows up to 2,048 tokens, gradient checkpointing; 375 updates, a
+   checkpoint every 75 (every 600 rows).
 5. **Readings, named now.** On the first 200 practice requests (never trained on), with the reference part's plain
    picture at 448 px (`--picture reference --picture-size 448`), greedy, one at a time:
    - **A** run 1, words only (its existing practice answers); **B** untrained Qwen3-VL-2B, picture and words;
@@ -1029,7 +1034,7 @@ builds it: the same idea as run 1, on a base model that can see, taught on pictu
    - **Does the picture add to the words?** C against A, exactly right, McNemar p < 0.05. Not expected: the words
      already state the sizes, and a plain picture carries no scale.
    - Reported beside: ready to print, compiles, stated sizes, D against A (picture alone against words alone).
-6. **Checkpoint.** Scored on practice requests 201 to 250 (a separate 50, picture and words plus picture only): the
+6. **Checkpoint.** Of the five (75, 150, 225, 300 and 375 updates), scored on practice requests 201 to 250 (a separate 50, picture and words plus picture only): the
    checkpoint with the most exact parts over both; a tie goes to the later one. Logged in `ml/PICK_RULE.md` before
    the first look.
 7. **Limits, said now.** It learns pictures of the 15 kinds of part it trained on, drawn the way our renderer draws

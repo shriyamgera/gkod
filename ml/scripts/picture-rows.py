@@ -46,6 +46,8 @@ def main() -> int:
     p.add_argument("--edits", default="data/train-rows/run1-insurance/train.jsonl")
     p.add_argument("--out", default="data/train-rows/run10-pictures")
     p.add_argument("--valid", type=int, default=100)
+    p.add_argument("--picture-limit", type=int, help="keep this many picture rows (half with words, half picture only), by the same hash")
+    p.add_argument("--edit-limit", type=int, help="keep this many of run 1's edit rows, by a fixed shuffle")
     args = p.parse_args()
 
     parts_file = REPO / args.parts
@@ -89,6 +91,15 @@ def main() -> int:
     if any(r["messages"][0]["content"] != next(iter(systems)) for r in edit_rows):
         raise SystemExit("run 1's edit rows have another system prompt")
 
+    if args.picture_limit:
+        # the same hash order as the split above; as many with words as without
+        ranked = sorted(zip([x["id"] for x in parts if x["id"] not in valid_ids], picture_rows), key=lambda z: bucket(z[0]))
+        with_words = [r for _, r in ranked if r["messages"][1]["content"].startswith("Make this part:")][: args.picture_limit // 2]
+        alone = [r for _, r in ranked if not r["messages"][1]["content"].startswith("Make this part:")][: args.picture_limit - len(with_words)]
+        picture_rows = with_words + alone
+    if args.edit_limit:
+        random.Random(SALT + ":edits").shuffle(edit_rows)
+        edit_rows = edit_rows[: args.edit_limit]
     train = picture_rows + edit_rows
     random.Random(SALT).shuffle(train)
     out = REPO / args.out
@@ -105,6 +116,8 @@ def main() -> int:
         "edits_file": args.edits,
         "edits_sha256": sha256(REPO / args.edits),
         "system_sha256": hashlib.sha256(next(iter(systems)).encode()).hexdigest(),
+        "picture_limit": args.picture_limit,
+        "edit_limit": args.edit_limit,
         "train_rows": len(train),
         "picture_rows": len(picture_rows),
         "picture_with_words": words,
