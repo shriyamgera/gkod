@@ -33,7 +33,9 @@ def _parser() -> argparse.ArgumentParser:
     prep.add_argument("--max-tilt", type=float, default=40.0, help="tilt mode: most it may turn the figure, degrees")
     prep.add_argument("--orient", choices=["upright", "auto"], default="upright",
                       help="auto: turn it to the steady pose with the least overhang to sag (not with --mode plinth)")
-    prep.add_argument("--split", default=None, help="'auto' (the narrowest neck) or a cut height in mm")
+    prep.add_argument("--split", default=None,
+                      help="'auto' (best cut plane for a real neck, tilted or not), 'level' (narrowest level neck) "
+                           "or a level cut height in mm")
     prep.add_argument("--out", type=Path, required=True, help="output STL; a 3MF is written next to it")
     return p
 
@@ -66,7 +68,12 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
     if args.split is None:
         parts, names = [figure], ["figurine"]
     else:
-        split = pp.split_with_peg(figure, z="auto" if args.split == "auto" else float(args.split))
+        if args.split == "auto":
+            split = pp.split_with_peg(figure, plane="search")
+        elif args.split == "level":
+            split = pp.split_with_peg(figure, z="auto")
+        else:
+            split = pp.split_with_peg(figure, z=float(args.split))
         parts, names = split.parts, ["lower", "upper"]
         report["split"] = split.info
         report["parts"] = {}

@@ -155,6 +155,27 @@ def test_split_gives_two_closed_parts_and_a_peg_that_fits():
     assert pp.fits(pp.plate(split.parts))
 
 
+def test_split_search_finds_a_sideways_neck():
+    lying = snowman().transformed(pp.rotation_between((0, 0, 1), (1, 0, 0)))
+    figure = pp.stand_up(lying, 30, mode="flat", up="z").mesh
+    split = pp.split_with_peg(figure, plane="search")
+    normal = np.array(split.info["plane_normal"])
+    assert abs(normal[0]) > 0.9  # square to the body's long axis, not a level cut
+    lower, upper = split.assembled
+    assert all(mo.is_closed(p) and len(mo.split_pieces(p)) == 1 for p in split.parts + split.assembled)
+    assert 0.1 < split.info["head_share"] < 0.4
+    head_x = upper.vertices[:, 0].mean() * np.sign(normal[0])
+    body_x = lower.vertices[:, 0].mean() * np.sign(normal[0])
+    assert head_x > body_x  # the upper part is the head end
+    assert pp.stability(split.parts[1])["stable"]  # the head stands on its cut face
+
+
+def test_split_search_keeps_a_level_neck_level():
+    split = pp.split_with_peg(snowman(), plane="search")
+    assert split.info["plane_normal"][2] > 0.9
+    assert all(mo.is_closed(p) for p in split.parts)
+
+
 def test_split_refuses_a_neck_too_thin_for_the_peg():
     with pytest.raises(ValueError):
         pp.split_with_peg(snowman(), z=40.0, peg=pp.Peg(diameter=14))

@@ -653,27 +653,118 @@ def find_neck(mesh: Mesh, peg: Peg | None = None, lo: float = 0.3, hi: float = 0
     raise ValueError("no cut height has room for the peg and leaves the top in one piece")
 
 
-def split_with_peg(mesh: Mesh, z: float | str = "auto", peg: Peg | None = None, gap_mm: float = 8.0) -> Split:
-    """Cuts a closed mesh at height z (or the narrowest neck) into a lower part that carries a round peg and a key
-    peg and an upper part with matching sockets. Both print as they stand: the lower part on its own base with the
-    pegs pointing up, the upper part on its flat cut face with the sockets opening at the bed."""
+def _pieces(mesh: Mesh) -> int:
+    return len(np.unique(face_components(mesh))) if len(mesh.faces) else 0
+
+
+def _main_directions(mesh: Mesh, tilt_deg: float) -> list[np.ndarray]:
+    """Cut-plane normals: both ways along each main axis of the figure and +z, each also tilted by tilt_deg four ways."""
+    v = mesh.vertices[:: max(1, len(mesh.vertices) // 20000)]
+    _, _, axes = np.linalg.svd(v - v.mean(0), full_matrices=False)
+    t = math.radians(tilt_deg)
+    out: list[np.ndarray] = []
+    for base in [np.array([0, 0, 1.0])] + [s * a for a in axes for s in (1, -1)]:
+        others = [a for a in axes if abs(float(np.dot(a, base))) < 0.9][:2]
+        if len(others) < 2:
+            others = [np.cross(base, [1.0, 0, 0]) if abs(base[0]) < 0.9 else np.cross(base, [0, 1.0, 0])]
+            others.append(np.cross(base, others[0]))
+        for d in [base] + [math.cos(t) * base + s * math.sin(t) * b for b in others for s in (1, -1)]:
+            d = d / np.linalg.norm(d)
+            if all(float(np.dot(d, e)) < 0.995 for e in out):
+                out.append(d)
+    return out
+
+
+def find_split(mesh: Mesh, peg: Peg | None = None, tilt_deg: float = 25.0, steps: int = 24, lo: float = 0.25,
+               hi: float = 0.85, shortlist: int = 6) -> tuple[np.ndarray, float, dict, dict]:
+    """The cut plane for a real neck: scans planes square to the figure's main axes (and tilted ones) for narrow
+    cross-sections that leave both parts in one piece, then scores each by section area, how compact the upper part
+    (the head) is, and the overhang each part has as it prints (lower part as it stands, upper part on its cut face).
+    Returns the plane normal, the cut level in the frame where that normal points up, the peg spots, and the scores."""
     peg = peg or Peg()
-    if z == "auto":
+    total_v, total_a = mesh.volume, mesh.area
+    ref = total_v ** (2 / 3)
+    found = []
+    for n in _main_directions(mesh, tilt_deg):
+        R = rotation_between(n, (0, 0, 1))
+        m = mesh.transformed(R)
+        z0, z1 = float(m.vertices[:, 2].min()), float(m.vertices[:, 2].max())
+        top = min(z0 + hi * (z1 - z0), z1 - peg.length - peg.end_gap - peg.wall - 1.0)
+        if top <= z0 + lo * (z1 - z0):
+            continue
+        zs = np.linspace(z0 + lo * (z1 - z0), top, steps)
+        areas = np.array([section_area(m, safe_level(m, z)) for z in zs])
+        minima = [k for k in range(1, len(zs) - 1) if areas[k] < areas[k - 1] and areas[k] <= areas[k + 1]]
+        for k in sorted(minima, key=lambda k: areas[k])[:2]:
+            level = safe_level(m, float(zs[k]))
+            upper, _ = cut(m, level, "above")
+            lower, _ = cut(m, level, "below")
+            if _pieces(upper) != 1 or _pieces(lower) != 1:
+                continue
+            t = upper.triangles() - np.array([0, 0, level])  # cap lies in the plane, so it adds no volume
+            v_up = float(np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2])).sum() / 6)
+            share = v_up / total_v
+            if not 0.03 <= share <= 0.5:
+                continue
+            compact = 36 * math.pi * v_up**2 / (upper.area + areas[k]) ** 3
+            found.append({"n": n, "R": R, "level": level, "area": float(areas[k]), "share": share, "compact": compact,
+                          "upper": upper, "lower": lower, "m": m})
+    if not found:
+        raise ValueError("no cut plane leaves two one-piece parts with room for the peg")
+    for f in found:
+        f["shape_score"] = f["area"] / ref + (1 - f["compact"])
+    best, best_score = None, math.inf
+    for f in sorted(found, key=lambda f: f["shape_score"])[:shortlist]:
+        spots = _peg_spots(f["m"], f["level"], peg)
+        if spots is None:
+            continue
+        overhang = steep_area(f["lower"].transformed(f["R"].T)) + steep_area(f["upper"])
+        peg_tilt = math.degrees(math.acos(max(-1.0, min(1.0, float(f["n"][2])))))
+        score = f["shape_score"] + 3 * overhang / total_a + (0.3 if peg_tilt > 50 else 0.0)
+        if score < best_score:
+            best_score = score
+            best = (f, spots, {"section_mm2": round(f["area"], 1), "head_share": round(f["share"], 3),
+                               "head_compactness": round(f["compact"], 3), "overhang_mm2": round(overhang, 1),
+                               "peg_tilt_deg": round(peg_tilt, 1), "score": round(score, 4),
+                               "planes_scanned": len(_main_directions(mesh, tilt_deg)), "candidates": len(found)})
+    if best is None:
+        raise ValueError("no narrow cross-section has room for the peg and its sockets")
+    f, spots, scores = best
+    return f["n"], f["level"], spots, scores
+
+
+def split_with_peg(mesh: Mesh, z: float | str = "auto", peg: Peg | None = None, gap_mm: float = 8.0,
+                   plane: str = "level") -> Split:
+    """Cuts a closed mesh into a lower part that carries a round peg and a key peg and an upper part with matching
+    sockets. plane="level": a level cut at height z (or the narrowest level neck with z="auto"); plane="search": the
+    best cut plane from find_split, tilted or not. The lower part prints as it stands on its base; the upper part on
+    its flat cut face with the sockets opening at the bed."""
+    peg = peg or Peg()
+    normal = np.array([0, 0, 1.0])
+    scores: dict = {}
+    if plane == "search":
+        normal, level, spots, scores = find_split(mesh, peg)
+    elif z == "auto":
         level, spots = find_neck(mesh, peg)
     else:
         level = safe_level(mesh, float(z))
         spots = _peg_spots(mesh, level, peg)
         if spots is None:
             raise ValueError(f"no room for a {peg.diameter:g} mm peg at z = {float(z):g}")
-    lower = _with_pegs(mesh, level, spots, peg)
-    upper = _with_sockets(mesh, level, spots, peg)
-    upper_print = upper.copy()
-    upper_print.vertices[:, 2] -= level  # its cut face is already its lowest face
+    R = rotation_between(normal, (0, 0, 1))
+    framed = mesh.transformed(R)
+    lower = _with_pegs(framed, level, spots, peg).transformed(R.T)
+    upper_framed = _with_sockets(framed, level, spots, peg)
+    upper = upper_framed.transformed(R.T)
+    upper_print = upper_framed.copy()
+    upper_print.vertices[:, 2] -= level  # in the cut's own frame its cut face is its lowest face
     lower_print = lower.copy()
     lower_print.vertices[:, 2] -= lower_print.vertices[:, 2].min()
     parts = _side_by_side([lower_print, upper_print], gap_mm)
-    pieces = [len(np.unique(face_components(p))) for p in (lower, upper)]
+    pieces = [_pieces(p) for p in (lower, upper)]
     info = {
+        "plane_normal": [round(float(x), 3) for x in normal],
+        **scores,
         "cut_z_mm": round(level, 3),
         "peg_xy": [round(v, 2) for v in spots["peg"]],
         "key_xy": [round(v, 2) for v in spots["key"]],
