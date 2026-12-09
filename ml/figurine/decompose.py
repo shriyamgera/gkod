@@ -134,7 +134,19 @@ def _split_part(part: Part, c: dict, peg: pp.Peg) -> tuple[Part, Part, dict] | N
     return Part(lower, low_pegs, part.name + "a"), Part(upper, up_pegs, part.name + "b"), joint
 
 
-def decompose(figure: Mesh, max_parts: int = 4, peg: pp.Peg | None = None, shortlist: int = 8,
+def _diverse(cands: list[dict], count: int) -> list[dict]:
+    """The narrowest cut of each direction first (so cuts through the body compete with thin bits), then the rest."""
+    first, rest, seen = [], [], []
+    for c in cands:
+        if all(float(np.dot(c["n"], s)) < 0.99 for s in seen):
+            first.append(c)
+            seen.append(c["n"])
+        else:
+            rest.append(c)
+    return (first + rest)[:count]
+
+
+def decompose(figure: Mesh, max_parts: int = 4, peg: pp.Peg | None = None, shortlist: int = 12,
               min_gain: float = 0.05, min_gain_mm2: float = 60.0, done_mm2: float = 20.0) -> tuple[list[Part], list[dict]]:
     """Greedy split into at most max_parts parts that each print with as little sag as possible."""
     peg = peg or pp.Peg()
@@ -151,7 +163,7 @@ def decompose(figure: Mesh, max_parts: int = 4, peg: pp.Peg | None = None, short
             break
         worst = max(open_parts, key=lambda p: p.pose[2])
         best = None
-        for c in _candidates(worst.mesh, peg)[:shortlist]:
+        for c in _diverse(_candidates(worst.mesh, peg), shortlist):
             lo = print_pose(c["lower"], [(p, a) for p, a in worst.pegs] + [(None, c["n"])])
             up = print_pose(c["upper"], [])
             if lo is None or up is None:
