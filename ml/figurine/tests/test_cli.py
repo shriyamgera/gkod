@@ -38,6 +38,20 @@ def test_prep_split_writes_both_parts(tmp_path, capsys):
     assert len(mo.read_triangles(out.with_suffix(".3mf"))) == len(mo.read_triangles(out))
 
 
+def test_prep_split_puts_the_plinth_on_the_lower_part(tmp_path, capsys):
+    src = tmp_path / "snowman.stl"
+    mo.write_stl(snowman(), src)
+    out = tmp_path / "p.stl"
+    assert main(["prep", str(src), "--height", "67", "--mode", "plinth", "--up", "z", "--split", "auto",
+                 "--out", str(out)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["split"]["plinth_mm"]["thickness"] == 3.0
+    lower = mo.weld(mo.read_triangles(tmp_path / "p-lower.stl"))
+    upper = mo.weld(mo.read_triangles(tmp_path / "p-upper.stl"))
+    assert mo.is_closed(lower) and mo.is_closed(upper)
+    assert lower.extents[0] > 30 and report["parts"]["lower"]["stability"]["stable"]  # the plinth is wider than the body
+
+
 def test_prep_refuses_an_open_surface(tmp_path, capsys):
     open_box = mo.box((10, 10, 10))
     open_box.faces = open_box.faces[:-2]

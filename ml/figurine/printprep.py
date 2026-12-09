@@ -496,6 +496,18 @@ def _on_plinth(part: Mesh, loops: list[np.ndarray], thickness: float, margin: fl
     return Mesh(verts, faces)
 
 
+def add_plinth(mesh: Mesh, thickness: float = 3.0, margin: float = 5.0, shape: str = "oval",
+               trim: float = 0.3) -> tuple[Mesh, dict]:
+    """Puts a closed part that stands on a flat base onto a plinth sized to its contact points: trims trim mm off the
+    base to get its outline, then joins it to the plinth as one solid. Height grows by thickness - trim."""
+    level = safe_level(mesh, float(mesh.vertices[:, 2].min()) + trim)
+    part, loops = cut(mesh, level, "above")
+    part.vertices[:, 2] -= level
+    info: dict = {}
+    out = _on_plinth(part, loops, thickness, margin, info, com=mesh.center_mass()[:2], shape=shape)
+    return out, info["plinth_mm"]
+
+
 # ---------------------------------------------------------------- 3. stability
 
 

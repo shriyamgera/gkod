@@ -44,7 +44,11 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
     mesh, cleaned = pp.load_and_clean(args.input)
     if not (cleaned["watertight"] and cleaned["winding_consistent"]):
         return 2, {"error": "the input is not a closed surface, so it cannot be cut and capped", "input": cleaned}
-    standing = pp.stand_up(mesh, args.height, mode=args.mode, up=args.up, base_mm=args.base,
+    # With a split, the plinth goes on the lower part after the cut, so no cut plane has to pass through it.
+    plinth_later = args.split is not None and args.mode == "plinth"
+    trim = 0.3
+    standing = pp.stand_up(mesh, args.height - (args.plinth - trim if plinth_later else 0.0),
+                           mode="flat" if plinth_later else args.mode, up=args.up, base_mm=args.base,
                            plinth_mm=args.plinth, max_tilt_deg=args.max_tilt, plinth_shape=args.plinth_shape,
                            plinth_margin_mm=args.plinth_margin)
     figure = standing.mesh
@@ -76,6 +80,10 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
             split = pp.split_with_peg(figure, z=float(args.split))
         parts, names = split.parts, ["lower", "upper"]
         report["split"] = split.info
+        if plinth_later:
+            lower, report["split"]["plinth_mm"] = pp.add_plinth(parts[0], args.plinth, args.plinth_margin,
+                                                                 args.plinth_shape, trim)
+            parts = pp._side_by_side([lower, parts[1]], 8.0)
         report["parts"] = {}
         for name, part in zip(names, parts):
             path = Path(f"{stem}-{name}.stl")
