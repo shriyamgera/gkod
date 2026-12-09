@@ -8,6 +8,7 @@ from . import __version__
 from .app import create_app
 from .claude import ClaudeInfo
 from .config import HOST, PORT, Settings, default_pairing_file
+from .figurine import NotConfigured, engine_words
 from .pairing import load_or_create
 
 
@@ -32,10 +33,16 @@ def main() -> None:
     mcp = settings.mcp_python
     mcp_line = str(mcp) if mcp.is_file() else f"{mcp} is MISSING: set up mcp/ (see mcp/README.md) or set GKOD_MCP_PYTHON"
 
+    try:
+        figurine = f"{engine_words(settings.figurine_command)[0]} (set by FIGURINE_COMMAND)"
+    except NotConfigured as problem:
+        figurine = "none" if not settings.figurine_command else f"NOT usable: {problem}"
+
     print(f"GKod bridge {__version__}")
     print(f"  Listening on   http://{HOST}:{settings.port} (this Mac only)")
     print(f"  Claude Code    {claude}")
     print(f"  GKod tools     {mcp_line}")
+    print(f"  Figurines      {figurine}")
     print(f"  Job folders    {settings.work_root}")
     print(f"  Pairing code   {code}{'  (new)' if made else ''}")
     print()
