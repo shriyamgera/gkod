@@ -8,13 +8,13 @@
 //
 // The model folder is served from a local server with CORS, as a Hugging Face repo would serve it. Resumes: prompts
 // already in the out file are skipped.
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync, appendFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from '@playwright/test';
+import { createServer as createVite } from 'vite';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const APP_PORT = 4321;
@@ -67,7 +67,15 @@ const todo = args.limit ? prompts.slice(0, Number(args.limit)) : prompts;
 const done = new Set(existsSync(outPath) ? readFileSync(outPath, 'utf8').split('\n').filter(Boolean).slice(1).map((l) => JSON.parse(l).key) : []);
 
 const files = await serveFolder(modelDir, FILES_PORT);
-const app = spawn('npm', ['run', 'dev', '--workspace', 'app', '--', '--port', String(APP_PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: ROOT, stdio: 'ignore', detached: true });
+// the app's own dev server, with file watching and hot reload off: an edit to the app during a long run must not
+// reload the page under it
+const app = await createVite({
+  root: join(ROOT, 'app'),
+  configFile: join(ROOT, 'app/vite.config.ts'),
+  logLevel: 'error',
+  server: { port: APP_PORT, strictPort: true, host: '127.0.0.1', hmr: false, watch: null },
+});
+await app.listen();
 const browser = await chromium.launch({ channel: 'chrome', headless: !args.headed, args: ['--enable-unsafe-webgpu'] });
 try {
   const harness = `http://127.0.0.1:${APP_PORT}/gkod/harness/onnx.html`;
@@ -106,7 +114,5 @@ try {
 } finally {
   await browser.close();
   files.close();
-  try {
-    process.kill(-app.pid);
-  } catch {}
+  await app.close();
 }
