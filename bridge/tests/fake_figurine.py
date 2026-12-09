@@ -64,6 +64,10 @@ def main() -> int:
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
         record(record_path, {"grandchild": child.pid})
         time.sleep(300)
+    if scenario.get("linger"):
+        # a helper process left running that keeps the engine's output pipe open after the engine exits
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
+        record(record_path, {"grandchild": child.pid})
     write = scenario.get("write", "stl")
     if write == "stl":
         with open(output_path, "wb") as file:

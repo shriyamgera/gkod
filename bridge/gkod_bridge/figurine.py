@@ -36,6 +36,8 @@ MAX_SIDE = 4096
 MAX_RESULT_BYTES = 256 * 1024 * 1024
 # longer progress lines are skipped
 LINE_LIMIT = 1024 * 1024
+# seconds between looks at whether the engine has exited
+EXIT_POLL_S = 0.1
 MEDIA_TYPES = {"stl": "model/stl", "glb": "model/gltf-binary"}
 
 MESSAGES = {
@@ -160,9 +162,12 @@ def output_problem(path: Path, folder: Path, fmt: str) -> str | None:
 
 async def group_memory_mb(pgid: int) -> float:
     """The resident memory of every process in the group, in MB, as ps reports it."""
-    proc = await asyncio.create_subprocess_exec(
-        "ps", "-A", "-o", "pgid=,rss=", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ps", "-A", "-o", "pgid=,rss=", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+        )
+    except OSError:
+        return 0
     out, _ = await proc.communicate()
     total = 0
     for line in out.decode(errors="replace").splitlines():
@@ -289,26 +294,25 @@ class FigurineJob:
             return
         self.proc = proc
         assert proc.stdout and proc.stderr
+        reader = asyncio.create_task(self._read(proc.stdout))
         stderr = asyncio.create_task(_tail(proc.stderr))
         watch = asyncio.create_task(self._watch_memory(proc))
         try:
-            while True:
-                try:
-                    line = await proc.stdout.readline()
-                except ValueError:
-                    continue
-                if not line:
-                    break
-                self.feed(line.decode(errors="replace"))
-            returncode = await proc.wait()
-            # anything the engine left running goes too, so nothing can change the mesh after this
+            # proc.wait() would also wait for the pipes to close, which a helper process the engine left running
+            # can hold open, so the exit itself is watched
+            while proc.returncode is None:
+                await asyncio.sleep(EXIT_POLL_S)
+            returncode = proc.returncode
+            # anything the engine left running goes too, so nothing can change the mesh after this; then the rest of
+            # its output is read
             await kill_tree(proc, self.settings.kill_grace_s)
             with contextlib.suppress(TimeoutError):
-                self.stderr = await asyncio.wait_for(asyncio.shield(stderr), 2)
+                await asyncio.wait_for(reader, 2)
+            with contextlib.suppress(TimeoutError):
+                self.stderr = await asyncio.wait_for(stderr, 2)
         finally:
-            watch.cancel()
-            if not stderr.done():
-                stderr.cancel()
+            for task in (reader, stderr, watch):
+                task.cancel()
         if self.over_memory:
             limit = _memory(self.settings.figurine_max_mb)
             self.fail("out-of-memory", f"The figurine engine used more than {limit} of memory, so it was stopped. Try a smaller picture.")
@@ -322,6 +326,16 @@ class FigurineJob:
             return
         self.result_bytes = self.output.stat().st_size
         self.outcome = ("done", None)
+
+    async def _read(self, stdout: asyncio.StreamReader) -> None:
+        while True:
+            try:
+                line = await stdout.readline()
+            except ValueError:
+                continue
+            if not line:
+                return
+            self.feed(line.decode(errors="replace"))
 
     async def _watch_memory(self, proc: asyncio.subprocess.Process) -> None:
         while proc.returncode is None:

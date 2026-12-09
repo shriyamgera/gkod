@@ -182,6 +182,18 @@ def test_a_second_job_gets_409_and_cancel_stops_the_whole_tree(bridge):
         assert wait_state(client, again.json()["job_id"], "done")["state"] == "done"
 
 
+def test_a_helper_process_the_engine_leaves_behind_does_not_hold_the_job_up(bridge):
+    record = engine(bridge, {"linger": True})
+    began = time.monotonic()
+    with bridge.client(**PAIRED) as client:
+        job_id = start(client).json()["job_id"]
+        assert wait_state(client, job_id, "done", "failed")["state"] == "done"
+        assert client.get(f"/figurine/{job_id}/result").content == stl_bytes()
+    assert time.monotonic() - began < 8
+    # it is stopped with the rest of the engine's process group
+    assert len(pids(record)) == 2 and wait_until(lambda: not any(alive(pid) for pid in pids(record)), 5)
+
+
 def test_bad_pictures_are_refused_before_the_engine_starts(bridge):
     record = engine(bridge)
     b64 = lambda raw: base64.b64encode(raw).decode()  # noqa: E731
