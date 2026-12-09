@@ -215,10 +215,19 @@ def support_columns(mesh: Mesh, sagging: np.ndarray, spacing: float = 4.0, gap: 
         if len(near) and _hits_below(tri[near], c[:2], top):
             continue  # something of the part is in the way
         base = min(spacing / 2 - 0.1, 0.25 + 0.08 * top)
+        if _too_close(mesh.vertices, c[:2], base, top, gap):
+            continue  # the column would touch the part somewhere on the way down
         col = lathe([base, 0.25], [0.0, top], 12)
         col.vertices[:, :2] += c[:2]
         columns.append(col)
     return columns
+
+
+def _too_close(vertices: np.ndarray, p: np.ndarray, base: float, top: float, gap: float) -> bool:
+    """Whether any vertex of the part comes within gap of a column (radius base at the bed, 0.25 mm at top)."""
+    v = vertices[vertices[:, 2] <= top + gap]
+    radius = base + (0.25 - base) * np.clip(v[:, 2] / top, 0, 1)
+    return bool(np.any(np.hypot(v[:, 0] - p[0], v[:, 1] - p[1]) < radius + gap))
 
 
 def _hits_below(tri: np.ndarray, p: np.ndarray, top: float) -> bool:

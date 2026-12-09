@@ -52,6 +52,8 @@ def test_support_columns_stand_under_a_mushroom_cap():
     assert np.allclose(tops, 20 - 0.3)
     axes = np.array([c.vertices[:, :2].mean(0) for c in columns])
     assert np.hypot(axes[:, 0], axes[:, 1]).min() > 5  # none goes through the stem
+    if gkodcheck.available():  # the columns stay clear of the part, so the plate is still one clean set of solids
+        assert gkodcheck.check(mo.concatenate([m] + columns))[0]["closed"]
 
 
 def test_plate_layout_uses_as_many_beds_as_needed():
