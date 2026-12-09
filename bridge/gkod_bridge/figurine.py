@@ -36,7 +36,6 @@ MAX_SIDE = 4096
 MAX_RESULT_BYTES = 256 * 1024 * 1024
 # longer progress lines are skipped
 LINE_LIMIT = 1024 * 1024
-FORMATS = ("stl", "glb")
 MEDIA_TYPES = {"stl": "model/stl", "glb": "model/gltf-binary"}
 
 MESSAGES = {
