@@ -46,5 +46,6 @@ app/public/kiri/
 /results/
 /ml/.venv/
 /ml/.venv-vlm/
+/ml/.venv-onnx/
 /ml/models/
 /.cache/
