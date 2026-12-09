@@ -4,7 +4,7 @@ import { BROWSER_MODEL, browserModelStatus, sizeText, useBrowserModel } from '..
 type Props = {
   title?: string;
   titleAs?: ElementType;
-  // called once the model is downloaded and ready (or found in the cache), after the visitor pressed Download here
+  // called once the model is downloaded and ready, or found in the cache (once per panel)
   onReady?: () => void;
   onCancel?: () => void;
   autoFocus?: boolean;
@@ -16,7 +16,7 @@ const README = 'https://github.com/shriyamgera/gkod/blob/main/ml/README.md#our-m
 export function BrowserModelPanel({ title = 'Download our model once', titleAs: Title = 'h3', onReady, onCancel, autoFocus = false }: Props) {
   const state = useBrowserModel(browserModelStatus);
   const size = sizeText(BROWSER_MODEL.bytes);
-  const asked = useRef(false);
+  const told = useRef(false);
   const main = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -28,14 +28,13 @@ export function BrowserModelPanel({ title = 'Download our model once', titleAs: 
   }, [autoFocus]);
 
   useEffect(() => {
-    if (asked.current && (state.status === 'ready' || state.status === 'cached')) {
-      asked.current = false;
-      onReady?.();
+    if (onReady && !told.current && (state.status === 'ready' || state.status === 'cached')) {
+      told.current = true;
+      onReady();
     }
   }, [state.status, onReady]);
 
   function download() {
-    asked.current = true;
     browserModelStatus.load().catch(() => undefined);
   }
 

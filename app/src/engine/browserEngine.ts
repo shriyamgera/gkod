@@ -15,6 +15,10 @@ export const browserModelStatus = createBrowserModelStatus({
   makeWorker: () => new Worker(new URL('./browserModel/worker.ts', import.meta.url), { type: 'module' }) as unknown as WorkerLike,
 });
 
+// a visitor who downloaded the model before can use it at once: look in the cache when the page opens (a quick look,
+// no download)
+if (typeof window !== 'undefined') void browserModelStatus.check();
+
 export const BROWSER_MODELS: ModelChoice[] = [
   { id: BROWSER_MODEL.id, label: BROWSER_MODEL.label, note: 'Run 1 of our fine-tuned model, exported to ONNX for the GPU' },
 ];
