@@ -172,6 +172,18 @@ def test_load_and_clean_keeps_the_largest_piece(tmp_path):
     assert mesh.volume == pytest.approx(mo.sphere(10).volume, rel=1e-4)
 
 
+@pytest.mark.parametrize("shape", ["oval", "round"])
+def test_plinth_is_sized_to_the_contact_points(shape):
+    figure = leaning(mo.capsule(4, 30), 0.6)
+    based = pp.stand_up(figure, 60, mode="plinth", up="z", plinth_shape=shape)
+    plinth = based.info["plinth_mm"]
+    s = pp.stability(based.mesh)
+    assert mo.is_closed(based.mesh) and s["stable"] and s["margin_mm"] >= 4.5
+    assert plinth["length"] < 0.85 * based.mesh.extents[0]  # the figure leans out past its plinth
+    if shape == "round":
+        assert plinth["length"] == plinth["width"]
+
+
 @pytest.mark.parametrize("use_gkod", [False, True])
 def test_best_orientation_turns_a_mushroom_onto_its_cap(use_gkod):
     from .. import gkodcheck

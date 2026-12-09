@@ -290,8 +290,9 @@ def stand_up(
     up: str = "auto",
     base_mm: float | None = None,
     plinth_mm: float = 3.0,
-    plinth_margin_mm: float = 3.0,
+    plinth_margin_mm: float = 5.0,
     max_tilt_deg: float = 40.0,
+    plinth_shape: str = "oval",
 ) -> Standing:
     """Upright, height_mm tall in all (the plinth included), lowest face flat at z = 0, footprint centred on x = y = 0."""
     if mode not in ("flat", "tilt", "plinth"):
@@ -319,7 +320,8 @@ def stand_up(
     info["base_cut_mm"] = round(depth, 3)
     info["base_area_mm2"] = round(section_area(scaled, level), 1)
     if mode == "plinth":
-        result = _on_plinth(part, loops, plinth_mm, plinth_margin_mm, info)
+        com = scaled.center_mass()[:2] * exact
+        result = _on_plinth(part, loops, plinth_mm, plinth_margin_mm, info, com=com, shape=plinth_shape)
     else:
         cap = flat_faces(part.vertices, [l[::-1] for l in loops], up=False)
         result = Mesh(part.vertices, np.concatenate([part.faces, cap]))
@@ -351,12 +353,33 @@ def steep_area(mesh: Mesh, rotation: np.ndarray | None = None, deg: float = OVER
     return float((areas[steep] * -nz[steep]).sum())
 
 
+def _steady_base(turned: Mesh, com: np.ndarray, floor_mm: float, max_depth_mm: float) -> tuple[float | None, float]:
+    """The shallowest flat-base cut (up to max_depth_mm) that leaves enough flat area on the bed and the centre of mass
+    at least floor_mm inside it: (depth, margin), or (None, best margin seen)."""
+    zmin = float(turned.vertices[:, 2].min())
+    best = -math.inf
+    for depth in (0.6, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0):
+        if depth > max_depth_mm:
+            break
+        level = safe_level(turned, zmin + depth)
+        segs = section_segments(turned, level)
+        if len(segs) == 0:
+            continue
+        area = float(-(segs[:, 0, 0] * segs[:, 1, 1] - segs[:, 1, 0] * segs[:, 0, 1]).sum() / 2)
+        pts = segs.reshape(-1, 2)
+        margin = _margin(com[:2], _hull2d(pts), pts)
+        best = max(best, margin)
+        if area >= 1.5 * MIN_CONTACT_MM2 and margin >= floor_mm:
+            return depth, margin
+    return None, best
+
+
 def best_orientation(mesh: Mesh, directions: int = 40, floor_mm: float = 2.0, shortlist: int = 8,
-                     use_gkod: bool = True) -> tuple[np.ndarray, dict]:
+                     use_gkod: bool = True, max_depth_mm: float = 3.0) -> tuple[np.ndarray, dict]:
     """The rotation that leaves the least area to sag, among the mesh as it is, 6 axis turns and `directions` more
-    spread over the sphere. Only poses where the centre of mass stands at least floor_mm inside the section 1.5 mm
-    above the bed count. Every pose is ranked by steep_area; the best few are then measured by GKod's own overhang
-    check (with its 5 mm held-up rule) when Node is here, so the numbers match `gkod check`."""
+    spread over the sphere. Only steady poses count: a flat base cut at most max_depth_mm deep must leave the centre of
+    mass at least floor_mm inside it. Every pose is ranked by steep_area; the best few are then measured by GKod's own
+    overhang check (with its 5 mm held-up rule) when Node is here, so the numbers match `gkod check`."""
     from . import gkodcheck
 
     com = mesh.center_mass()
@@ -364,19 +387,16 @@ def best_orientation(mesh: Mesh, directions: int = 40, floor_mm: float = 2.0, sh
     poses = []
     for d in downs:
         R = rotation_between(d, (0, 0, -1))
-        turned = mesh.transformed(R)
-        level = safe_level(turned, float(turned.vertices[:, 2].min()) + 1.5)
-        segs = section_segments(turned, level).reshape(-1, 2)
-        margin = _margin((R @ com)[:2], _hull2d(segs), segs) if len(segs) else -math.inf
-        poses.append({"R": R, "down": d, "estimate": steep_area(mesh, R), "margin": margin})
-    steady = sorted([p for p in poses[1:] if p["margin"] >= floor_mm], key=lambda p: p["estimate"])
+        depth, margin = _steady_base(mesh.transformed(R), R @ com, floor_mm, max_depth_mm)
+        poses.append({"R": R, "down": d, "estimate": steep_area(mesh, R), "margin": margin, "depth": depth})
+    steady = sorted([p for p in poses[1:] if p["depth"] is not None], key=lambda p: p["estimate"])
     short = [poses[0]] + steady[:shortlist]
     exact = gkodcheck.check(mesh, [p["R"] for p in short]) if use_gkod else None
     if exact is not None:
         scores, method = [e["sag_area_mm2"] for e in exact], "gkod check (5 mm held-up rule)"
     else:
         scores, method = [p["estimate"] for p in short], "steep faces (GKod's checks not available)"
-    allowed = [i for i in range(len(short)) if i > 0 or short[0]["margin"] >= floor_mm]
+    allowed = [i for i in range(len(short)) if i > 0 or short[0]["depth"] is not None]
     best = min(allowed, key=lambda i: scores[i]) if allowed else 0
     pick = short[best]
     return pick["R"], {
@@ -388,6 +408,7 @@ def best_orientation(mesh: Mesh, directions: int = 40, floor_mm: float = 2.0, sh
         "poses_tried": len(poses),
         "steady_poses": len(steady),
         "margin_mm": round(float(pick["margin"]), 2),
+        "base_cut_mm": pick["depth"],
     }
 
 
@@ -407,18 +428,40 @@ def orient_for_print(mesh: Mesh, floor_mm: float = 2.0, directions: int = 40, us
     R, info = best_orientation(mesh, directions=directions, floor_mm=floor_mm, use_gkod=use_gkod)
     turned = mesh.transformed(R)
     turned.vertices[:, 2] -= turned.vertices[:, 2].min()
-    depth = _base_depth(turned, need_steady=True)
+    depth = info["base_cut_mm"] or _base_depth(turned, need_steady=True)
     out = _cut_flat(turned, depth)
     info.update({"rotation": np.round(R, 6).tolist(), "base_cut_mm": depth, "size_mm": [round(float(x), 2) for x in out.extents],
                  "closed": is_closed(out)})
     return Standing(out, info)
 
 
-def _on_plinth(part: Mesh, loops: list[np.ndarray], thickness: float, margin: float, info: dict) -> Mesh:
-    """Sets the cut figure on an oval base: the base's top face has the figure's cut loops as holes,
-    so the two are one closed solid."""
+def _plinth_outline(contact: np.ndarray, com: np.ndarray, margin: float, shape: str):
+    """An oval (or circle) around the points that touch the plinth and the centre of mass, margin mm clear of all of
+    them; grown until the centre of mass is at least margin inside its edge."""
+    pts = np.vstack([contact, com[None]])
+    for grow in range(20):
+        m = margin + 2.0 * grow
+        if shape == "round":
+            lo, hi = pts.min(0), pts.max(0)
+            centre = (lo + hi) / 2
+            radius = float(np.linalg.norm(pts - centre, axis=1).max()) + m
+            centre, a, b, ang = centre, radius, radius, 0.0
+        else:
+            centre, a, b, ang = _oval(pts, m)
+        ring = _ring(centre[0], centre[1], a, b, 0.0, 128, ang)[:, :2]
+        if _margin(com, ring) >= margin:
+            break
+    return centre, a, b, ang
+
+
+def _on_plinth(part: Mesh, loops: list[np.ndarray], thickness: float, margin: float, info: dict,
+               com: np.ndarray | None = None, shape: str = "oval") -> Mesh:
+    """Sets the cut figure on a base sized to the points that touch it (plus margin): the base's top face has the
+    figure's cut loops as holes, so the two are one closed solid."""
     part.vertices[:, 2] += thickness
-    centre, a, b, ang = _oval(part.vertices[:, :2], margin)
+    contact = np.concatenate([part.vertices[l, :2] for l in loops])
+    com = contact.mean(0) if com is None else np.asarray(com, float)[:2]
+    centre, a, b, ang = _plinth_outline(contact, com, margin, shape)
     n = 128
     nv = len(part.vertices)
     top = _ring(centre[0], centre[1], a, b, thickness, n, ang)
@@ -429,7 +472,8 @@ def _on_plinth(part: Mesh, loops: list[np.ndarray], thickness: float, margin: fl
     k = np.arange(1, n - 1)
     bottom_faces = np.stack([np.full(n - 2, bot_idx[0]), bot_idx[k + 1], bot_idx[k]], 1)  # the oval is convex: a fan
     faces = np.concatenate([part.faces, top_faces, _band(bot_idx, top_idx), bottom_faces])
-    info["plinth_mm"] = {"length": round(float(2 * a), 1), "width": round(float(2 * b), 1), "thickness": thickness}
+    info["plinth_mm"] = {"shape": shape, "length": round(float(2 * a), 1), "width": round(float(2 * b), 1),
+                         "thickness": thickness}
     return Mesh(verts, faces)
 
 

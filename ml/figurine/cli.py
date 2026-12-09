@@ -28,6 +28,8 @@ def _parser() -> argparse.ArgumentParser:
     prep.add_argument("--up", choices=["auto", *pp.AXES], default="auto", help="which axis of the input points up")
     prep.add_argument("--base", type=float, default=None, help="how deep to cut the bottom flat, mm (default: found)")
     prep.add_argument("--plinth", type=float, default=3.0, help="plinth thickness, mm")
+    prep.add_argument("--plinth-shape", choices=["oval", "round"], default="oval")
+    prep.add_argument("--plinth-margin", type=float, default=5.0, help="plinth edge beyond the contact points, mm")
     prep.add_argument("--max-tilt", type=float, default=40.0, help="tilt mode: most it may turn the figure, degrees")
     prep.add_argument("--orient", choices=["upright", "auto"], default="upright",
                       help="auto: turn it to the steady pose with the least overhang to sag (not with --mode plinth)")
@@ -41,7 +43,8 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
     if not (cleaned["watertight"] and cleaned["winding_consistent"]):
         return 2, {"error": "the input is not a closed surface, so it cannot be cut and capped", "input": cleaned}
     standing = pp.stand_up(mesh, args.height, mode=args.mode, up=args.up, base_mm=args.base,
-                           plinth_mm=args.plinth, max_tilt_deg=args.max_tilt)
+                           plinth_mm=args.plinth, max_tilt_deg=args.max_tilt, plinth_shape=args.plinth_shape,
+                           plinth_margin_mm=args.plinth_margin)
     figure = standing.mesh
     report: dict = {"input": cleaned, "stand_up": standing.info}
     if args.orient == "auto":
