@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { promptText } from './chat';
+import { configFrom } from './config';
 import { argmaxLast, halfToFloat } from './half';
-import { configFrom } from './runner';
 
 describe('promptText', () => {
   it('is the string the model’s own chat template makes', () => {
