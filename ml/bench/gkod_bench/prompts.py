@@ -51,9 +51,11 @@ def _shown(path: str) -> str:
     return str(p.relative_to(REPO)) if p.is_relative_to(REPO) else str(p)
 
 
-def request_of(task: str, row: dict, image: bool = False) -> dict:
+def request_of(task: str, row: dict, image: bool = False, words: bool = True) -> dict:
     if task == "create":
-        return {"kind": "create", "prompt": row["request"], **({"image": True} if image else {})}
+        if not words and not image:
+            raise ValueError("A create with no words needs a picture.")
+        return {"kind": "create", "prompt": row["request"] if words else "", **({"image": True} if image else {})}
     return {"kind": "edit", "instruction": row["instruction"], "code": row["a"]["code"]}
 
 
@@ -62,7 +64,7 @@ def answer_of(task: str, row: dict) -> str:
 
 
 def build(gkod: Gkod, items: list[Item], shots: dict[str, list[dict]] | None = None, pictures: dict[str, list[dict]] | None = None,
-          per_item: dict[str, list[dict]] | None = None, steps: str | None = None) -> dict[str, Messages]:
+          per_item: dict[str, list[dict]] | None = None, steps: str | None = None, picture_words: bool = True) -> dict[str, Messages]:
     """Messages for every item, keyed by id. `shots` maps a task to its fixed examples (empty for zero-shot).
     `pictures` maps a create item's id to the pictures that go with it (a picture row, zero-shot only). `per_item`
     maps a create item's id to its own examples (found by search, see rag.py), used in place of the fixed ones.
@@ -78,7 +80,7 @@ def build(gkod: Gkod, items: list[Item], shots: dict[str, list[dict]] | None = N
         if pictures.get(item.id) and item.task != "create":
             raise ValueError(f"{item.id} is an edit; only a create takes a picture.")
     jobs = [
-        {"op": "prompt", "request": request_of(item.task, item.row, image=bool(pictures.get(item.id))), **({"steps": steps} if steps and item.task == "create" else {})}
+        {"op": "prompt", "request": request_of(item.task, item.row, image=bool(pictures.get(item.id)), words=picture_words or not pictures.get(item.id)), **({"steps": steps} if steps and item.task == "create" else {})}
         for item in items
     ]
     shot_jobs = {task: [{"op": "prompt", "request": request_of(task, r), "answer": answer_of(task, r)} for r in rows] for task, rows in shots.items()}

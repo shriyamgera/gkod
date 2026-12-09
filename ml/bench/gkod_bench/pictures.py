@@ -48,6 +48,8 @@ class PictureSource:
     views: tuple[str, ...] = ("iso",)
     # pixels across; the height is at most this
     size: int = MAX_SIDE
+    # False: the picture goes alone, with the site's words for a picture and no request (run 10's picture-only rows)
+    words: bool = True
 
     def __post_init__(self) -> None:
         if self.source not in SOURCES:
@@ -60,7 +62,7 @@ class PictureSource:
     @property
     def name(self) -> str:
         """A short name for row names: reference-iso, reference-iso-side."""
-        return "-".join((self.source, *self.views))
+        return "-".join((self.source, *self.views)) + ("" if self.words else "-only")
 
     def settings(self) -> dict:
         """Saved with the row: a resumed row must send the same pictures."""
@@ -70,6 +72,7 @@ class PictureSource:
             "size": self.size,
             "mime_type": "image/png",
             "renderer": "gkod render --plain (no bed, no grid, no size label)",
+            **({} if self.words else {"words": "none: the picture alone, with the site's words for a picture and no request"}),
         }
 
     def folder(self, results: Path, split: str) -> Path:

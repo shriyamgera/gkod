@@ -218,7 +218,7 @@ def run_row(
                 # nothing left to run: the saved settings are kept as they are
                 rag_info = (json.loads(config_path.read_text()).get("rag") if config_path.exists() else None) or rag_info
             rag_info = {k: v for k, v in rag_info.items() if k != "api"} | {"api": rag_api or rag_mod.API_URL}
-        messages = build(gkod, todo or items[:1], shot_rows, pictures, per_item=rag_rows, steps=steps)
+        messages = build(gkod, todo or items[:1], shot_rows, pictures, per_item=rag_rows, steps=steps, picture_words=picture.words if picture is not None else True)
         any_messages = next(iter(messages.values()))
         config = {
             "row": row,

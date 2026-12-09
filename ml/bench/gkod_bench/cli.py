@@ -28,7 +28,7 @@ def default_row(args: argparse.Namespace) -> str:
             name += f"-pic-{picture_of(args).name}"
         return name
     if args.engine == "vlm":
-        name = f"vlm-{Path(args.model).name}-{args.shots}shot"
+        name = f"vlm-{Path(args.model).name}" + (f"-{Path(args.adapter).name}" if getattr(args, "adapter", None) else "") + f"-{args.shots}shot"
         if getattr(args, "subset", None):
             name += f"-{args.subset}"
         if getattr(args, "picture", None):
@@ -62,7 +62,7 @@ def make_engine(args: argparse.Namespace):
 
         if not args.model:
             raise SystemExit("--engine vlm needs --model (a vision model folder, e.g. ml/models/qwen3-vl-4b-instruct-8bit).")
-        return VisionEngine(Path(args.model), max_tokens=args.max_tokens)
+        return VisionEngine(Path(args.model), max_tokens=args.max_tokens, adapter=Path(args.adapter) if args.adapter else None)
     if args.engine == "replay":
         from gkod_bench.engines.replay import ReplayEngine
 
@@ -84,7 +84,7 @@ def picture_of(args: argparse.Namespace):
         return None
     from gkod_bench.pictures import PictureSource, parse_views
 
-    return PictureSource(args.picture, views=parse_views(args.picture_views), size=args.picture_size)
+    return PictureSource(args.picture, views=parse_views(args.picture_views), size=args.picture_size, words=not getattr(args, 'picture_only', False))
 
 
 def parser() -> argparse.ArgumentParser:
@@ -107,7 +107,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--limit", type=int, help="run at most this many prompts now (the rest on a later run)")
     r.add_argument("--tiers", help="only these tiers, e.g. t1,t3 (a row keeps the tiers it began with)")
     r.add_argument("--model", help="local: model folder; gemini: model id; claude-code: model name")
-    r.add_argument("--adapter", help="local: a trained LoRA adapter folder")
+    r.add_argument("--adapter", help="local or vlm: a trained LoRA adapter folder")
     r.add_argument("--steps", choices=["sketch", "body"], help="local: answer every create step by step (sketch: the flat outline, then the whole part; body: the outline, the main body, then the whole part)")
     r.add_argument("--answers", type=Path, help="replay: a JSON lines file of saved answers (ml/tree and the hybrids write them)")
     r.add_argument("--max-tokens", type=int, default=1024)
@@ -123,6 +123,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--picture", choices=["reference"], help="gemini or vlm: send every create with pictures; reference: the reference part drawn plain (the best case)")
     r.add_argument("--picture-views", default="iso", help="views to send with --picture, in order, e.g. iso or iso,side")
     r.add_argument("--picture-size", type=int, default=1024, help="picture width in pixels with --picture (at most 1024, the site's limit)")
+    r.add_argument("--picture-only", action="store_true", help="with --picture: send the picture alone, with the site's words for a picture and no request")
 
     s = sub.add_parser("summarize", help="write the summary again from the saved records")
     s.add_argument("--row", required=True)
@@ -189,6 +190,10 @@ def main(argv: list[str] | None = None) -> int:
 
             if args.batch > 1 and args.engine != "local":
                 raise SystemExit("--batch is for the local engine only.")
+            if getattr(args, "picture_only", False) and not args.picture:
+                raise SystemExit("--picture-only goes with --picture.")
+            if args.adapter and args.engine not in ("local", "vlm"):
+                raise SystemExit("--adapter is for the local and vlm engines.")
             if args.steps and (args.engine != "local" or args.batch > 1 or args.shots or args.rag):
                 raise SystemExit("--steps is for the local engine, zero-shot, one prompt at a time.")
             subset = load_subset(args.subset) if args.subset else None

@@ -102,3 +102,19 @@ def test_a_picture_row_keeps_its_pictures_and_refuses_what_cannot_take_them(fake
     with pytest.raises(ValueError, match="zero-shot"):
         run_row(PictureEngine(echo_reference), "three", "dev", picture=PictureSource(), shots=3, **fake)
     assert text_only.calls == []
+
+
+def test_picture_only_rows_send_no_request_words():
+    from gkod_bench.pictures import PictureSource
+    from gkod_bench.prompts import request_of
+
+    row = {"request": "A cup, 60 mm across"}
+    assert request_of("create", row, image=True) == {"kind": "create", "prompt": "A cup, 60 mm across", "image": True}
+    assert request_of("create", row, image=True, words=False) == {"kind": "create", "prompt": "", "image": True}
+    only = PictureSource("reference", size=448, words=False)
+    assert only.name == "reference-iso-only"
+    assert "words" in only.settings() and "words" not in PictureSource("reference", size=448).settings()
+    import pytest
+
+    with pytest.raises(ValueError):
+        request_of("create", row, image=False, words=False)
