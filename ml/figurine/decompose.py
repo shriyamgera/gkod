@@ -135,7 +135,7 @@ def _split_part(part: Part, c: dict, peg: pp.Peg) -> tuple[Part, Part, dict] | N
 
 
 def decompose(figure: Mesh, max_parts: int = 4, peg: pp.Peg | None = None, shortlist: int = 8,
-              min_gain: float = 0.15, done_mm2: float = 20.0) -> tuple[list[Part], list[dict]]:
+              min_gain: float = 0.05, min_gain_mm2: float = 60.0, done_mm2: float = 20.0) -> tuple[list[Part], list[dict]]:
     """Greedy split into at most max_parts parts that each print with as little sag as possible."""
     peg = peg or pp.Peg()
     parts = [Part(figure, [], "1")]
@@ -159,7 +159,8 @@ def decompose(figure: Mesh, max_parts: int = 4, peg: pp.Peg | None = None, short
             after = lo[2] + up[2]
             if best is None or after < best[0]:
                 best = (after, c)
-        if best is None or best[0] > (1 - min_gain) * worst.pose[2]:
+        # a cut must win at least min_gain of the part's steep area or min_gain_mm2, whichever is less
+        if best is None or worst.pose[2] - best[0] < min(min_gain * worst.pose[2], min_gain_mm2):
             worst.final = True
             continue
         made = _split_part(worst, best[1], peg)
