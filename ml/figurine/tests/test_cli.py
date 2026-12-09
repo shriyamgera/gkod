@@ -52,6 +52,22 @@ def test_prep_split_puts_the_plinth_on_the_lower_part(tmp_path, capsys):
     assert lower.extents[0] > 30 and report["parts"]["lower"]["stability"]["stable"]  # the plinth is wider than the body
 
 
+def test_prep_decompose_writes_parts_plates_and_an_exploded_view(tmp_path, capsys):
+    from .test_decompose import dumbbell
+
+    src = tmp_path / "db.stl"
+    mo.write_stl(dumbbell(), src)
+    out = tmp_path / "d.stl"
+    code = main(["prep", str(src), "--height", "48", "--up", "z", "--decompose", "3", "--columns", "--out", str(out)])
+    report = json.loads(capsys.readouterr().out)
+    assert len(report["parts"]) == 2 and report["joints"][0]["type"] == "peg"
+    assert all(mo.is_closed(mo.weld(mo.read_triangles(p["file"]))) for p in report["parts"])
+    assert out.exists() and out.with_suffix(".3mf").exists() and (tmp_path / "d-exploded.stl").exists()
+    assert report["plates"][0]["parts"] == 2 and report["plates"][0]["fits_kobra_2_neo"]
+    if "gkod" in report["parts"][0]:
+        assert code == 0 and report["ok"]
+
+
 def test_prep_refuses_an_open_surface(tmp_path, capsys):
     open_box = mo.box((10, 10, 10))
     open_box.faces = open_box.faces[:-2]

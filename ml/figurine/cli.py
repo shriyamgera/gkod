@@ -13,6 +13,8 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
+
 from . import gkodcheck
 from . import meshops as mo
 from . import printprep as pp
@@ -36,8 +38,53 @@ def _parser() -> argparse.ArgumentParser:
     prep.add_argument("--split", default=None,
                       help="'auto' (best cut plane for a real neck, tilted or not), 'level' (narrowest level neck) "
                            "or a level cut height in mm")
+    prep.add_argument("--decompose", type=int, default=0, metavar="N",
+                      help="split into at most N parts that print without supports, joined by pegs or filament pins")
+    prep.add_argument("--columns", action="store_true",
+                      help="with --decompose: printed breakaway columns under whatever still sags")
     prep.add_argument("--out", type=Path, required=True, help="output STL; a 3MF is written next to it")
     return p
+
+
+def decompose_job(args: argparse.Namespace, figure: mo.Mesh, report: dict, stem: Path) -> tuple[int, dict]:
+    from . import decompose as dc
+
+    parts, joints = dc.decompose(figure, max_parts=args.decompose)
+    report["joints"] = joints
+    report["parts"] = []
+    plate_items, names = [], []
+    for k, part in enumerate(parts, start=1):
+        flat = dc.printed(part)
+        check = gkodcheck.check(flat, triangles=args.columns)
+        columns = []
+        if args.columns and check and not check[0]["overhang_ok"]:
+            columns = dc.support_columns(flat, np.asarray(check[0]["sag_triangles"], dtype=np.int64))
+        item = mo.concatenate([flat] + columns)
+        path = Path(f"{stem}-part{k}.stl")
+        mo.write_stl(item, path)
+        plate_items.append(item)
+        names.append(f"part {k}")
+        entry = {"file": str(path), "size_mm": [round(float(x), 1) for x in flat.extents], "closed": mo.is_closed(flat),
+                 "pegs": len(part.pegs), "steep_estimate_mm2": round(part.pose[2], 1), "stability": pp.stability(flat),
+                 "support_columns": len(columns)}
+        if check:
+            c = check[0]
+            entry["gkod"] = {k2: c[k2] for k2 in ("closed", "fits", "flat", "overhang_ok", "sag_area_mm2", "overhang_detail")}
+        report["parts"].append(entry)
+    plates = dc.plate_layout(plate_items)
+    report["plates"] = []
+    for k, plate in enumerate(plates, start=1):
+        whole = mo.concatenate(plate)
+        path = Path(f"{stem}-plate{k}.stl") if k > 1 else args.out
+        mo.write_stl(whole, path)
+        mo.write_3mf(plate, path.with_suffix(".3mf"))
+        report["plates"].append({"stl": str(path), "parts": len(plate), "size_mm": [round(float(x), 1) for x in whole.extents],
+                                 "fits_kobra_2_neo": pp.fits(whole)})
+    view = Path(f"{stem}-exploded.stl")
+    mo.write_stl(dc.exploded(parts), view)
+    report["exploded_stl"] = str(view)
+    report["ok"] = bool(all(e.get("gkod", {}).get("overhang_ok", False) and e["closed"] for e in report["parts"]))
+    return (0 if report["ok"] else 1), report
 
 
 def prep(args: argparse.Namespace) -> tuple[int, dict]:
@@ -69,6 +116,10 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
     report["overhangs"] = over
     args.out.parent.mkdir(parents=True, exist_ok=True)
     stem = args.out.with_suffix("")
+    if args.decompose:
+        if args.mode == "plinth" or args.split is not None or args.orient == "auto":
+            return 2, {"error": "--decompose picks each part's own pose and cuts; use it with --mode flat or tilt alone"}
+        return decompose_job(args, figure, report, stem)
     if args.split is None:
         parts, names = [figure], ["figurine"]
     else:

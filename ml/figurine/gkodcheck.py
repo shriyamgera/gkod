@@ -25,16 +25,19 @@ def available() -> bool:
     return shutil.which("node") is not None and CHECKS.exists()
 
 
-def check(mesh: Mesh, rotations: list[np.ndarray] | None = None, band_mm: float = 5.0, timeout: float = 900) -> list[dict] | None:
+def check(mesh: Mesh, rotations: list[np.ndarray] | None = None, band_mm: float = 5.0, timeout: float = 900,
+          triangles: bool = False) -> list[dict] | None:
     """The four GKod checks on the mesh turned by each rotation (default: as it is), with the area that would sag
-    (seen from below, mm²) in all and by height band. None when GKod's checks cannot be run here."""
+    (seen from below, mm²) in all and by height band, and with triangles=True the indices of the faces that would
+    sag (in mesh.faces order). None when GKod's checks cannot be run here."""
     if not available():
         return None
     rotations = rotations if rotations is not None else [np.eye(3)]
     with tempfile.TemporaryDirectory() as tmp:
         stl, opts = Path(tmp) / "part.stl", Path(tmp) / "options.json"
         write_stl(mesh, stl)
-        opts.write_text(json.dumps({"rotations": [np.asarray(r, float).ravel().tolist() for r in rotations], "band": band_mm}))
+        opts.write_text(json.dumps({"rotations": [np.asarray(r, float).ravel().tolist() for r in rotations], "band": band_mm,
+                                    "triangles": triangles}))
         done = subprocess.run(["node", str(SCRIPT), str(stl), str(opts)], capture_output=True, text=True, timeout=timeout)
     if done.returncode != 0:
         raise RuntimeError(f"GKod's checks failed: {done.stderr.strip()[-500:]}")

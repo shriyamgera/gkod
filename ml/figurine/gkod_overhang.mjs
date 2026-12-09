@@ -43,6 +43,7 @@ for (const r of options.rotations ?? [[1, 0, 0, 0, 1, 0, 0, 0, 1]]) {
     overhang_detail: by.overhang.detail,
     sag_area_mm2: Math.round(area * 10) / 10,
     sag_faces: sagging.length,
+    ...(options.triangles ? { sag_triangles: sagging } : {}),
     bands: [...bands.entries()]
       .sort((a, b) => a[0] - b[0])
       .map(([k, a]) => ({ from_mm: k * band, to_mm: (k + 1) * band, area_mm2: Math.round(a * 10) / 10 })),
