@@ -1,0 +1,84 @@
+"""Print-ready figurines from the command line.
+
+  python -m ml.figurine.cli prep in.stl --height 95 --mode plinth --out out.stl [--split auto | --split 60]
+
+Writes out.stl and out.3mf (with --split: both parts side by side, plus out-lower.stl and out-upper.stl) and prints a
+JSON report: what was cleaned, how it was stood up, stability, overhangs by height and whether it fits the bed.
+Exit codes: 0 done, 1 written but a check failed (not closed, does not fit, would tip), 2 wrong options or no result."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import meshops as mo
+from . import printprep as pp
+
+
+def _parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="python -m ml.figurine.cli", description="Make a figurine mesh print-ready.")
+    sub = p.add_subparsers(dest="command", required=True)
+    prep = sub.add_parser("prep", help="clean, stand up, check and optionally split a figurine")
+    prep.add_argument("input", type=Path, help="STL, OBJ or 3MF")
+    prep.add_argument("--height", type=float, required=True, help="total height in mm, the plinth included")
+    prep.add_argument("--mode", choices=["flat", "tilt", "plinth"], default="flat")
+    prep.add_argument("--up", choices=["auto", *pp.AXES], default="auto", help="which axis of the input points up")
+    prep.add_argument("--base", type=float, default=None, help="how deep to cut the bottom flat, mm (default: found)")
+    prep.add_argument("--plinth", type=float, default=3.0, help="plinth thickness, mm")
+    prep.add_argument("--max-tilt", type=float, default=40.0, help="tilt mode: most it may turn the figure, degrees")
+    prep.add_argument("--split", default=None, help="'auto' (the narrowest neck) or a cut height in mm")
+    prep.add_argument("--out", type=Path, required=True, help="output STL; a 3MF is written next to it")
+    return p
+
+
+def prep(args: argparse.Namespace) -> tuple[int, dict]:
+    mesh, cleaned = pp.load_and_clean(args.input)
+    if not (cleaned["watertight"] and cleaned["winding_consistent"]):
+        return 2, {"error": "the input is not a closed surface, so it cannot be cut and capped", "input": cleaned}
+    standing = pp.stand_up(mesh, args.height, mode=args.mode, up=args.up, base_mm=args.base,
+                           plinth_mm=args.plinth, max_tilt_deg=args.max_tilt)
+    figure = standing.mesh
+    report: dict = {"input": cleaned, "stand_up": standing.info, "stability": pp.stability(figure)}
+    over = pp.overhang_report(figure)
+    over.pop("steep")
+    report["overhangs"] = over
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    stem = args.out.with_suffix("")
+    if args.split is None:
+        parts, names = [figure], ["figurine"]
+    else:
+        split = pp.split_with_peg(figure, z="auto" if args.split == "auto" else float(args.split))
+        parts, names = split.parts, ["lower", "upper"]
+        report["split"] = split.info
+        report["parts"] = {}
+        for name, part in zip(names, parts):
+            path = Path(f"{stem}-{name}.stl")
+            mo.write_stl(part, path)
+            report["parts"][name] = {"file": str(path), "closed": mo.is_closed(part), "stability": pp.stability(part),
+                                     "size_mm": [round(float(x), 2) for x in part.extents]}
+    plate = pp.plate(parts)
+    mo.write_stl(plate, args.out)
+    mo.write_3mf(parts, args.out.with_suffix(".3mf"), names)
+    report["out"] = {"stl": str(args.out), "3mf": str(args.out.with_suffix(".3mf")),
+                     "size_mm": [round(float(x), 2) for x in plate.extents], "fits_kobra_2_neo": pp.fits(plate)}
+    closed = all(mo.is_closed(p) for p in parts)
+    steady = all(pp.stability(p)["stable"] for p in parts)
+    report["ok"] = bool(closed and steady and pp.fits(plate))
+    return (0 if report["ok"] else 1), report
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        code, report = prep(args)
+    except (ValueError, OSError) as e:
+        print(json.dumps({"error": str(e)}), file=sys.stderr)
+        return 2
+    print(json.dumps(report, indent=2))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

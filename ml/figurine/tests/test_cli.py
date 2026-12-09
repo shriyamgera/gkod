@@ -1,0 +1,44 @@
+"""The command line on small made-up files: it writes a closed STL of the right height and a 3MF, and splits."""
+
+import json
+import zipfile
+
+import pytest
+
+from .. import meshops as mo
+from ..cli import main
+from .test_printprep import snowman
+
+
+def test_prep_plinth_writes_stl_and_3mf(tmp_path, capsys):
+    src = tmp_path / "in.stl"
+    mo.write_stl(mo.capsule(5, 30), src)
+    out = tmp_path / "out" / "fig.stl"
+    assert main(["prep", str(src), "--height", "60", "--mode", "plinth", "--up", "z", "--out", str(out)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] and report["stability"]["stable"] and report["out"]["fits_kobra_2_neo"]
+    back = mo.weld(mo.read_triangles(out))
+    assert mo.is_closed(back) and back.extents[2] == pytest.approx(60, abs=1e-3)
+    with zipfile.ZipFile(out.with_suffix(".3mf")) as z:
+        assert '<model unit="millimeter"' in z.read("3D/3dmodel.model").decode()
+
+
+def test_prep_split_writes_both_parts(tmp_path, capsys):
+    src = tmp_path / "snowman.stl"
+    mo.write_stl(snowman(), src)
+    out = tmp_path / "s.stl"
+    assert main(["prep", str(src), "--height", "64", "--up", "z", "--split", "auto", "--out", str(out)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert set(report["parts"]) == {"lower", "upper"}
+    for name in ("lower", "upper"):
+        part = mo.weld(mo.read_triangles(tmp_path / f"s-{name}.stl"))
+        assert mo.is_closed(part) and part.vertices[:, 2].min() == pytest.approx(0, abs=1e-4)
+    assert len(mo.read_triangles(out.with_suffix(".3mf"))) == len(mo.read_triangles(out))
+
+
+def test_prep_refuses_an_open_surface(tmp_path, capsys):
+    open_box = mo.box((10, 10, 10))
+    open_box.faces = open_box.faces[:-2]
+    src = tmp_path / "open.stl"
+    mo.write_stl(open_box, src)
+    assert main(["prep", str(src), "--height", "30", "--out", str(tmp_path / "o.stl")]) == 2
