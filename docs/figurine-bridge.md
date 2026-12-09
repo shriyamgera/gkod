@@ -55,7 +55,7 @@ Errors are plain JSON `{"error", "message"}`, as elsewhere in the bridge:
 | 413 | `bad-request` / `too-big` | The picture is over 4 MB / the body is over 8 MB |
 | 409 | `busy` | A figurine job is already running |
 | 409 | `not-ready` | The result is asked for before the job is done |
-| 404 | `no-job` | Unknown, finished-and-cleaned or malformed job id |
+| 404 | `no-job` | Unknown, cleaned-up or malformed job id (a path that is not a job at all gets a plain 404) |
 | 503 | `not-configured` | No engine is set up, or its command is not found |
 | 401 / 403 | `pairing` / `origin` / `host` | As for every other bridge endpoint |
 
@@ -65,9 +65,11 @@ Problems a failed job can report: `engine-missing`, `engine-failed` (it exited w
 
 1. The page sends the picture. The bridge checks it (type, 4 MB, 64 to 4096 px a side), makes a job folder `figurine-<id>/` in its work folder (system temp, owner-only, never inside the repository), saves the picture there as `input.png` or `input.jpg`, starts the engine and answers 202 with the job id at once.
 2. The engine prints progress lines on its standard output, one per update: `STEP <name> <pct>`, with `<name>` one of `cutout`, `shape`, `surface`, `cleanup`, `check` and `<pct>` 0 to 100. Other lines are ignored. The page polls `GET /figurine/{id}` (every second or two) and shows the steps.
-3. The engine writes the mesh to the `{output}` path and exits with 0. The bridge then checks the file: a plain file (not a link) inside the job folder, at most 256 MB, and a real binary or ASCII STL (the triangle count matches the size) or GLB (`glTF` header, version 2, the length matches). Then the state is `done`.
+3. The engine writes the mesh to the `{output}` path and exits with 0. Anything it left running in its process group is stopped then, so nothing can change the file afterwards. The bridge then checks the file: a plain file (not a link) inside the job folder, at most 256 MB, and a real binary or ASCII STL (the triangle count matches the size) or GLB (`glTF` header, version 2, the length matches). Then the state is `done`.
 4. The page fetches `GET /figurine/{id}/result` and runs the site's own print checks on it, as it does for every part. Nothing the engine says is trusted without that.
-5. The job folder is deleted when the job is cancelled, when the next job starts, an hour after the job ended, or when the bridge starts or stops.
+5. A failed or cancelled job's folder is deleted at once. A finished one is kept until the next job starts, until an hour after it ended (checked whenever the page asks about a figurine job), or until the bridge starts or stops.
+
+A job shows as ended only once its processes are gone and its folder is tidied, so a page that sees `done`, `failed` or `cancelled` may start the next job at once.
 
 The job does not depend on the page staying open (unlike `/run`): a figurine takes minutes, so the page may poll, go away and come back. It still has the time limit and the memory guard.
 
