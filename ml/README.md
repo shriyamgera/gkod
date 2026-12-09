@@ -1025,8 +1025,9 @@ builds it: the same idea as run 1, on a base model that can see, taught on pictu
    --edit-limit 600`, train sha256 `18eda8bd…`), about 10 hours. LoRA rank 16, alpha 32, dropout 0.05, learning rate
    1e-4 with 20 warm-up updates and a cosine decay, rows up to 2,048 tokens, gradient checkpointing; 375 updates, a
    checkpoint every 75 (every 600 rows).
-5. **Readings, named now.** On the first 200 practice requests (never trained on), with the reference part's plain
-   picture at 448 px (`--picture reference --picture-size 448`), greedy, one at a time:
+5. **Readings, named now.** On the first 200 practice requests (never trained on; the fixed list
+   `--subset run10-readings`, so a row that resumes still asks those 200), with the reference part's plain picture at
+   448 px (`--picture reference --picture-size 448`), greedy, one at a time:
    - **A** run 1, words only (its existing practice answers); **B** untrained Qwen3-VL-2B, picture and words;
      **C** run 10, picture and words; **D** run 10, picture only; **E** untrained Qwen3-VL-2B, picture only.
    - **Main: does it see?** D against E: exactly right (McNemar) and the overlap with the right part (IoU, sign test),
@@ -1034,9 +1035,11 @@ builds it: the same idea as run 1, on a base model that can see, taught on pictu
    - **Does the picture add to the words?** C against A, exactly right, McNemar p < 0.05. Not expected: the words
      already state the sizes, and a plain picture carries no scale.
    - Reported beside: ready to print, compiles, stated sizes, D against A (picture alone against words alone).
-6. **Checkpoint.** Of the five (75, 150, 225, 300 and 375 updates), scored on practice requests 201 to 250 (a separate 50, picture and words plus picture only): the
-   checkpoint with the most exact parts over both; a tie goes to the later one. Logged in `ml/PICK_RULE.md` before
-   the first look.
+6. **Checkpoint.** Of the five (75, 150, 225, 300 and 375 updates), scored on practice requests 201 to 250 (a
+   separate 50, `--subset run10-pick`, picture and words plus picture only): the checkpoint with the most exact parts
+   over both; a tie goes to the later one. Logged in `ml/PICK_RULE.md` before the first look.
+   `ml/scripts/run10-score.py --wait <training log>` does items 5 and 6 in order once training ends: a folder for
+   each checkpoint, the ten pick rows, the choice written to `results/run10/pick.json`, then readings B to E.
 7. **Limits, said now.** It learns pictures of the 15 kinds of part it trained on, drawn the way our renderer draws
    them. A photo, a sketch or a cartoon (like the chameleon tried on 9 Dec) is a different picture; that is a later
    step (sketch-style renders, photos of printed parts), not this run.
