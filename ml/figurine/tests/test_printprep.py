@@ -1,0 +1,171 @@
+"""The figurine steps on small made-up solids (capsules, boxes, a snowman, a mushroom): fast, no files, no GPU."""
+
+import math
+
+import numpy as np
+import pytest
+
+from .. import meshops as mo
+from .. import printprep as pp
+
+
+def snowman(neck: float = 7.5) -> mo.Mesh:
+    """Body, a narrow neck at z = 38 to 42, and a head: a solid of revolution with a flat bottom."""
+    return mo.lathe([15, 15, 12, neck, neck, 10, 12, 10, 0], [0, 25, 32, 38, 42, 47, 52, 60, 64])
+
+
+def mushroom() -> mo.Mesh:
+    """A stem 5 mm in radius up to z = 20 under a flat-bottomed cap 20 mm in radius."""
+    return mo.lathe([5, 5, 20, 20, 0], [0, 20, 20, 28, 28.01])
+
+
+def leaning(mesh: mo.Mesh, lean: float) -> mo.Mesh:
+    m = mesh.copy()
+    m.vertices[:, 0] += lean * m.vertices[:, 2]
+    return m
+
+
+def bed_area(mesh: mo.Mesh) -> float:
+    normals, areas = mesh.face_normals()
+    tri = mesh.triangles()
+    on = (normals[:, 2] < 0) & (tri[:, :, 2].max(1) <= mesh.vertices[:, 2].min() + 0.05)
+    return float((areas[on] * -normals[on, 2]).sum())
+
+
+def winding(mesh: mo.Mesh, pts: np.ndarray) -> np.ndarray:
+    """Generalised winding number: about 1 inside a closed solid, 0 outside."""
+    t = mesh.triangles()[None] - pts[:, None, None, :]
+    a, b, c = t[..., 0, :], t[..., 1, :], t[..., 2, :]
+    la, lb, lc = (np.linalg.norm(x, axis=-1) for x in (a, b, c))
+    det = np.einsum("pfi,pfi->pf", a, np.cross(b, c))
+    div = la * lb * lc + (a * b).sum(-1) * lc + (b * c).sum(-1) * la + (c * a).sum(-1) * lb
+    return 2 * np.arctan2(det, div).sum(1) / (4 * math.pi)
+
+
+@pytest.mark.parametrize("mode", ["flat", "tilt", "plinth"])
+def test_stand_up_gives_a_flat_bottom_and_the_height(mode):
+    result = pp.stand_up(mo.capsule(5, 30), 50, mode=mode, up="z")
+    m = result.mesh
+    assert m.vertices[:, 2].min() == pytest.approx(0, abs=1e-9)
+    assert m.vertices[:, 2].max() == pytest.approx(50, abs=1e-6)
+    assert bed_area(m) >= 30  # GKod's flat-base check asks for 20 mm²
+    assert mo.is_closed(m) and len(mo.split_pieces(m)) == 1
+    assert result.info["closed"]
+
+
+def test_stand_up_finds_the_up_axis_of_a_y_up_model():
+    lollipop = mo.lathe([20, 20, 2, 2, 6, 0], [0, 3, 3, 40, 44, 50])
+    y_up = lollipop.transformed(pp.rotation_between((0, 0, 1), (0, 1, 0)))
+    assert pp.find_up(y_up) == "y"
+    result = pp.stand_up(y_up, 60)
+    assert result.info["up"] == "y"
+    assert result.mesh.extents[2] == pytest.approx(60)
+    assert bed_area(result.mesh) > 0.9 * math.pi * (20 * 60 / 50) ** 2
+
+
+def test_tilt_sets_a_leaning_block_on_its_face():
+    block = mo.box((20, 30, 10)).transformed(pp.rotation_between((0, 0, 1), (0.3, 0.2, 1)))
+    flat = pp.stand_up(block, 25, mode="flat", up="z").mesh
+    tilt = pp.stand_up(block, 25, mode="tilt", up="z")
+    assert tilt.info["tilt_deg"] == pytest.approx(math.degrees(math.acos(1 / math.sqrt(1.13))), abs=0.1)
+    assert bed_area(tilt.mesh) > 5 * bed_area(flat)
+    assert pp.stability(tilt.mesh)["margin_mm"] > pp.stability(flat)["margin_mm"]
+
+
+def test_plinth_holds_up_a_figure_that_would_tip():
+    figure = leaning(mo.capsule(4, 30), 0.35)
+    alone = pp.stand_up(figure, 60, mode="flat", up="z").mesh
+    assert not pp.stability(alone)["stable"]
+    based = pp.stand_up(figure, 60, mode="plinth", up="z")
+    s = pp.stability(based.mesh)
+    assert s["stable"] and s["margin_mm"] >= 3
+    assert mo.is_closed(based.mesh) and len(mo.split_pieces(based.mesh)) == 1
+    assert based.mesh.extents[2] == pytest.approx(60)
+    assert pp.fits(based.mesh)
+
+
+def test_stability_margin_in_mm():
+    block = mo.box((10, 10, 20), center=(0, 0, 10))
+    s = pp.stability(block)
+    assert s["stable"] and s["margin_mm"] == pytest.approx(5, abs=0.01) and s["contact_mm2"] == pytest.approx(100)
+    tipping = leaning(block, 1.5)  # the top half overhangs so far the centre of mass is 10 mm past the base edge
+    s = pp.stability(tipping)
+    assert not s["stable"] and s["margin_mm"] == pytest.approx(-10, abs=0.01)
+
+
+def test_overhang_report_finds_the_underside_of_a_mushroom():
+    r = pp.overhang_report(mushroom())
+    ring = 0.5 * 48 * math.sin(2 * math.pi / 48) * (20**2 - 5**2)  # the 48-sided ring under the cap
+    assert r["area_mm2"] == pytest.approx(ring, abs=0.5)
+    assert len(r["bands"]) == 1 and r["worst_band"]["from_mm"] <= 20 < r["worst_band"]["to_mm"]
+    assert not r["steep"][np.abs(mushroom().face_normals()[0][:, 2]) < 0.5].any()  # the stem's walls
+
+
+def test_overhang_report_passes_a_45_degree_slope_and_the_bed():
+    cone = mo.lathe([5, 5, 15, 15, 0], [0, 10, 20, 25, 25.01])
+    assert pp.overhang_report(cone)["faces"] == 0
+
+
+def test_split_gives_two_closed_parts_and_a_peg_that_fits():
+    peg = pp.Peg()
+    split = pp.split_with_peg(snowman(), peg=peg)
+    lower, upper = split.assembled
+    cut = split.cut_z
+    assert 38 <= cut <= 42  # the neck
+    for part in split.parts + split.assembled:
+        assert mo.is_closed(part) and len(mo.split_pieces(part)) == 1
+
+    # Put together, the parts meet at the cut; only the pegs rise above it, into the upper part.
+    assert upper.vertices[:, 2].min() == pytest.approx(cut, abs=1e-9)
+    assert lower.vertices[:, 2].max() == pytest.approx(cut + peg.length, abs=1e-9)
+    px, py = split.peg_xy
+    kx, ky = split.key_xy
+    risen = lower.vertices[lower.vertices[:, 2] > cut + 1e-9]
+    near_peg = np.hypot(risen[:, 0] - px, risen[:, 1] - py) <= peg.diameter / 2 + 1e-9
+    near_key = np.hypot(risen[:, 0] - kx, risen[:, 1] - ky) <= peg.key_diameter / 2 + 1e-9
+    assert np.all(near_peg | near_key)
+
+    # Each socket is 0.2 mm wider all round than its peg, even across its flats, and deeper than the peg is long.
+    for (cx, cy), r, length in (((px, py), peg.diameter / 2, peg.length), ((kx, ky), peg.key_diameter / 2, peg.key_length)):
+        v = upper.vertices
+        d = np.hypot(v[:, 0] - cx, v[:, 1] - cy)
+        socket = (d < r + 1) & (v[:, 2] <= cut + length + peg.end_gap + 1e-9)
+        ceiling = socket & (d < 1e-9)
+        assert ceiling.sum() == 1 and v[ceiling, 2][0] - cut == pytest.approx(length + peg.end_gap)
+        flats = d[socket & ~ceiling] * math.cos(math.pi / peg.segments)
+        assert len(flats) == 2 * peg.segments and flats.min() - r >= peg.clearance - 1e-9
+
+    # Points inside the pegs are in the sockets' empty space, not inside the upper part.
+    probes = np.array([[px, py, cut + h] for h in (1, 4, 7.5)] + [[kx, ky, cut + 2], [px + 2.9, py, cut + 3]])
+    assert np.all(np.abs(winding(upper, probes)) < 0.01)
+    assert np.all(winding(lower, probes) > 0.99)
+
+    # The key sits off the peg's axis, so the head goes on one way only.
+    assert math.hypot(kx - px, ky - py) >= peg.diameter / 2 + peg.key_diameter / 2 + 2 * peg.clearance
+
+    # Print poses: both rest flat on the bed; the upper part on its cut face, less the two socket mouths.
+    for part in split.parts:
+        assert part.vertices[:, 2].min() == pytest.approx(0, abs=1e-9)
+    neck = mo.section_area(snowman(), cut)
+    sockets = math.pi * ((peg.diameter / 2 + peg.clearance) ** 2 + (peg.key_diameter / 2 + peg.clearance) ** 2)
+    assert bed_area(split.parts[1]) == pytest.approx(neck - sockets, rel=0.03)
+    lo0, hi0 = split.parts[0].bounds
+    lo1, hi1 = split.parts[1].bounds
+    assert hi0[0] < lo1[0]  # laid out side by side
+
+
+def test_split_refuses_a_neck_too_thin_for_the_peg():
+    with pytest.raises(ValueError):
+        pp.split_with_peg(snowman(), z=40.0, peg=pp.Peg(diameter=14))
+
+
+def test_load_and_clean_keeps_the_largest_piece(tmp_path):
+    big = mo.sphere(10)
+    big.faces[::5] = big.faces[::5][:, ::-1]  # some faces wound the wrong way
+    crumb = mo.box((1, 1, 1), center=(30, 0, 0))
+    path = tmp_path / "soup.stl"
+    mo.write_stl(mo.concatenate([big, crumb]), path)
+    mesh, report = pp.load_and_clean(path)
+    assert report["pieces"] == 2 and report["dropped_pieces"] == 1
+    assert report["watertight"] and report["winding_consistent"] and report["turned_faces"] > 0
+    assert mesh.volume == pytest.approx(mo.sphere(10).volume, rel=1e-4)

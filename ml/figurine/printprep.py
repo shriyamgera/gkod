@@ -1,0 +1,627 @@
+"""Makes a closed figurine mesh print well on an FDM printer (by default the Anycubic Kobra 2 Neo, PLA).
+
+  load_and_clean   keep the largest piece, weld corners, wind faces outward, say whether it is closed
+  stand_up         turn it upright, scale it to a height and give it something flat to stand on:
+                   "flat" cuts a thin flat base, "tilt" first turns it onto its steadiest resting face within a
+                   limit (say tail curl and crayon tip) and cuts flat feet there, "plinth" joins it to an oval base
+  stability        is the centre of mass over the part that rests on the bed, and by how many mm
+  overhang_report  faces underneath that lean more than 45 degrees from vertical, by height band
+  split_with_peg   cuts it in two at a height (the narrowest neck by default), with a round peg and a small key peg
+                   on the lower part and matching sockets, 0.2 mm larger all round, in the upper part
+
+The thresholds come from GKod's own print checks (checks/src/limits.ts): a face is steep as in steepFaces in
+checks/src/overhang.ts, and a face rests on the bed as in bedFaces in checks/src/base.ts. No booleans are needed: every
+join (cap, plinth, peg, socket) shares its corner points with the loops it closes, so each result is one closed solid."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+from scipy.ndimage import distance_transform_edt
+from scipy.spatial import ConvexHull, QhullError
+
+from .meshops import (
+    Mesh,
+    compact,
+    concatenate,
+    cut,
+    edge_report,
+    face_components,
+    flat_faces,
+    is_closed,
+    orient_outward,
+    read_triangles,
+    safe_level,
+    section_area,
+    section_segments,
+    weld,
+)
+
+# The owner's printer: Anycubic Kobra 2 Neo build volume, mm.
+KOBRA_2_NEO_BED = (220.0, 220.0, 250.0)
+
+# From checks/src/limits.ts, so this layer and GKod's check agree.
+OVERHANG_DEG = 45.0  # DEFAULT_OVERHANG_DEG
+OVERHANG_TOLERANCE_DEG = 0.01  # OVERHANG_TOLERANCE_DEG
+NEAR_BED_MM = 1.0  # NEAR_BED_MM: a face underneath this close to the bed sags onto it harmlessly
+BED_LAYER_MM = 0.05  # BED_LAYER_MM: faces this close to the lowest point rest on the bed
+MIN_CONTACT_MM2 = 20.0  # MIN_CONTACT_MM2
+MIN_CONTACT_SHARE = 0.01  # MIN_CONTACT_SHARE of the footprint
+
+
+# ---------------------------------------------------------------- 1. load and clean
+
+
+def load_and_clean(source: str | Path | Mesh) -> tuple[Mesh, dict]:
+    """The largest piece of the mesh in a file (STL, OBJ or 3MF) or of a Mesh, welded and wound outward."""
+    if isinstance(source, Mesh):
+        mesh = weld(source.triangles())
+    else:
+        mesh = weld(read_triangles(source))
+    mesh, turned = orient_outward(mesh)
+    labels = face_components(mesh)
+    t = mesh.triangles() - mesh.vertices.mean(0)
+    vol = np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2])) / 6
+    piece_vol = np.bincount(labels, weights=vol)
+    piece_faces = np.bincount(labels)
+    pieces = np.flatnonzero(piece_faces)
+    best = int(pieces[np.argmax(np.abs(piece_vol[pieces]))])
+    kept = compact(Mesh(mesh.vertices, mesh.faces[labels == best]))
+    edges = edge_report(kept)
+    report = {
+        "pieces": int(len(pieces)),
+        "dropped_pieces": int(len(pieces) - 1),
+        "faces": int(len(kept.faces)),
+        "vertices": int(len(kept.vertices)),
+        "turned_faces": turned,
+        "watertight": edges["watertight"],
+        "winding_consistent": edges["winding_consistent"],
+        "open_edges": edges["open_edges"],
+        "volume": round(kept.volume, 3),
+        "size": [round(float(x), 3) for x in kept.extents],
+    }
+    return kept, report
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def rotation_between(a, b) -> np.ndarray:
+    """The rotation that turns direction a onto direction b."""
+    a = np.asarray(a, float) / np.linalg.norm(a)
+    b = np.asarray(b, float) / np.linalg.norm(b)
+    v = np.cross(a, b)
+    c = float(np.dot(a, b))
+    if c < -1 + 1e-12:  # opposite: half a turn about any axis square to a
+        axis = np.cross(a, [1.0, 0, 0])
+        if np.linalg.norm(axis) < 1e-6:
+            axis = np.cross(a, [0, 1.0, 0])
+        axis /= np.linalg.norm(axis)
+        return 2 * np.outer(axis, axis) - np.eye(3)
+    vx = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + vx + vx @ vx / (1 + c)
+
+
+AXES = {"z": (0, 0, 1), "-z": (0, 0, -1), "y": (0, 1, 0), "-y": (0, -1, 0), "x": (1, 0, 0), "-x": (-1, 0, 0)}
+
+
+def _hull2d(points: np.ndarray) -> np.ndarray | None:
+    """Corners of the convex hull, counter-clockwise; None when the points are a point or a line."""
+    pts = np.unique(np.round(points, 9), axis=0)
+    if len(pts) < 3:
+        return None
+    try:
+        h = ConvexHull(pts)
+    except QhullError:
+        return None
+    return pts[h.vertices]
+
+
+def _margin(p: np.ndarray, hull: np.ndarray | None, fallback_pts: np.ndarray | None = None) -> float:
+    """Signed distance from p to the edge of a convex polygon: positive inside."""
+    if hull is None:
+        if fallback_pts is None or len(fallback_pts) == 0:
+            return -math.inf
+        return -float(np.min(np.linalg.norm(fallback_pts - p, axis=1)))
+    a, b = hull, np.roll(hull, -1, axis=0)
+    e = b - a
+    length = np.linalg.norm(e, axis=1)
+    inside = (e[:, 0] * (p[1] - a[:, 1]) - e[:, 1] * (p[0] - a[:, 0])) / length
+    if np.all(inside >= 0):
+        return float(inside.min())
+    t = np.clip(((p - a) * e).sum(1) / length**2, 0, 1)
+    nearest = a + t[:, None] * e
+    return -float(np.min(np.linalg.norm(nearest - p, axis=1)))
+
+
+def _resting_margin(mesh: Mesh, band: float) -> tuple[float, float]:
+    """How well the mesh would rest on its lowest points (those within band of the bottom): the centre of mass
+    margin over their hull, and the smaller footprint size, both in the mesh's units."""
+    v = mesh.vertices
+    low = v[v[:, 2] <= v[:, 2].min() + band][:, :2]
+    com = mesh.center_mass()[:2]
+    size = np.ptp(v[:, :2], axis=0)
+    return _margin(com, _hull2d(low), low), float(size.min())
+
+
+def find_up(mesh: Mesh) -> str:
+    """The axis that points up. +Z if the model already stands on its -Z side, else +Y (the glTF convention many
+    image-to-3D models use), else whichever of the six sides it rests on most steadily."""
+    best, best_score = "z", -math.inf
+    for name in ("z", "y", "-z", "-y", "x", "-x"):
+        m = mesh.transformed(rotation_between(AXES[name], (0, 0, 1)))
+        margin, size = _resting_margin(m, 0.02 * m.extents[2])
+        score = margin / size if size > 0 else -math.inf
+        if name in ("z", "y") and score >= 0.15:
+            return name
+        if score > best_score:
+            best, best_score = name, score
+    return best
+
+
+def tilt_rotation(mesh: Mesh, max_tilt_deg: float = 40.0) -> tuple[np.ndarray, dict]:
+    """The rotation (within max_tilt_deg of upright) that sets the mesh on its steadiest support polygon:
+    a face of its convex hull with the centre of mass above it, with the widest margin."""
+    v = mesh.vertices
+    hull = ConvexHull(v)
+    com = mesh.center_mass()
+    eq = hull.equations  # outward normal (3) and offset
+    keys = np.round(eq, 6)
+    _, group = np.unique(keys, axis=0, return_inverse=True)
+    best = (np.eye(3), {"tilt_deg": 0.0, "margin": _resting_margin(mesh, 1e-6 * mesh.extents[2])[0]})
+    best_margin = best[1]["margin"]
+    for g in np.unique(group):
+        rows = np.flatnonzero(group == g)
+        n = eq[rows[0], :3]
+        tilt = math.degrees(math.acos(max(-1.0, min(1.0, -n[2]))))
+        if tilt > max_tilt_deg:
+            continue
+        R = rotation_between(n, (0, 0, -1))
+        pts = (v[np.unique(hull.simplices[rows])] @ R.T)[:, :2]
+        margin = _margin((R @ com)[:2], _hull2d(pts), pts)
+        if margin > best_margin + 1e-9:
+            best_margin = margin
+            best = (R, {"tilt_deg": round(tilt, 2), "margin": margin})
+    return best
+
+
+def _normalised(mesh: Mesh, scale: float) -> Mesh:
+    """Scaled about the origin, then moved so the lowest point is at z = 0 and the footprint is centred on x = y = 0."""
+    m = mesh.transformed(scale=scale)
+    lo, hi = m.bounds
+    m.vertices -= np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]])
+    return m
+
+
+def _base_depth(mesh: Mesh, need_steady: bool) -> float:
+    """How deep to cut the bottom off (mm) so the flat face is big enough to hold on the bed (GKod's flat-base rule
+    with room to spare) and, when need_steady, the centre of mass stands over it."""
+    zmin, height = float(mesh.vertices[:, 2].min()), float(mesh.extents[2])
+    footprint = float(np.prod(mesh.extents[:2]))
+    need = max(1.5 * MIN_CONTACT_MM2, 1.5 * MIN_CONTACT_SHARE * footprint)
+    com = mesh.center_mass()[:2]
+    best_depth, best_area = 0.6, -1.0
+    for depth in (0.4, 0.6, 0.8, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0):
+        if depth > 0.08 * height:
+            break
+        level = safe_level(mesh, zmin + depth)
+        area = section_area(mesh, level)
+        steady = True
+        if need_steady:
+            segs = section_segments(mesh, level).reshape(-1, 2)
+            steady = len(segs) > 0 and _margin(com, _hull2d(segs), segs) >= 1.0
+        if area >= need and steady:
+            return depth
+        if area > best_area:
+            best_depth, best_area = depth, area
+    return best_depth
+
+
+def _oval(points: np.ndarray, margin: float) -> tuple[np.ndarray, float, float, float]:
+    """An ellipse around 2D points: aligned with their smallest bounding rectangle, through the farthest point,
+    then grown by margin. Returns centre, semi-axes and angle."""
+    hull = _hull2d(points)
+    if hull is None:
+        hull = points
+    best = None
+    edges = np.roll(hull, -1, axis=0) - hull
+    for e in edges:
+        ang = math.atan2(e[1], e[0])
+        c, s = math.cos(ang), math.sin(ang)
+        uv = hull @ np.array([[c, -s], [s, c]])
+        lo, hi = uv.min(0), uv.max(0)
+        area = float(np.prod(hi - lo))
+        if best is None or area < best[0]:
+            best = (area, ang, lo, hi)
+    _, ang, lo, hi = best
+    c, s = math.cos(ang), math.sin(ang)
+    rot = np.array([[c, -s], [s, c]])
+    mid_uv = (lo + hi) / 2
+    half = np.maximum((hi - lo) / 2, 1e-6)
+    uv = hull @ rot - mid_uv
+    k = float(np.sqrt(((uv / half) ** 2).sum(1)).max())
+    centre = rot @ mid_uv
+    return centre, k * half[0] + margin, k * half[1] + margin, ang
+
+
+def _ring(cx: float, cy: float, rx: float, ry: float, z: float, n: int, ang: float = 0.0) -> np.ndarray:
+    t = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    c, s = math.cos(ang), math.sin(ang)
+    x, y = rx * np.cos(t), ry * np.sin(t)
+    return np.stack([cx + c * x - s * y, cy + s * x + c * y, np.full(n, z)], 1)
+
+
+def _band(lo: np.ndarray, hi: np.ndarray, outward: bool = True) -> np.ndarray:
+    """Faces joining two rings of equal length (indices), facing out from the axis (or in)."""
+    n = len(lo)
+    k = np.arange(n)
+    k1 = (k + 1) % n
+    if outward:
+        f = [np.stack([lo[k], lo[k1], hi[k1]], 1), np.stack([lo[k], hi[k1], hi[k]], 1)]
+    else:
+        f = [np.stack([lo[k], hi[k1], lo[k1]], 1), np.stack([lo[k], hi[k], hi[k1]], 1)]
+    return np.concatenate(f)
+
+
+def _fan(centre: int, ring: np.ndarray, up: bool) -> np.ndarray:
+    n = len(ring)
+    k = np.arange(n)
+    k1 = (k + 1) % n
+    c = np.full(n, centre)
+    return np.stack([c, ring[k], ring[k1]], 1) if up else np.stack([c, ring[k1], ring[k]], 1)
+
+
+# ---------------------------------------------------------------- 2. stand up
+
+
+@dataclass
+class Standing:
+    mesh: Mesh
+    info: dict = field(default_factory=dict)
+
+
+def stand_up(
+    mesh: Mesh,
+    height_mm: float,
+    mode: str = "flat",
+    up: str = "auto",
+    base_mm: float | None = None,
+    plinth_mm: float = 3.0,
+    plinth_margin_mm: float = 3.0,
+    max_tilt_deg: float = 40.0,
+) -> Standing:
+    """Upright, height_mm tall in all (the plinth included), lowest face flat at z = 0, footprint centred on x = y = 0."""
+    if mode not in ("flat", "tilt", "plinth"):
+        raise ValueError(f"mode must be flat, tilt or plinth, not {mode!r}")
+    up_axis = find_up(mesh) if up == "auto" else up
+    m = mesh.transformed(rotation_between(AXES[up_axis], (0, 0, 1)))
+    info: dict = {"mode": mode, "up": up_axis}
+    if mode == "tilt":
+        R, tilt = tilt_rotation(m, max_tilt_deg)
+        m = m.transformed(R)
+        info["tilt_deg"] = tilt["tilt_deg"]
+    lift = plinth_mm if mode == "plinth" else 0.0
+    figure = height_mm - lift
+    if figure <= 0:
+        raise ValueError("the height must be more than the plinth")
+    raw = float(m.extents[2])
+    depth = base_mm if base_mm is not None else _base_depth(_normalised(m, figure / raw), need_steady=mode != "plinth")
+    scaled = _normalised(m, (figure + depth) / raw)
+    level = safe_level(scaled, depth)
+    part, loops = cut(scaled, level, "above")
+    part.vertices[:, 2] -= level
+    exact = figure / float(part.vertices[:, 2].max())  # exact height: a change of a few parts per million
+    part.vertices *= exact
+    info["scale"] = round((figure + depth) / raw * exact, 6)
+    info["base_cut_mm"] = round(depth, 3)
+    info["base_area_mm2"] = round(section_area(scaled, level), 1)
+    if mode == "plinth":
+        result = _on_plinth(part, loops, plinth_mm, plinth_margin_mm, info)
+    else:
+        cap = flat_faces(part.vertices, [l[::-1] for l in loops], up=False)
+        result = Mesh(part.vertices, np.concatenate([part.faces, cap]))
+    lo, hi = result.bounds
+    result.vertices[:, :2] -= (lo[:2] + hi[:2]) / 2
+    info["size_mm"] = [round(float(x), 2) for x in result.extents]
+    info["closed"] = is_closed(result)
+    return Standing(result, info)
+
+
+def _on_plinth(part: Mesh, loops: list[np.ndarray], thickness: float, margin: float, info: dict) -> Mesh:
+    """Sets the cut figure on an oval base: the base's top face has the figure's cut loops as holes,
+    so the two are one closed solid."""
+    part.vertices[:, 2] += thickness
+    centre, a, b, ang = _oval(part.vertices[:, :2], margin)
+    n = 128
+    nv = len(part.vertices)
+    top = _ring(centre[0], centre[1], a, b, thickness, n, ang)
+    bottom = _ring(centre[0], centre[1], a, b, 0.0, n, ang)
+    verts = np.concatenate([part.vertices, top, bottom])
+    top_idx, bot_idx = np.arange(nv, nv + n), np.arange(nv + n, nv + 2 * n)
+    top_faces = flat_faces(verts, [top_idx] + [l[::-1] for l in loops], up=True)
+    k = np.arange(1, n - 1)
+    bottom_faces = np.stack([np.full(n - 2, bot_idx[0]), bot_idx[k + 1], bot_idx[k]], 1)  # the oval is convex: a fan
+    faces = np.concatenate([part.faces, top_faces, _band(bot_idx, top_idx), bottom_faces])
+    info["plinth_mm"] = {"length": round(float(2 * a), 1), "width": round(float(2 * b), 1), "thickness": thickness}
+    return Mesh(verts, faces)
+
+
+# ---------------------------------------------------------------- 3. stability
+
+
+def stability(mesh: Mesh) -> dict:
+    """Whether the centre of mass stands over the part that rests on the bed, and by how many mm (negative: outside).
+    Resting faces as in GKod's bedFaces (checks/src/base.ts): facing down, within 0.05 mm of the lowest point."""
+    normals, areas = mesh.face_normals()
+    tri = mesh.triangles()
+    zmin = float(mesh.vertices[:, 2].min())
+    on_bed = (normals[:, 2] < 0) & (tri[:, :, 2].max(1) <= zmin + BED_LAYER_MM)
+    contact = float((areas[on_bed] * -normals[on_bed, 2]).sum())
+    pts = tri[on_bed].reshape(-1, 3)[:, :2]
+    if len(pts) == 0:
+        pts = mesh.vertices[mesh.vertices[:, 2] <= zmin + BED_LAYER_MM][:, :2]
+    com = mesh.center_mass()
+    hull = _hull2d(pts)
+    margin = _margin(com[:2], hull, pts)
+    hull_area = 0.0 if hull is None else float(ConvexHull(hull).volume)
+    return {
+        "stable": bool(margin > 0),
+        "margin_mm": round(margin, 2),
+        "centre_of_mass": [round(float(x), 2) for x in com],
+        "contact_mm2": round(contact, 1),
+        "base_polygon_mm2": round(hull_area, 1),
+    }
+
+
+# ---------------------------------------------------------------- 4. overhangs
+
+
+def overhang_report(mesh: Mesh, deg: float = OVERHANG_DEG, band_mm: float = 5.0) -> dict:
+    """Faces underneath that lean more than deg from vertical, by height band above the bed.
+
+    Same face rule as steepFaces and restingFaces in checks/src/overhang.ts: steep when the normal's z is below
+    -sin(deg + 0.01 degrees); faces whose corners are all within 1 mm of the lowest point are left out (they sag onto
+    the bed). GKod's check then lets small areas and areas held up within 5 mm pass (checks/src/support.ts); this
+    report does not, so it counts every steep face."""
+    normals, areas = mesh.face_normals()
+    tri = mesh.triangles()
+    zmin = float(mesh.vertices[:, 2].min())
+    resting = tri[:, :, 2].max(1) <= zmin + NEAR_BED_MM
+    limit = -math.sin(math.radians(min(90.0, deg + OVERHANG_TOLERANCE_DEG)))
+    steep = (normals[:, 2] < limit) & (areas > 0) & ~resting
+    heights = tri[steep, :, 2].mean(1) - zmin
+    band = np.floor(heights / band_mm).astype(int)
+    bands = []
+    for k in np.unique(band):
+        sel = band == k
+        bands.append({
+            "from_mm": round(float(k * band_mm), 2),
+            "to_mm": round(float((k + 1) * band_mm), 2),
+            "area_mm2": round(float(areas[steep][sel].sum()), 1),
+            "faces": int(sel.sum()),
+        })
+    total = float(areas[steep].sum())
+    return {
+        "deg": deg,
+        "faces": int(steep.sum()),
+        "area_mm2": round(total, 1),
+        "share_of_surface": round(total / float(areas.sum()), 4) if areas.sum() else 0.0,
+        "bands": bands,
+        "worst_band": max(bands, key=lambda b: b["area_mm2"]) if bands else None,
+        "steep": steep,
+    }
+
+
+# ---------------------------------------------------------------- 5. split with a peg
+
+
+@dataclass
+class Peg:
+    diameter: float = 6.0
+    clearance: float = 0.2  # all round, so the socket is 6.4 mm across
+    length: float = 8.0
+    key_diameter: float = 3.0
+    key_length: float = 4.0
+    wall: float = 1.2  # material kept around a socket
+    end_gap: float = 0.4  # socket deeper than the peg is long
+    chamfer: float = 0.5
+    segments: int = 48
+
+
+@dataclass
+class Split:
+    parts: list[Mesh]  # print poses: lower part on its base, upper part on its cut face
+    assembled: list[Mesh]  # where the parts sit when put together
+    info: dict  # rounded, for reports
+    cut_z: float = 0.0  # exact, in the assembled pose
+    peg_xy: tuple = (0.0, 0.0)
+    key_xy: tuple = (0.0, 0.0)
+
+
+def _inside(segs: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """Which grid points lie inside a cross-section (even-odd rule, row by row)."""
+    mask = np.zeros((len(ys), len(xs)), dtype=bool)
+    if len(segs) == 0:
+        return mask
+    x1, y1, x2, y2 = segs[:, 0, 0], segs[:, 0, 1], segs[:, 1, 0], segs[:, 1, 1]
+    for j, y in enumerate(ys):
+        sel = (y1 > y) != (y2 > y)
+        if not sel.any():
+            continue
+        xi = np.sort(x1[sel] + (y - y1[sel]) * (x2[sel] - x1[sel]) / (y2[sel] - y1[sel]))
+        mask[j] = np.searchsorted(xi, xs) % 2 == 1
+    return mask
+
+
+def _peg_spots(mesh: Mesh, level: float, peg: Peg) -> dict | None:
+    """Where the peg and the key peg go at a cut level: the spots with the most material around them in every
+    cross-section the sockets reach into. None when there is no room."""
+    segs = section_segments(mesh, level)
+    if len(segs) == 0:
+        return None
+    pts = segs.reshape(-1, 2)
+    lo, hi = pts.min(0) - 1, pts.max(0) + 1
+    px = max(0.2, float((hi - lo).max()) / 500)
+    xs = np.arange(lo[0], hi[0], px) + px / 2
+    ys = np.arange(lo[1], hi[1], px) + px / 2
+    base = _inside(segs, xs, ys)
+
+    def clearance(depth: float) -> np.ndarray:
+        c = distance_transform_edt(base) * px
+        for h in np.linspace(0, depth + peg.wall, 7)[1:]:
+            z = safe_level(mesh, level + h)
+            c = np.minimum(c, distance_transform_edt(_inside(section_segments(mesh, z), xs, ys)) * px)
+        return c - px / 2
+
+    r, rk = peg.diameter / 2, peg.key_diameter / 2
+    main = clearance(peg.length + peg.end_gap)
+    key = clearance(peg.key_length + peg.end_gap)
+    main_ok = np.argwhere(main >= r + peg.clearance + peg.wall)
+    key_ok = np.argwhere(key >= rk + peg.clearance + peg.wall)
+    if len(main_ok) == 0 or len(key_ok) == 0:
+        return None
+    apart = r + rk + 2 * peg.clearance + peg.wall  # one wall between the two sockets
+    key_xy = np.stack([xs[key_ok[:, 1]], ys[key_ok[:, 0]]], 1)
+    key_far = _hull2d(key_xy)
+    key_far = key_xy if key_far is None else key_far
+    # The peg goes where there is most room and the key still fits beside it.
+    for j, i in main_ok[np.argsort(-main[main_ok[:, 0], main_ok[:, 1]], kind="stable")]:
+        c = np.array([xs[i], ys[j]])
+        if np.linalg.norm(key_far - c, axis=1).max() < apart:
+            continue
+        dist = np.linalg.norm(key_xy - c, axis=1)
+        room = key[key_ok[:, 0], key_ok[:, 1]]
+        score = np.where(dist >= apart, room - 0.01 * dist, -np.inf)
+        best = int(np.argmax(score))
+        return {"peg": (float(c[0]), float(c[1])), "key": (float(key_xy[best, 0]), float(key_xy[best, 1])),
+                "room_mm": round(float(main[j, i]), 2)}
+    return None
+
+
+def find_neck(mesh: Mesh, peg: Peg | None = None, lo: float = 0.3, hi: float = 0.85, steps: int = 40) -> tuple[float, dict]:
+    """The narrowest cross-section between lo and hi of the height that has room for the peg and its sockets and
+    leaves the upper part in one piece. Scans section areas and tries the narrowest spots first."""
+    peg = peg or Peg()
+    zmin, zmax = float(mesh.vertices[:, 2].min()), float(mesh.vertices[:, 2].max())
+    height = zmax - zmin
+    top = min(zmin + hi * height, zmax - peg.length - peg.end_gap - peg.wall - 1.0)
+    zs = np.linspace(zmin + lo * height, top, steps)
+    areas = np.array([section_area(mesh, safe_level(mesh, z)) for z in zs])
+    minima = [k for k in range(len(zs)) if (k == 0 or areas[k] <= areas[k - 1]) and (k == len(zs) - 1 or areas[k] <= areas[k + 1])]
+    order = sorted(minima, key=lambda k: areas[k]) + sorted(set(range(len(zs))) - set(minima), key=lambda k: areas[k])
+    for k in order:
+        level = safe_level(mesh, float(zs[k]))
+        spots = _peg_spots(mesh, level, peg)
+        if spots is None:
+            continue
+        upper, _ = cut(mesh, level, "above")
+        if len(np.unique(face_components(upper))) != 1:
+            continue
+        spots["area_mm2"] = round(float(areas[k]), 1)
+        return level, spots
+    raise ValueError("no cut height has room for the peg and leaves the top in one piece")
+
+
+def split_with_peg(mesh: Mesh, z: float | str = "auto", peg: Peg | None = None, gap_mm: float = 8.0) -> Split:
+    """Cuts a closed mesh at height z (or the narrowest neck) into a lower part that carries a round peg and a key
+    peg and an upper part with matching sockets. Both print as they stand: the lower part on its own base with the
+    pegs pointing up, the upper part on its flat cut face with the sockets opening at the bed."""
+    peg = peg or Peg()
+    if z == "auto":
+        level, spots = find_neck(mesh, peg)
+    else:
+        level = safe_level(mesh, float(z))
+        spots = _peg_spots(mesh, level, peg)
+        if spots is None:
+            raise ValueError(f"no room for a {peg.diameter:g} mm peg at z = {float(z):g}")
+    lower = _with_pegs(mesh, level, spots, peg)
+    upper = _with_sockets(mesh, level, spots, peg)
+    upper_print = upper.copy()
+    upper_print.vertices[:, 2] -= level  # its cut face is already its lowest face
+    lower_print = lower.copy()
+    lower_print.vertices[:, 2] -= lower_print.vertices[:, 2].min()
+    parts = _side_by_side([lower_print, upper_print], gap_mm)
+    pieces = [len(np.unique(face_components(p))) for p in (lower, upper)]
+    info = {
+        "cut_z_mm": round(level, 3),
+        "peg_xy": [round(v, 2) for v in spots["peg"]],
+        "key_xy": [round(v, 2) for v in spots["key"]],
+        "room_mm": spots["room_mm"],
+        "peg": {"diameter": peg.diameter, "socket_diameter": peg.diameter + 2 * peg.clearance, "length": peg.length,
+                "key_diameter": peg.key_diameter, "key_length": peg.key_length},
+        "closed": [is_closed(lower), is_closed(upper)],
+        "pieces": pieces,
+    }
+    return Split(parts, [lower, upper], info, cut_z=level, peg_xy=spots["peg"], key_xy=spots["key"])
+
+
+def _side_by_side(parts: list[Mesh], gap: float) -> list[Mesh]:
+    out, x = [], 0.0
+    widths = [float(p.extents[0]) for p in parts]
+    start = -(sum(widths) + gap * (len(parts) - 1)) / 2
+    x = start
+    for p, w in zip(parts, widths):
+        lo, hi = p.bounds
+        q = p.copy()
+        q.vertices -= np.array([lo[0] - x, (lo[1] + hi[1]) / 2, 0.0])
+        out.append(q)
+        x += w + gap
+    return out
+
+
+def _with_pegs(mesh: Mesh, level: float, spots: dict, peg: Peg) -> Mesh:
+    part, loops = cut(mesh, level, "below")
+    verts = [part.vertices]
+    nv = len(part.vertices)
+    faces = [part.faces]
+    holes = []
+    n = peg.segments
+    for (cx, cy), r, length in ((spots["peg"], peg.diameter / 2, peg.length), (spots["key"], peg.key_diameter / 2, peg.key_length)):
+        ch = min(peg.chamfer, r / 3, length / 3)
+        rings = [_ring(cx, cy, r, r, level, n), _ring(cx, cy, r, r, level + length - ch, n), _ring(cx, cy, r - ch, r - ch, level + length, n)]
+        idx = [np.arange(nv + k * n, nv + (k + 1) * n) for k in range(3)]
+        centre = nv + 3 * n
+        verts += rings + [np.array([[cx, cy, level + length]])]
+        faces += [_band(idx[0], idx[1]), _band(idx[1], idx[2]), _fan(centre, idx[2], up=True)]
+        holes.append(idx[0][::-1])
+        nv = centre + 1
+    v = np.concatenate(verts)
+    cap = flat_faces(v, [l[::-1] for l in loops] + holes, up=True)
+    return Mesh(v, np.concatenate(faces + [cap]))
+
+
+def _with_sockets(mesh: Mesh, level: float, spots: dict, peg: Peg) -> Mesh:
+    part, loops = cut(mesh, level, "above")
+    verts = [part.vertices]
+    nv = len(part.vertices)
+    faces = [part.faces]
+    holes = []
+    n = peg.segments
+    widen = 1 / math.cos(math.pi / n)  # corners further out, so even the flats keep the full clearance
+    for (cx, cy), r, length in ((spots["peg"], peg.diameter / 2, peg.length), (spots["key"], peg.key_diameter / 2, peg.key_length)):
+        rs = (r + peg.clearance) * widen
+        depth = length + peg.end_gap
+        rings = [_ring(cx, cy, rs, rs, level, n), _ring(cx, cy, rs, rs, level + depth, n)]
+        idx = [np.arange(nv, nv + n), np.arange(nv + n, nv + 2 * n)]
+        centre = nv + 2 * n
+        verts += rings + [np.array([[cx, cy, level + depth]])]
+        faces += [_band(idx[0], idx[1], outward=False), _fan(centre, idx[1], up=False)]
+        holes.append(idx[0])
+        nv = centre + 1
+    v = np.concatenate(verts)
+    cap = flat_faces(v, [l[::-1] for l in loops] + holes, up=False)
+    return Mesh(v, np.concatenate(faces + [cap]))
+
+
+# ---------------------------------------------------------------- the whole job
+
+
+def fits(mesh: Mesh, bed=KOBRA_2_NEO_BED) -> bool:
+    return bool(np.all(mesh.extents <= np.asarray(bed) + 0.01))
+
+
+def plate(parts: list[Mesh]) -> Mesh:
+    return concatenate(parts)
