@@ -33,7 +33,7 @@ class Part:
 
 
 def print_pose(mesh: Mesh, pegs=(), floor_mm: float = 2.0, max_depth_mm: float = 3.0, directions: int = 26,
-               tries: int = 10) -> tuple | None:
+               tries: int = 40) -> tuple | None:
     """The steady pose with the least steep area: (rotation, base cut mm, steep area mm²). Pegs must point up within
     45 degrees. Poses are ranked by steep area first, and only the best few are tested for steadiness."""
     com = mesh.center_mass()
@@ -102,14 +102,15 @@ def _candidates(mesh: Mesh, peg: pp.Peg, steps: int = 20, per_direction: int = 3
                 continue
             if min(lower.volume, upper.volume) < 0.015 * total:
                 continue
-            out.append({"n": n, "R": R, "level": level, "area": float(areas[k]), "m": m, "lower": lower, "upper": upper})
+            out.append({"n": n, "R": R, "level": level, "area": float(areas[k]), "lower": lower, "upper": upper})
     out.sort(key=lambda c: c["area"])
     return out
 
 
 def _split_part(part: Part, c: dict, peg: pp.Peg) -> tuple[Part, Part, dict] | None:
     """Cuts a part along a candidate plane with a peg joint (or a filament pin if the section is too small)."""
-    m, level, R = c["m"], c["level"], c["R"]
+    level, R = c["level"], c["R"]
+    m = part.mesh.transformed(R)
     spots = pp._peg_spots(m, level, peg)
     side = lambda p: float(np.dot(R @ np.asarray(p), [0, 0, 1])) - level  # noqa: E731
     low_pegs = [(p, a) for p, a in part.pegs if side(p) < 0]
