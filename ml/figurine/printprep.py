@@ -715,6 +715,13 @@ def find_neck(mesh: Mesh, peg: Peg | None = None, lo: float = 0.3, hi: float = 0
     raise ValueError("no cut height has room for the peg and leaves the top in one piece")
 
 
+def _bed_contact(mesh: Mesh, bed: float) -> float:
+    """Area (mm²) of the faces that rest on the bed at height bed, as GKod's bedFaces counts them."""
+    normals, areas = mesh.face_normals()
+    on = (normals[:, 2] < 0) & (mesh.triangles()[:, :, 2].max(1) <= bed + BED_LAYER_MM)
+    return float((areas[on] * -normals[on, 2]).sum())
+
+
 def _pieces(mesh: Mesh) -> int:
     return len(np.unique(face_components(mesh))) if len(mesh.faces) else 0
 
@@ -747,6 +754,7 @@ def find_split(mesh: Mesh, peg: Peg | None = None, tilt_deg: float = 25.0, steps
     total_v, total_a = mesh.volume, mesh.area
     ref = total_v ** (2 / 3)
     bed = float(mesh.vertices[:, 2].min())
+    contact = _bed_contact(mesh, bed)
     found = []
     for n in _main_directions(mesh, tilt_deg):
         R = rotation_between(n, (0, 0, 1))
@@ -764,8 +772,8 @@ def find_split(mesh: Mesh, peg: Peg | None = None, tilt_deg: float = 25.0, steps
             lower, _ = cut(m, level, "below")
             if _pieces(upper) != 1 or _pieces(lower) != 1:
                 continue
-            if float((upper.vertices @ R)[:, 2].min()) < bed + 1.0:
-                continue  # the upper part must not take the base: the lower part keeps standing on it
+            if _bed_contact(upper.transformed(R.T), bed) > 0.25 * contact:
+                continue  # the lower part keeps (most of) the base it stands on; a crayon tip may touch on the head side
             t = upper.triangles() - np.array([0, 0, level])  # cap lies in the plane, so it adds no volume
             v_up = float(np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2])).sum() / 6)
             share = v_up / total_v
