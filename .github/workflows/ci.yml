@@ -118,6 +118,15 @@ jobs:
       - name: Test the classic model
         run: python -m pytest -q ml/tree
 
+      # The figurine layer on made-up shapes: cleaning, standing up, splitting and the picture-to-mesh engine with a
+      # fake image-to-3D generator (no model runs). Its overhang numbers come from GKod's own checks through the Node
+      # set up above. Then a figurine job end to end through the bridge with that engine; the test looks for the ml
+      # Python in GKOD_ML_PYTHON, which here is this same Python, and skips in the bridge step above without it.
+      - name: Test the figurine layer and engine
+        run: |
+          python -m pytest -q ml/figurine
+          GKOD_ML_PYTHON="$(command -v python)" python -m pytest -q bridge/tests/test_figurine_engine.py
+
   # The backend: its tests against a real PostgreSQL with pgvector, then the same stack in Docker Compose.
   api:
     runs-on: ubuntu-latest
