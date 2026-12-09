@@ -1088,6 +1088,11 @@ exact parts are not fewer than 6.
   takes about 14 s (measured while other jobs shared the machine). The CPU runtime in Python was faster (49 tokens a
   second for 4-bit); the browser loop has room to speed up.
 - Browsers without WebGPU do not see the engine; Gemini stays the default there.
+- **Hosting.** `ml/scripts/publish-browser-model.py --model ml/models/gkod-run1-s699-onnx-int8` stages the files the
+  worker downloads, the system prompt (checked against the site's), the browser copy's card
+  (`ml/model-card/browser/README.md`) and a sha256 list; `--push --repo <id> --public` uploads them with an `HF_TOKEN`.
+  The site reads the address from `VITE_GKOD_BROWSER_MODEL` at build time, so the engine stays hidden on the public
+  site until the model is uploaded. Not uploaded yet.
 
 ## The family test (built 5 Dec)
 
