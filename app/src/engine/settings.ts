@@ -4,6 +4,7 @@ import type { EngineId } from './types';
 export const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
 export const DEFAULT_CLAUDE_MODEL = 'sonnet';
 export const DEFAULT_GKOD_MODEL = 'gkod';
+export const DEFAULT_BROWSER_MODEL = 'gkod-browser';
 export const ENGINE_STORAGE_KEY = 'gkod.engine';
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
@@ -24,8 +25,8 @@ export function createSettings(getStorage: () => StorageLike | null = () => null
   const listeners = new Set<() => void>();
   const saved = attempt(() => getStorage()?.getItem(ENGINE_STORAGE_KEY), null);
   let state: State = {
-    engine: saved === 'claude-code' || saved === 'gkod' ? saved : 'gemini',
-    models: { gemini: DEFAULT_MODEL, 'claude-code': DEFAULT_CLAUDE_MODEL, gkod: DEFAULT_GKOD_MODEL },
+    engine: saved === 'claude-code' || saved === 'gkod' || saved === 'browser' ? saved : 'gemini',
+    models: { gemini: DEFAULT_MODEL, 'claude-code': DEFAULT_CLAUDE_MODEL, gkod: DEFAULT_GKOD_MODEL, browser: DEFAULT_BROWSER_MODEL },
   };
 
   function update(next: State) {

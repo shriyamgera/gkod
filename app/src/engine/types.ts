@@ -19,6 +19,8 @@ export type EngineProblem =
   | 'no-bridge'
   // our model: the GKod API or its model server is not running on this Mac
   | 'no-server'
+  // our model in the browser: not downloaded yet
+  | 'no-download'
   | 'rate-limit'
   | 'busy'
   | 'network'
@@ -37,7 +39,7 @@ export type EngineAnswer =
 
 export type ModelChoice = { id: string; label: string; note?: string };
 
-export type EngineId = 'gemini' | 'claude-code' | 'gkod';
+export type EngineId = 'gemini' | 'claude-code' | 'gkod' | 'browser';
 
 // session: continue this Claude Code session; onProgress: plain steps while the engine works
 export type RunOptions = { model?: string; signal?: AbortSignal; session?: string; onProgress?: (step: string) => void };

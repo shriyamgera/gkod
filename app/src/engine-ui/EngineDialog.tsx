@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type MouseEvent, type RefObject, useEffect, useId, useRef } from 'react';
 import {
   bridgeStatus,
+  browserModelStatus,
   type BridgeState,
   ENGINE_CHOICES,
   engineReady,
@@ -10,10 +11,12 @@ import {
   modelStatus,
   type ModelState,
   useBridgeStatus,
+  useBrowserModel,
   useEngineChoice,
   useEngineModel,
   useModelStatus,
 } from '../engine';
+import { BrowserModelPanel } from './BrowserModelPanel';
 import { KeyPanel } from './KeyPanel';
 import { PairingPanel } from './PairingPanel';
 import { bridgeProblem } from './rules';
@@ -109,6 +112,7 @@ function EngineChoice({ dialog }: { dialog: RefObject<HTMLDialogElement | null> 
   const engine = useEngineChoice();
   const bridge = useBridgeStatus();
   const model = useModelStatus();
+  const inBrowser = useBrowserModel(browserModelStatus);
   const id = useId();
   // Claude Code is offered once the bridge answers on this computer, our model once the GKod API does (or either
   // while it is the engine in use)
@@ -117,7 +121,8 @@ function EngineChoice({ dialog }: { dialog: RefObject<HTMLDialogElement | null> 
       choice.id === 'gemini' ||
       choice.id === engine ||
       (choice.id === 'claude-code' && bridge.status === 'found') ||
-      (choice.id === 'gkod' && model.status === 'found'),
+      (choice.id === 'gkod' && model.status === 'found') ||
+      (choice.id === 'browser' && inBrowser.status !== 'off' && inBrowser.status !== 'unsupported'),
   );
 
   // picking an engine that still needs a key or a code goes straight to its field, once that field is on the page
@@ -155,7 +160,9 @@ function EngineChoice({ dialog }: { dialog: RefObject<HTMLDialogElement | null> 
                   ? 'Your own free key, sent only to Google.'
                   : choice.id === 'claude-code'
                     ? 'Your own Claude Code, through the GKod bridge running on this Mac.'
-                    : 'Our own fine-tuned model, through the GKod API on this Mac. Words only, no photos.'}
+                    : choice.id === 'browser'
+                      ? 'Our own fine-tuned model, on this computer’s graphics chip. Words only, no photos.'
+                      : 'Our own fine-tuned model, through the GKod API on this Mac. Words only, no photos.'}
               </p>
             </div>
           ))}
@@ -166,6 +173,8 @@ function EngineChoice({ dialog }: { dialog: RefObject<HTMLDialogElement | null> 
         <PairingPanel title="Pair with the bridge on this Mac" titleAs="h3" />
       ) : engine === 'gkod' ? (
         <ModelLine model={model} />
+      ) : engine === 'browser' ? (
+        <BrowserModelPanel />
       ) : (
         <KeyPanel title="GKod uses your own free Gemini key" titleAs="h3" />
       )}
@@ -310,7 +319,9 @@ function ModelMenu({ engine }: { engine: EngineId }) {
           ? 'If the chosen model is busy, the next one on the list is tried.'
           : engine === 'claude-code'
             ? 'Uses your own Claude plan. Answers are checked here like any other.'
-            : 'Runs on this computer. Answers are checked here like any other.'}
+            : engine === 'browser'
+              ? 'A copy made for the browser. Answers are checked here like any other.'
+              : 'Runs on this computer. Answers are checked here like any other.'}
       </p>
     </fieldset>
   );

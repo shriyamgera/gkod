@@ -20,6 +20,9 @@ const packages = [
   'its-fine',
   'react-use-measure',
   'suspend-react',
+  'onnxruntime-web',
+  'onnxruntime-common',
+  '@huggingface/tokenizers',
 ];
 
 const OPENSCAD_COMMIT = '77a103b912c69e86f6b1217bd68500d2926ed1b2';
@@ -30,6 +33,8 @@ const CURA_COMMIT = '1a221ec29a86960d16a412940becc1f63534c41f';
 const fetched = {
   // the npm package has no licence file, so it is taken from the same version's source
   '@react-three/fiber': 'https://raw.githubusercontent.com/pmndrs/react-three-fiber/v9.8.2/LICENSE',
+  'onnxruntime-web': 'https://raw.githubusercontent.com/microsoft/onnxruntime/v1.31.1/LICENSE',
+  'onnxruntime-common': 'https://raw.githubusercontent.com/microsoft/onnxruntime/v1.31.1/LICENSE',
 };
 
 const others = [
@@ -57,6 +62,11 @@ const others = [
     title: 'Cura printer definitions (start and end G-code of the Creality Ender-3 V2 and Ender-3 S1 Plus)',
     licence: 'LGPL-3.0',
     url: `https://raw.githubusercontent.com/Ultimaker/Cura/${CURA_COMMIT}/LICENSE`,
+  },
+  {
+    title: 'ONNX Runtime 1.31.1 third-party notices (the libraries inside ort-wasm-simd-threaded.asyncify.wasm, which runs our model in the browser)',
+    licence: 'several (listed in the file)',
+    url: 'https://raw.githubusercontent.com/microsoft/onnxruntime/v1.31.1/ThirdPartyNotices.txt',
   },
   {
     title: 'Archivo font (Fontsource 5.3.0 files)',

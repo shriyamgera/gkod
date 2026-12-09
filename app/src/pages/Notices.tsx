@@ -43,6 +43,20 @@ const packages: Item[] = [
     licence: 'MIT',
     href: 'https://github.com/pmndrs/react-three-fiber',
   },
+  {
+    name: 'ONNX Runtime Web',
+    version: '1.31.1',
+    licence: 'MIT',
+    href: 'https://github.com/microsoft/onnxruntime',
+    note: 'onnxruntime-web and onnxruntime-common. Runs our model in the browser on WebGPU; loaded only when you download our model. Its WebAssembly build contains other libraries, listed in ONNX Runtime’s third-party notices (in the licence texts).',
+  },
+  {
+    name: 'Tokenizers.js',
+    version: '0.2.0',
+    licence: 'Apache-2.0',
+    href: 'https://github.com/huggingface/tokenizers.js',
+    note: '@huggingface/tokenizers. Turns a request into the tokens our model reads.',
+  },
 ];
 
 const withFiber: Item[] = [

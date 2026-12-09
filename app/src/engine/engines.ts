@@ -1,4 +1,5 @@
 import { bridgeStatus } from './bridge';
+import { browserEngine, browserModelStatus } from './browserEngine';
 import { claudeCode } from './claudeCode';
 import { gemini } from './gemini';
 import { gkodModel } from './gkodModel';
@@ -7,27 +8,30 @@ import { modelStatus } from './modelServer';
 import { engineSettings } from './settings';
 import type { Engine, EngineId, EngineProblem } from './types';
 
-export const ENGINES: Record<EngineId, Engine> = { gemini, 'claude-code': claudeCode, gkod: gkodModel };
+export const ENGINES: Record<EngineId, Engine> = { gemini, 'claude-code': claudeCode, gkod: gkodModel, browser: browserEngine };
 
 // The names on the Engine menu.
 export const ENGINE_CHOICES: { id: EngineId; label: string }[] = [
   { id: 'gemini', label: 'Gemini (your key)' },
   { id: 'claude-code', label: 'Claude Code (on this Mac)' },
   { id: 'gkod', label: 'GKod model (on this Mac)' },
+  { id: 'browser', label: 'GKod model (in this browser)' },
 ];
 
 export function currentEngine(): Engine {
   return ENGINES[engineSettings.engine()];
 }
 
-// Gemini needs the visitor's key; Claude Code needs the bridge's pairing code; our model needs nothing typed.
+// Gemini needs the visitor's key; Claude Code needs the bridge's pairing code; our model needs nothing typed; our
+// model in the browser needs its download (in the cache, or started in this tab).
 export function engineReady(id: EngineId): boolean {
   if (id === 'gkod') return true;
+  if (id === 'browser') return ['ready', 'cached', 'starting'].includes(browserModelStatus.snapshot().status);
   return Boolean(id === 'claude-code' ? pairingStore.get() : keyStore.get());
 }
 
-export function needsCredential(problem: EngineProblem | 'compile'): problem is 'no-key' | 'bad-key' | 'no-pairing' | 'bad-pairing' {
-  return problem === 'no-key' || problem === 'bad-key' || problem === 'no-pairing' || problem === 'bad-pairing';
+export function needsCredential(problem: EngineProblem | 'compile'): problem is 'no-key' | 'bad-key' | 'no-pairing' | 'bad-pairing' | 'no-download' {
+  return problem === 'no-key' || problem === 'bad-key' || problem === 'no-pairing' || problem === 'bad-pairing' || problem === 'no-download';
 }
 
 // A key Google turned down, or a code the bridge turned down, is not kept, so it is not sent again.

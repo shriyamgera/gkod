@@ -1,4 +1,5 @@
 import type { EngineId } from '../engine';
+import { BrowserModelPanel } from './BrowserModelPanel';
 import { KeyPanel } from './KeyPanel';
 import { PairingPanel } from './PairingPanel';
 
@@ -12,8 +13,16 @@ type Props = {
   className?: string;
 };
 
-// What an engine needs before it can run: the visitor's Gemini key, or the pairing code of the bridge on this Mac.
+// What an engine needs before it can run: the visitor's Gemini key, the pairing code of the bridge on this Mac, or
+// our model's download for the browser.
 export function CredentialPanel({ engine, keyTitle = 'GKod uses your own free Gemini key', message, onSet, onCancel, className = 'key-inline' }: Props) {
+  if (engine === 'browser') {
+    return (
+      <section className={className} aria-label="Our model">
+        <BrowserModelPanel autoFocus onReady={onSet} onCancel={onCancel} />
+      </section>
+    );
+  }
   if (engine === 'claude-code') {
     return (
       <section className={className} aria-label="Pairing code">
