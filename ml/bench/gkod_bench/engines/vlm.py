@@ -36,11 +36,14 @@ class VisionEngine:
     # it can take a picture with a create (a picture row)
     takes_images = True
 
-    def __init__(self, model: Path, max_tokens: int = 1024):
+    def __init__(self, model: Path, max_tokens: int = 1024, adapter: Path | None = None):
         model = Path(model)
         weights = model / "model.safetensors"
         if not weights.exists():
             raise FileNotFoundError(f"No model weights in {model}. Fetch the model first (ml/scripts/fetch-model.py).")
+        adapter_weights = Path(adapter) / "adapters.safetensors" if adapter else None
+        if adapter_weights is not None and not adapter_weights.exists():
+            raise FileNotFoundError(f"No adapter weights in {adapter}.")
         _fix_mac_version()
         import mlx.core as mx
         import mlx_vlm
@@ -48,11 +51,12 @@ class VisionEngine:
 
         self._mx = mx
         self.max_tokens = max_tokens
-        self.model, self.processor = load(str(model))
+        self.model, self.processor = load(str(model), **({"adapter_path": str(adapter)} if adapter else {}))
         self._settings = {
             "engine": "vlm",
             "model": model.name,
             "weights_sha256": _sha256(weights),
+            **({"adapter": str(adapter), "adapter_sha256": _sha256(adapter_weights)} if adapter_weights is not None else {}),
             "decoding": "greedy",
             "temperature": 0.0,
             "max_tokens": max_tokens,
