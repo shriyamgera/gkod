@@ -21,6 +21,11 @@ t2 16 (4 per family), t3 17, picked inside each tier by the same systematic rule
 hidden-families (rule v1, seed "families-v1"), 240 practice create requests, no dev look: 60 each of the 4 training
 families the family test leaves out of training (ml/README.md, "The family test"). The 15 training families are put in
 the order of sha256(family + "families-v1"), and the first 4 are the hidden ones.
+
+run10-readings and run10-pick (rule v1, no seed), the practice create requests for run 10 (ml/README.md, "Run 10",
+items 5 and 6): its readings use the first 200 of the benchmark's own order (places 1 to 200) and its checkpoint is
+picked on the next 50 (places 201 to 250), so the two never share a request. A fixed list, not --limit 200, so a row
+that stops and resumes still asks exactly those 200.
 """
 
 from __future__ import annotations
@@ -62,6 +67,15 @@ HIDDEN_RULE = (
     "The families of the practice requests (the 15 training families) are sorted by sha256(family + 'families-v1'); the "
     "first 4 are hidden from training in the family test. Of each hidden family's practice requests, the first 60 by "
     "sha256('families-v1:' + id) are taken."
+)
+
+
+RUN10_PLACES = {"run10-readings": (1, 200), "run10-pick": (201, 250)}
+RUN10_PICK_PLACES = RUN10_PLACES["run10-pick"]
+RUN10_RULE = (
+    "The practice create requests at places {first} to {last} (counted from 1) of the benchmark's own order (sha256 of "
+    "the id). Run 10's readings use places 1 to 200 (run10-readings) and its checkpoint is picked on places 201 to 250 "
+    "(run10-pick), so the checkpoint is never picked on a request it is scored on."
 )
 
 
@@ -167,6 +181,15 @@ def choose_hidden_families(items: list[Item], hidden: int = HIDDEN_FAMILIES, eac
     return [i.id for i in sorted(picked, key=lambda i: order_key(i.id))]
 
 
+def choose_run10_pick(items: list[Item], places: tuple[int, int] = RUN10_PICK_PLACES) -> list[str]:
+    """The ids at the given places (from 1, both ends kept) of the benchmark's order: run10-pick by default."""
+    first, last = places
+    ordered = sorted(items, key=lambda item: order_key(item.id))
+    if first < 1 or last < first or last > len(ordered):
+        raise ValueError(f"places {first} to {last} do not fit {len(ordered)} requests")
+    return [i.id for i in ordered[first - 1:last]]
+
+
 def spread_of(items: list[Item], ids: list[str], tiers=DEV_CURVE_QUOTAS) -> dict:
     """How the picked ids spread over tiers, families and edit kinds (for the file and the printout)."""
     chosen = [i for i in items if i.id in set(ids)]
@@ -243,8 +266,27 @@ def make_hidden_families() -> dict:
     }
 
 
+def make_run10(name: str) -> dict:
+    """The run10-readings or run10-pick file's contents, from the hash-checked practice requests."""
+    items, files = load_split("practice")
+    first, last = RUN10_PLACES[name]
+    ids = choose_run10_pick(items, (first, last))
+    return {
+        "name": name,
+        "split": "practice",
+        "rule_version": 1,
+        "rule": RUN10_RULE.format(first=first, last=last),
+        "places": [first, last],
+        "files": files,
+        "ids": ids,
+        "spread": spread_of(items, ids, ("practice",)),
+    }
+
+
 # the subsets that have a rule, and the function that picks each again from its files
-RULES = {"dev-curve": make_dev_curve, "picture-test": make_picture_test, "hidden-families": make_hidden_families}
+RULES = {"dev-curve": make_dev_curve, "picture-test": make_picture_test, "hidden-families": make_hidden_families,
+         "run10-readings": lambda: make_run10("run10-readings"), "run10-pick": lambda: make_run10("run10-pick")}
+PRACTICE_RULES = ("hidden-families", "run10-readings", "run10-pick")
 
 
 def write(data: dict, folder: Path = SUBSETS) -> Path:

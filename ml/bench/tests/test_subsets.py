@@ -189,3 +189,26 @@ def test_the_committed_hidden_families_file_and_the_family_runs_never_share_a_fa
         seen += list(config["rows"]["create"])
         assert seen == rest[:n] and not set(seen) & set(hidden)
         assert "edit" not in config["rows"] and "boost" not in config["rows"]
+
+
+def test_the_run10_pick_rule_takes_places_201_to_250_of_the_benchmark_order():
+    items = sorted((Item(id=f"s106-{n:06d}", task="create", tier="practice", family=f"fam{n % 6}", row={}) for n in range(300)), key=lambda i: order_key(i.id))
+    ids = subsets.choose_run10_pick(items)
+    assert ids == [i.id for i in items[200:250]]
+    # the order of the input does not matter, only the benchmark's own order
+    assert subsets.choose_run10_pick(list(reversed(items))) == ids
+    with pytest.raises(ValueError, match="do not fit"):
+        subsets.choose_run10_pick(items[:240])
+
+
+def test_the_committed_run10_files_are_the_first_200_practice_requests_and_the_next_50():
+    from gkod_bench.data import load_split
+
+    items, files = load_split("practice")
+    readings = json.loads((SUBSETS / "run10-readings.json").read_text())
+    pick = json.loads((SUBSETS / "run10-pick.json").read_text())
+    assert readings["places"] == [1, 200] and pick["places"] == [201, 250]
+    for data, part in ((readings, items[:200]), (pick, items[200:250])):
+        assert data["split"] == "practice" and data["files"] == files and data["ids"] == [i.id for i in part]
+        assert subsets.load(data["name"]).pick(items, "practice", files) == part
+    assert not set(readings["ids"]) & set(pick["ids"])
