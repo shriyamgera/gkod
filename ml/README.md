@@ -1000,6 +1000,54 @@ read after the run like the guess ceiling; nothing is fixed from them):
   (291 tokens). The classic model takes about 4 ms (measured on dev; its test rows replay saved answers, so their times
   are not its own).
 
+## Our model in the browser (9 Dec)
+
+The "GKod model" engine needs the API and the model server on the owner's Mac, so a visitor could not use our model.
+This puts a copy of the tested model (run 1, step 699) in the visitor's own browser: it downloads once, runs on the
+graphics chip through WebGPU, and needs no key and no server. Nothing a visitor types leaves the computer.
+
+**How the copy is made and run.**
+
+- Merge: `mlx_lm fuse` folds the adapter into the bf16 base weights (`ml/models/gkod-run1-s699-fused`). On 50
+  practice requests the merged model makes the same 9 exact parts as base + adapter, and 29 of 50 answers are the
+  very same text (the rest differ in small details from rounding).
+- Export: `ml/scripts/export-onnx.sh [int8|kqmixed|plain]` runs onnxruntime-genai's model builder for WebGPU: one ONNX
+  graph with GroupQueryAttention, weights in 8 or 4 bits (MatMulNBits, blocks of 32), activations in 16 bits. Its own
+  virtualenv (`ml/.venv-onnx`, Python 3.12, `ml/requirements-onnx.txt`).
+- Run: ONNX Runtime Web 1.31.1 on WebGPU in a Web Worker, with my own greedy loop
+  (`app/src/engine/browserModel/runner.ts`: the cache of past keys and values stays on the GPU between steps, only
+  the last position's logits come back, and a half-float argmax picks the next token, first index on a tie). The
+  tokens come from tokenizers.js. The files are kept in the browser's Cache Storage, so a second visit needs no
+  download.
+- Score: `ml/scripts/onnx-prompts.py` writes the first 50 practice requests with their replay keys, the prompt text
+  from the model's own chat template and the token ids; `e2e/onnx/answer.mjs` answers them in headless Chrome on
+  WebGPU through the same runner the site uses, checking first that the page builds the very same prompt text and
+  token ids; `gkod_bench run --engine replay` scores the answers as a row. Practice requests only, never dev or test.
+
+**Which copy.** Three exports, picked by a rule logged before the deciding runs (`ml/PICK_RULE.md`, 9 Dec): the
+smallest copy whose compile and stated-size rates on WebGPU are at most 2 prompts below the tested model's, and whose
+exact parts are not fewer than 6.
+
+| 50 practice requests, greedy | Download | Exactly right | Compiles | Print checks | Stated sizes | Ready to print | Same text as the tested model |
+|---|---|---|---|---|---|---|---|
+| The tested model (MLX, bf16 + adapter) | | 9 | 50 | 50 | 49 | 50 | |
+| 4-bit (plain), on the CPU (onnxruntime-genai) | 850 MB | 12 | 43 | 39 | 36 | 39 | 4 |
+| 4-bit (plain), WebGPU | 850 MB | 13 | 44 | 42 | 40 | 42 | 5 |
+| 4-bit k-quant, sensitive layers 8-bit, WebGPU | 1.1 GB | 11 | 49 | 47 | 44 | 47 | 8 |
+| **8-bit, WebGPU (picked)** | **1.9 GB** | **9** | **50** | **50** | **49** | **50** | **23** |
+
+- **The 8-bit copy behaves like the tested model:** the same 9 exact parts (none gained, none lost), every answer
+  compiles and passes the print checks, and 23 of 50 answers are word for word the same.
+- **4 bits changes the answers too much.** No 4-bit copy lost an exact part, but they break other answers: an unknown
+  variable, a size that no longer matches the request. Their extra exact parts (4 gained, none lost, for plain) are no
+  real margin on 50 (McNemar p = 0.125), so the 8-bit copy was picked by the rule, though it is the largest download.
+- The same 4-bit file answers differently on the CPU and on WebGPU (the two do their sums in a different order), so
+  the score that counts is the one in the browser.
+- Speed in headless Chrome on the M4 (16 GB): 26 tokens a second for the 8-bit copy, 32 for 4-bit, so a median part
+  takes about 14 s (measured while other jobs shared the machine). The CPU runtime in Python was faster (49 tokens a
+  second for 4-bit); the browser loop has room to speed up.
+- Browsers without WebGPU do not see the engine; Gemini stays the default there.
+
 ## The family test (built 5 Dec)
 
 No run has made a single good part of a family it never saw: run 1 gets 0 of the 100 tier 3 prompts of dev, with a mean
