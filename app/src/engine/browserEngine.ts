@@ -20,7 +20,7 @@ export const browserModelStatus = createBrowserModelStatus({
 if (typeof window !== 'undefined') void browserModelStatus.check();
 
 export const BROWSER_MODELS: ModelChoice[] = [
-  { id: BROWSER_MODEL.id, label: BROWSER_MODEL.label, note: 'Run 1 of our fine-tuned model, exported to ONNX for the GPU' },
+  { id: BROWSER_MODEL.id, label: BROWSER_MODEL.label, note: 'Run 1 of our fine-tuned model, exported to ONNX with 8-bit weights for the GPU' },
 ];
 
 export const BROWSER_ENGINE_MESSAGES = {

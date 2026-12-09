@@ -122,7 +122,8 @@ export function BrowserModelPanel({ title = 'Download our model once', titleAs: 
         )}
       </div>
       <p className="muted browser-note">
-        A smaller copy of the model we tested, made for the browser; its own practice scores are in the{' '}
+        An 8-bit copy of the model we tested, made for the browser. On 50 practice requests it made the same 9 exact parts
+        and 50 ready to print, as the tested model did; details in the{' '}
         <a href={README} target="_blank" rel="noreferrer">
           model notes
           <span className="visually-hidden"> (opens in a new tab)</span>
