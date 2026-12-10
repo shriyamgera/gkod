@@ -78,3 +78,16 @@ def test_stl_and_3mf_round_trip(tmp_path):
     with zipfile.ZipFile(tmp_path / "b.3mf") as z:
         assert "3D/3dmodel.model" in z.namelist()
     assert len(mo.read_triangles(tmp_path / "b.3mf")) == 24
+
+
+def test_fill_region_makes_no_flat_triangles_where_corners_lie_on_a_line():
+    # an outline with a point between every two corners, exactly on the line joining them, as a cut through quads puts
+    # a point on each diagonal; triangles with no area would face either way once rounded to an STL's floats
+    ring = mo.lathe([5, 5], [0, 10], segments=24)
+    part, loops = mo.cut(ring, mo.safe_level(ring, 3.0), "above")
+    xy = part.vertices[:, :2]
+    loop = loops[0] if mo.signed_area(xy[loops[0]]) > 0 else loops[0][::-1]  # counter-clockwise: an outer edge
+    tris = mo.fill_region(xy, [loop])
+    areas = np.array([mo.signed_area(xy[t]) for t in tris])
+    assert len(loop) == 48 and areas.min() > 1e-3
+    assert abs(areas.sum() - mo.signed_area(xy[loop])) < 1e-9

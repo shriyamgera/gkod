@@ -567,6 +567,14 @@ def _ear_clip(xy: np.ndarray, poly: list[int]) -> list[tuple[int, int, int]]:
         c3 = (pa[0] - pb[0]) * (q[:, 1] - pb[1]) - (pa[1] - pb[1]) * (q[:, 0] - pb[0])
         return not np.any((c1 >= -eps) & (c2 >= -eps) & (c3 >= -eps))
 
+    # A corner this close to the line through its two neighbours makes a triangle with no area, whose facing is only
+    # rounding (a cut through a quad puts a point on its diagonal, exactly on the line between the points either side).
+    # Clipped late, once a neighbour has gone, the corner gets a triangle with real area instead.
+    thin = 1e-6 * scale
+
+    def flat(i: int) -> bool:
+        return abs(turn(i)) <= thin * float(np.hypot(*(p[nxt[i]] - p[prev[i]])))
+
     def clip(i: int) -> None:
         a, b = prev[i], nxt[i]
         if not (ids[a] == ids[b] or ids[a] == ids[i] or ids[i] == ids[b]):
@@ -578,7 +586,7 @@ def _ear_clip(xy: np.ndarray, poly: list[int]) -> list[tuple[int, int, int]]:
 
     count, i, stall = n, 0, 0
     while count > 3:
-        if is_ear(i):
+        if is_ear(i) and not flat(i):
             nxt_i = nxt[i]
             clip(i)
             count -= 1
@@ -587,10 +595,11 @@ def _ear_clip(xy: np.ndarray, poly: list[int]) -> list[tuple[int, int, int]]:
         i = nxt[i]
         stall += 1
         if stall > count:
-            # No clean ear (rounding or a touching loop): clip the most convex corner so the fill still closes.
+            # No ear with area: clip an ear with none (corners on a straight line), else (rounding or a touching loop)
+            # the most convex corner, so the fill still closes.
             live = np.nonzero(active)[0]
-            turns = np.array([turn(j) for j in live])
-            j = int(live[np.argmax(turns)])
+            ears = [int(j) for j in live if is_ear(int(j))]
+            j = ears[0] if ears else int(live[np.argmax([turn(j) for j in live])])
             nxt_j = nxt[j]
             clip(j)
             count -= 1
