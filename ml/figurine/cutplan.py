@@ -324,7 +324,7 @@ class Body:
     """The figure to plan on: a boolean grid of it with loose parts taken out (any regular grid whose layer k covers
     k*h to (k+1)*h above the bed), its face box and its prop contacts."""
 
-    def __init__(self, occ: np.ndarray, axes: list[np.ndarray], s, top: float):
+    def __init__(self, occ: np.ndarray, axes: list[np.ndarray], s, top: float, mesh=None):
         self.s = s
         self.h0 = float(axes[0][1] - axes[0][0])
         self.axes0 = axes
@@ -343,6 +343,14 @@ class Body:
         self.face = face_box(occ, axes, top, s.front) if s.face_box is None else \
             {"lo": [float(x) for x in s.face_box[0]], "hi": [float(x) for x in s.face_box[1]], "from": "given"}
         self.contacts = prop_contacts(self.occ1, self.axes1, h) if s.contact_planes else []
+        # the voxels a crease of the mesh runs through (one voxel of slack): a seam along them is hidden, even in the face
+        self.crease1 = np.zeros(self.occ1.shape, bool)
+        if mesh is not None and s.mesh_creases:
+            C = concave_points(mesh)
+            ijk = np.round((C - np.array([a[0] for a in self.axes1])) / h).astype(int)
+            ok = np.all((ijk >= 0) & (ijk < np.array(self.occ1.shape)), axis=1)
+            self.crease1[tuple(ijk[ok].T)] = True
+            self.crease1 = ndi.binary_dilation(self.crease1, iterations=1)
         self._points: dict = {}
         self._info: dict = {}
         self._fine: dict = {}
@@ -450,14 +458,15 @@ class Body:
         return PieceInfo(key, key, volume, count, pose, fill, area, keel, c, c + s.piece_cost * count, costs)
 
     # ------------------------------------------------------------ cutting
-    def normals(self) -> list[tuple[np.ndarray, str, float | None]]:
-        out = [(n, "level" if n[2] > 1 - 1e-9 else "tilt", None) for n in tilted_normals(self.s.tilts, self.s.azimuths)]
+    def normals(self, level_only: bool = False) -> list[tuple[np.ndarray, str, float | None]]:
+        tilts = () if level_only else self.s.tilts
+        out = [(n, "level" if n[2] > 1 - 1e-9 else "tilt", None) for n in tilted_normals(tilts, self.s.azimuths)]
         for c in self.contacts:
             n = np.asarray(c["n"], float)
             near = [k for k, q in enumerate(out) if q[0] @ n > math.cos(math.radians(6))]
             if near:  # close to a plane already tried: that one gets the contact's level
                 out[near[0]] = (out[near[0]][0], out[near[0]][1], c["c"])
-            else:
+            elif not level_only:
                 out.append((n, "contact", c["c"]))
         return out
 
@@ -472,6 +481,7 @@ class Body:
         span = max(1, int(round(3.0 / h)))
         need = NEED_ROOM + s.clearance + s.wall
         flo, fhi = np.asarray(self.face["lo"]), np.asarray(self.face["hi"])
+        origin, shape = np.array([a[0] for a in self.axes1]), np.array(self.occ1.shape)
         out: list[dict | None] = [None] * (nz + 1)
 
         def sd(k):
@@ -510,17 +520,26 @@ class Body:
             Y = np.stack([axes[0][ii], axes[1][jj], np.full(len(ii), b * h)], 1)
             F = pose.to_figure(Y)
             in_face = np.all((F >= flo - 0.5 * h) & (F <= fhi + 0.5 * h), axis=1)
+            vox = np.round((F - origin) / h).astype(int)
+            ok = np.all((vox >= 0) & (vox < shape), axis=1)
+            on_crease = np.zeros(len(F), bool)
+            on_crease[ok] = self.crease1[tuple(vox[ok].T)]
+            folded = float(on_crease.mean()) if len(F) else 0.0
             face_mm = float(in_face.sum() * h)
-            hide = max(crease, neck, 0.8 if on_contact else 0.0)
-            cost = s.seam_cost * length * (1 - s.seam_hide * hide) + s.tilt_cost * math.sqrt(max(0.0, 1 - pose.up[2] ** 2))
-            if face_mm >= 2 * h:
-                cost += s.face_cost + s.face_mm_cost * face_mm
+            smooth_face_mm = float((in_face & ~on_crease).sum() * h)  # across a cheek or an eye, not along a crease
+            hide = max(crease, neck, folded, 0.8 if on_contact else 0.0)
+            tilt = s.tilt_cost * math.sqrt(max(0.0, 1 - pose.up[2] ** 2))
+            cost = s.seam_cost * length * (1 - s.seam_hide * hide) + tilt
+            if smooth_face_mm >= s.face_smooth_mm:
+                cost += s.face_cost + s.face_mm_cost * smooth_face_mm
             out[b] = {"level": float(level), "seam_mm": round(length, 1), "area_mm2": round(float(sizes[big - 1].sum()), 1),
                       "regions": int(len(big)), "room_mm": round(float(rooms.min()), 2), "crease": round(crease, 2),
-                      "neck": round(neck, 2), "contact": on_contact, "face_mm": round(face_mm, 1), "cost": float(cost)}
+                      "neck": round(neck, 2), "folded": round(folded, 2), "contact": on_contact,
+                      "face_mm": round(face_mm, 1), "face_smooth_mm": round(smooth_face_mm, 1), "tilt_cost": float(tilt),
+                      "cost": float(cost)}
         return out
 
-    def screen(self, key: tuple) -> list[tuple]:
+    def screen(self, key: tuple, level_only: bool = False) -> list[tuple]:
         """Every candidate plane through a piece at every offset, scored roughly (see the module's note): the best
         few as (rough change in cost, Cut, seam), at most a few per normal and a few mm apart."""
         s, h = self.s, self.h
@@ -538,7 +557,7 @@ class Body:
         up = np.asarray(parent.pose.up, float)
         steep = math.sin(math.radians(pp.OVERHANG_DEG))
         found = []
-        for n, kind, contact_c in self.normals():
+        for n, kind, contact_c in self.normals(level_only):
             t = P @ n
             pose = Pose(tuple(n), float(t.min()) - h / 2, "frame")
             occ, axes = self.frame(key, pose)
@@ -586,13 +605,13 @@ class Body:
                 break
         return [(rough, Cut(n, c, kind), seam) for rough, kind, n, c, seam in picked]
 
-    def candidates(self, key: tuple) -> list[Candidate]:
+    def candidates(self, key: tuple, level_only: bool = False) -> list[Candidate]:
         """The shortlisted planes through a piece, worked out exactly (every pose of both sides), best first."""
-        if key in self._cands:
-            return self._cands[key]
+        if (key, level_only) in self._cands:
+            return self._cands[(key, level_only)]
         parent = self.info(key)
         out = []
-        for _, cut, seam in self.screen(key):
+        for _, cut, seam in self.screen(key, level_only):
             a = self.info(key + ((cut.key, 1),))
             b = self.info(key + ((cut.key, -1),))
             if a is None or b is None:
@@ -600,13 +619,62 @@ class Body:
             delta = a.total + b.total + seam["cost"] - parent.total
             out.append(Candidate(float(delta), cut, a.key, b.key, seam))
         out.sort(key=lambda q: q.delta)
-        self._cands[key] = out
+        self._cands[(key, level_only)] = out
         return out
 
     def search(self, log=None) -> tuple[Node, dict]:
-        """The beam search: the plan with the lowest cost found, and what the search did."""
+        """Two beam searches with the same costs, one with level cuts only (v1's kind of plan) and one with every plane;
+        the best few plans of each are worked out again on the finer grid and the cheapest of all wins, so a tilted
+        plan is only taken when it beats the best level one. Returns that plan and what the searches did."""
         s = self.s
         say = log or (lambda *_: None)
+        level_best, level_seen, start = self._beam(True, say)
+        best, seen, _ = self._beam(False, say)
+        coarse = best.cost
+        pool = sorted(seen.values(), key=lambda q: q.cost)[: max(1, s.finalists)]
+        pool += [q for q in sorted(level_seen.values(), key=lambda q: q.cost)[:2] if q.key not in {p.key for p in pool}]
+        for node in pool:
+            node.cost = sum(self.refine(k).total for k in node.pieces) + sum(q[2]["cost"] for q in node.cuts)
+        level = min((q for q in pool if all(c[0].tilt_deg < 0.5 for c in q.cuts)), key=lambda q: q.cost)
+        # once every piece of a plan is clean (its keel at most s.keel_flag of it, no seam across the face), a keel
+        # left counts like fill and the seam that shows counts five times as much: the clean plan that shows least
+        # wins (shown). Only with no clean plan does the cost decide.
+        clean = [q for q in pool if self.keel_share(q) <= s.keel_flag and not any(self.through_face(c[2]) for c in q.cuts)]
+        best = min(clean, key=self.shown) if clean else min(pool, key=lambda q: q.cost)
+        say(f"search: finalists on the {self.h0:g} mm grid {[round(q.cost) for q in pool]}, {len(clean)} clean; best "
+            f"level plan {level.cost:.0f} (keel share {self.keel_share(level):.4f}, shows {self.shown(level):.0f}); chosen "
+            f"{best.cost:.0f} (keel share {self.keel_share(best):.4f}, shows {self.shown(best):.0f}), "
+            f"{self.evaluated} fill passes")
+        return best, {"start_cost": round(start.cost, 1), "search_cost": round(coarse, 1), "cost": round(best.cost, 1),
+                      "clean": bool(clean), "shown": round(self.shown(best), 1),
+                      "best_level_cost": round(level.cost, 1), "best_level_shown": round(self.shown(level), 1),
+                      "best_level_cuts": [round(c[0].c, 2) for c in level.cuts],
+                      "fill_passes": self.evaluated, "finalists": [round(q.cost, 1) for q in pool]}
+
+    def keel_share(self, node: Node) -> float:
+        """The largest share of keel in any piece of a plan (on the finer grid)."""
+        return max(self._fine[k].keel / max(self._fine[k].volume, 1e-9) for k in node.pieces)
+
+    def through_face(self, seam: dict) -> bool:
+        return seam.get("face_smooth_mm", 0.0) >= self.s.face_smooth_mm
+
+    def shown(self, node: Node) -> float:
+        """What a clean plan leaves to see: s.piece_cost a piece, its fill (volume plus s.fill_face times its outside
+        area) with its keel counted twice (like fill: under s.keel_flag it is no cage), lying on a shaved side, and
+        s.clean_seam_cost a mm of seam not hidden in a crease, a neck or along a prop (with the tilt's cost)."""
+        s = self.s
+        out = 0.0
+        for k in node.pieces:
+            i = self._fine[k]
+            out += s.piece_cost * i.count + i.fill + s.fill_face * i.area + 2 * i.keel
+            out += s.side_cost if i.pose.on == "side" else 0.0
+        for _, _, seam in node.cuts:
+            hide = max(seam["crease"], seam["neck"], seam.get("folded", 0.0), 0.8 if seam["contact"] else 0.0)
+            out += s.clean_seam_cost * seam["seam_mm"] * (1 - s.seam_hide * hide) + seam.get("tilt_cost", 0.0)
+        return out
+
+    def _beam(self, level_only: bool, say) -> tuple[Node, dict, Node]:
+        s = self.s
         root = self.info(())
         start = Node((root.key,), (), root.total)
         beam, best, stale = [start], start, 0
@@ -618,7 +686,7 @@ class Body:
                 for pk in order[: s.split_tries]:
                     if self._info[pk].cost < s.worth_splitting:
                         continue
-                    for cand in self.candidates(pk)[: s.branch]:
+                    for cand in self.candidates(pk, level_only)[: s.branch]:
                         pieces = tuple(sorted([q for q in node.pieces if q != pk] + [cand.a, cand.b]))
                         child = Node(pieces, node.cuts + ((cand.cut, pk, cand.seam),), node.cost + cand.delta)
                         if child.key not in pool or child.cost < pool[child.key].cost:
@@ -627,22 +695,15 @@ class Body:
                 break
             beam = sorted(pool.values(), key=lambda q: q.cost)[: s.beam]
             seen.update((q.key, q) for q in beam)
-            say(f"search: {depth} cut(s), best {beam[0].cost:.0f} (so far {best.cost:.0f}), {self.evaluated} fill passes")
+            say(f"search ({'level' if level_only else 'all planes'}): {depth} cut(s), best {beam[0].cost:.0f} "
+                f"(so far {best.cost:.0f}), {self.evaluated} fill passes")
             if beam[0].cost < best.cost - 1e-6:
                 best, stale = beam[0], 0
             else:
                 stale += 1
                 if stale >= 2:
                     break
-        # the best few plans found, their pieces worked out again on the finer grid: the cheapest of them wins
-        coarse = best.cost
-        finalists = sorted(seen.values(), key=lambda q: q.cost)[: max(1, s.finalists)]
-        for node in finalists:
-            node.cost = sum(self.refine(k).total for k in node.pieces) + sum(q[2]["cost"] for q in node.cuts)
-        best = min(finalists, key=lambda q: q.cost)
-        say(f"search: finalists on the {self.h0:g} mm grid {[round(q.cost) for q in finalists]}, {self.evaluated} fill passes")
-        return best, {"start_cost": round(start.cost, 1), "search_cost": round(coarse, 1), "cost": round(best.cost, 1),
-                      "fill_passes": self.evaluated, "finalists": [round(q.cost, 1) for q in finalists]}
+        return best, seen, start
 
 
 def _pose_label(p: Pose) -> str:
@@ -653,6 +714,36 @@ def _pose_label(p: Pose) -> str:
 
 
 # ---------------------------------------------------------------- the face and props
+
+
+def concave_points(mesh, least: float = 0.2, rings: int = 3) -> np.ndarray:
+    """The mesh's corners in a crease (a mouth line, a brow's underside, a lid line): where the surface folds inward.
+    Each corner's curvature is read from how far its neighbours' middle sits off its tangent plane, along its normal
+    (outward, so a crease is positive), over twice the mean squared edge length: about 1/r for a ball of radius r and
+    1/(2r) for a groove of radius r. It is averaged over `rings` rings of neighbours (the generated meshes are noisy
+    at the scale of an edge), and corners above `least` per mm (a groove of radius 2.5 mm or tighter) are kept."""
+    from scipy.sparse import coo_matrix
+
+    V, F = np.asarray(mesh.vertices, float), np.asarray(mesh.faces)
+    n = len(V)
+    if not n:
+        return np.zeros((0, 3))
+    fn, area = mesh.face_normals()
+    vn = np.zeros((n, 3))
+    for k in range(3):
+        np.add.at(vn, F[:, k], fn * area[:, None])
+    vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-12)
+    e = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    adj = coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(n, n)).tocsr()
+    adj.data[:] = 1.0
+    deg = np.maximum(np.asarray(adj.sum(1)).ravel(), 1)
+    middle = (adj @ V) / deg[:, None]
+    sq = (V**2).sum(1)
+    edge2 = (deg * sq - 2 * (V * (adj @ V)).sum(1) + adj @ sq) / deg  # mean squared length of each corner's edges
+    curv = 2 * ((middle - V) * vn).sum(1) / np.maximum(edge2, 1e-12)
+    for _ in range(rings):
+        curv = 0.5 * curv + 0.5 * (adj @ curv) / deg
+    return V[curv > least]
 
 
 def face_box(occ: np.ndarray, axes, top: float, front=(0.0, -1.0, 0.0)) -> dict:

@@ -1,8 +1,8 @@
 """The support-free parts mode on made-up solids, each with the trouble a figurine has: a mushroom and a T (a cap or
 bar hanging over a stem), a ring hanging on a post (a free earring) and one with a thick pendant, an arch (a bridge too
 long to print), a spindle whose middle hangs over itself, a figure on a slanting rod (it comes off along a tilted cut)
-and one on a little table (the table prints upside down); and a seam kept off a face. Every piece must pass GKod's
-own check."""
+and one on a little table (the table prints upside down); a seam kept off a face, but allowed along a crease in it.
+Every piece must pass GKod's own check."""
 
 import json
 import math
@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from .. import cli, gkodcheck
+from .. import cutplan as cp
 from .. import field as fd
 from .. import meshops as mo
 from .. import parts as pa
@@ -294,3 +295,35 @@ def test_cli_refuses_a_face_box_that_is_not_a_box(tmp_path, capsys, box):
     mo.write_stl(mushroom(), src)
     code = cli.main(["prep", str(src), "--height", "28", "--mode", "parts", "--face-box", box, "--out", str(tmp_path / "o.stl")])
     assert code == 2 and "--face-box" in capsys.readouterr().err
+
+
+def grooved_post() -> mo.Mesh:
+    """A post 20 mm across and 40 tall with a round groove 3 mm wide round it at 25 mm, like a mouth line."""
+    def f(P):
+        post = rod(P, (0, 0), 10, 0, 40)
+        tube = np.hypot(np.hypot(P[..., 0], P[..., 1]) - 10.0, P[..., 2] - 25.0) - 1.5
+        return np.maximum(post, -tube)
+    return solid(f, (-11, -11, 0.013), (11, 11, 41))
+
+
+def test_a_seam_along_a_crease_in_the_face_is_allowed_but_not_across_it():
+    shape = grooved_post()
+    s = pa.Settings(face_box=((-6, -12, 20), (6, -6, 32)))  # the front, round the groove
+    axes = pa._coarse_axes(shape, s.plan_step)
+    body = cp.Body(fd.occupancy(shape, axes), axes, s, float(shape.bounds[1][2]), shape)
+    n = np.array([0.0, 0.0, 1.0])
+    pose = cp.Pose(tuple(n), float((body.pts @ n).min()) - body.h / 2, "frame")
+    occ, frame_axes = body.frame((), pose)
+    seams = {round(q["level"]): q for q in body.seams(occ, frame_axes, pose, None) if q}
+    groove, cheek = seams[25], seams[29]
+    assert groove["face_mm"] > 8 and groove["face_smooth_mm"] < s.face_smooth_mm  # along the crease
+    assert cheek["face_mm"] > 8 and cheek["face_smooth_mm"] >= s.face_smooth_mm  # across smooth face
+    assert groove["folded"] > 0.5 and cheek["cost"] > groove["cost"] + s.face_cost / 2
+
+
+def test_a_tilted_plan_never_loses_to_the_best_level_one():
+    # level plans are searched too, with the same costs; among clean plans the one that shows least wins
+    for shape in (mushroom(), figure_on_a_table(), figure_on_a_rod()):
+        p = pa.plan(shape, CUTS)
+        assert p.info["clean"]
+        assert p.info["shown"] <= p.info["best_level_shown"] + 0.1  # (rounded to 0.1 in the report)

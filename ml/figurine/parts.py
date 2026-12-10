@@ -69,8 +69,11 @@ class Settings:
     piece_cost: float = 600.0  # mm3 of fill one more piece is worth
     seam_cost: float = 6.0  # mm3 of fill one mm of seam is worth
     seam_hide: float = 0.5  # the share of that a seam fully in a crease, a neck or along a prop's contact saves
+    clean_seam_cost: float = 30.0  # among clean plans (keel at most keel_flag of each piece, no face seam): a mm of seam
     face_cost: float = 4000.0  # mm3 of fill a seam through the face costs, much more than a piece
     face_mm_cost: float = 40.0  # and each mm of it in the face
+    face_smooth_mm: float = 4.0  # a seam is through the face when this much of it crosses the face away from a crease
+    mesh_creases: bool = True  # a seam along a crease of the mesh (a mouth line, a lid) counts as hidden, face or not
     front: tuple = (0.0, -1.0, 0.0)  # the side the picture's camera saw: -y once the engine has turned the figure
     face_box: tuple | None = None  # ((x0, y0, z0), (x1, y1, z1)) mm in the upright frame, instead of the estimate
     tilts: tuple = (15, 30, 45, 60)  # degrees from level a cut may tilt, towards each of `azimuths` directions
@@ -232,7 +235,7 @@ def plan(mesh: Mesh, s: Settings | None = None, log=None) -> Plan:
     loose = find_loose(occ, h, s)
     for m in loose:
         occ &= ~m
-    body = cp.Body(occ, axes, s, float(mesh.bounds[1][2]))
+    body = cp.Body(occ, axes, s, float(mesh.bounds[1][2]), mesh)
     node, info = body.search(log)
     return _plan_from(body, node, info, loose, axes, occ, mesh)
 
@@ -270,7 +273,7 @@ def _plan_from(body: cp.Body, node: cp.Node, info: dict, loose, axes, occ, mesh:
     snapped = {q[1].key: snap(mesh, q[1]) for q in order}
     cuts = [snapped[q[1].key] for q in order]
     seams = [dict(q[2], tilt_deg=q[1].tilt_deg, kind=q[1].kind, normal=[round(float(x), 4) for x in q[1].n],
-                  through_face=q[2]["face_mm"] >= 2 * body.h) for q in order]
+                  through_face=q[2]["face_smooth_mm"] >= body.s.face_smooth_mm) for q in order]
     index = {q[1].key: k for k, q in enumerate(order)}
     infos = [body._info[k] for k in node.pieces]
     infos.sort(key=lambda i: float(body.pts[body.points(i.key)][:, 2].mean()))
@@ -1160,15 +1163,16 @@ def _build(figure: Mesh, p: Plan, s: Settings, say, began: float) -> tuple[list[
         "mode": "parts",
         "plan": {"cuts": [{"cut": k + 1, "level_mm": round(c.c, 2), "normal": [round(float(x), 4) for x in c.n],
                            "tilt_deg": c.tilt_deg, "kind": c.kind, **{q: p.seams[k][q] for q in
-                           ("seam_mm", "area_mm2", "regions", "room_mm", "crease", "neck", "contact", "face_mm",
-                            "through_face")}} for k, c in enumerate(p.cuts)],
+                           ("seam_mm", "area_mm2", "regions", "room_mm", "crease", "neck", "folded", "contact",
+                            "face_mm", "face_smooth_mm", "through_face")}} for k, c in enumerate(p.cuts)],
                  "cuts_mm": [round(c.c, 2) for c in p.cuts],
                  "upside_down": [pc.name for pc in p.pieces if pc.upside_down],
                  "pieces": [{"name": pc.name, "pose": _pose_text(pc, p.cuts), "volume_mm3": pc.volume_mm3,
                              "fill_mm3": pc.fill_mm3, "keel_mm3": pc.keel_mm3, "cost": pc.cost} for pc in p.pieces],
                  "loose_parts": len(p.loose), "cost": round(p.cost, 1), "face": p.face, "contacts": p.contacts,
                  "seams_through_face": sum(bool(sm["through_face"]) for sm in p.seams),
-                 **{q: p.info[q] for q in ("start_cost", "fill_passes", "normals_tried") if q in p.info}},
+                 **{q: p.info[q] for q in ("start_cost", "best_level_cost", "best_level_cuts", "fill_passes",
+                                           "normals_tried") if q in p.info}},
         "joints": joints,
         "settings": {k: getattr(s, k) for k in ("step", "plan_step", "search_step", "slope", "setback", "core",
                                                  "clearance", "piece_cost", "seam_cost", "keel_cost", "face_cost",
