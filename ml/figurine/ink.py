@@ -2,8 +2,8 @@
 
 An image-to-3D model leaves painted eyes as plain bumps: the picture's black lid lines, pupils and mouth line are paint,
 and one colour of plastic cannot show paint. engrave() finds that ink in the picture the mesh was made from and presses
-it 0.4 mm into the surface, with a 1 mm hole in each pupil, so the lines show by shadow. Only vertices move and faces
-near the ink are split, so the mesh stays one closed solid.
+it 0.4 mm into the surface, with a hole 2 mm across in each pupil, so the lines show by shadow. Only vertices move and
+faces near the ink are split, so the mesh stays one closed solid.
 
   1. scale   the mesh to millimetres at the figure's print height (depths and walls are in mm)
   2. camera  the generator made the mesh from the picture, so the picture's camera is found by rendering the mesh from
