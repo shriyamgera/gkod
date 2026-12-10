@@ -525,9 +525,18 @@ class Piece:
     info: dict = field(default_factory=dict)
 
 
+# GKod's check (Node) needs about 1 GB per million faces; a piece the reduction could not bring under this is reported
+# unchecked rather than run past the memory the Mac can spare
+CHECK_MAX_FACES = 1_500_000
+
+
 def _check(m: Mesh, use_gkod: bool) -> dict | None:
     if not use_gkod:
         return None
+    if len(m.faces) > CHECK_MAX_FACES:
+        return {"closed": is_closed(m), "fits": True, "flat": True, "overhang_ok": False, "sag_area_mm2": None,
+                "sag_faces": None, "overhang_detail": f"not checked: {len(m.faces):,} faces is too heavy for the check",
+                "_sagging": []}
     found = gkodcheck.check(m, triangles=True)
     if not found:
         return None
@@ -700,16 +709,14 @@ class _Builder:
         if not top and not any(j["kind"] == "peg" for j in above):
             f = np.maximum(f, Z - slab.hi)
         m = fd.tetra_mesh(f, sub_axes)
-        assembled = m.copy()
-        # as printed: upside down is a half turn about x (y and z change sign), which keeps the winding
+        del f
+        # as printed: upside down is a half turn about x (y and z change sign), which keeps the winding; the mesh is
+        # turned only once it is light (make_parts), so a multi-million-face copy is never held twice
         sgn = -1.0 if slab.flip else 1.0
         off = slab.hi if slab.flip else -slab.lo
-        printed = Mesh(m.vertices * np.array([1.0, sgn, sgn]) + np.array([0, 0, off]), m.faces.copy())
-        dz = float(printed.vertices[:, 2].min())
-        printed.vertices[:, 2] -= dz
         info = {"fill_mm3": round(fill_mm3, 1), "joints": joints, "bits_dropped": dropped, "keels": len(keels),
-                "_frame": (sgn, off - dz)}
-        return printed, assembled, info
+                "_frame": (sgn, off)}
+        return m, info
 
     def loose(self, mask: np.ndarray, t: dict, relax=(), keels=()) -> tuple[Mesh, Mesh, dict]:
         s, ax, pa = self.s, self.axes, self.plan.axes
@@ -828,37 +835,50 @@ def _reduce(m: Mesh, target: int) -> Mesh:
     except ImportError:
         return m
     vol = m.volume
-    for scale in (1.0, 1.1, 1.25, 1.5, 2.0):
-        for agg in (5, 3, 7):
-            pts, tris = fast_simplification.simplify(m.vertices, m.faces.astype(np.int32),
-                                                     target_count=int(target * scale), agg=agg)
-            out = fd.merge_close(Mesh(np.asarray(pts, np.float64), np.asarray(tris, np.int64)))
-            if (len(out.faces) and is_closed(out) and abs(out.volume - vol) <= 0.01 * vol
-                    and face_components(out).max() == 0):
-                return out
+    # gentler (a higher target) the further down the list: a crowded edge is likelier the harder it collapses
+    for scale, agg in ((1.0, 5), (1.0, 3), (1.25, 5), (1.5, 3), (2.0, 3), (3.0, 3), (4.0, 3), (6.0, 3), (10.0, 3)):
+        if target * scale >= len(m.faces):
+            break
+        pts, tris = fast_simplification.simplify(m.vertices, m.faces.astype(np.int32),
+                                                 target_count=int(target * scale), agg=agg)
+        out = fd.merge_close(Mesh(np.asarray(pts, np.float64), np.asarray(tris, np.int64)))
+        if (len(out.faces) and is_closed(out) and abs(out.volume - vol) <= 0.01 * vol
+                and face_components(out).max() == 0):
+            return out
     return m
 
 
-def _split(printed: Mesh, assembled: Mesh, min_mm3: float = 1.0) -> list[tuple[Mesh, Mesh, float]]:
-    """The separate solids of a piece (a slab through two legs is two pieces), as printed and as assembled, with how
-    far each was lowered onto the bed."""
-    labels = face_components(assembled)
+def _split(m: Mesh, min_mm3: float = 1.0) -> list[Mesh]:
+    """The separate solids of a piece (a slab through two legs is two pieces), largest first, specks left out."""
+    labels = face_components(m)
+    if labels.max() == 0:
+        return [m] if m.volume >= min_mm3 else []
     out = []
     for k in np.unique(labels):
         keep = labels == k
-        used = np.unique(assembled.faces[keep])
-        remap = np.full(len(assembled.vertices), -1, np.int64)
+        used = np.unique(m.faces[keep])
+        remap = np.full(len(m.vertices), -1, np.int64)
         remap[used] = np.arange(len(used))
-        faces = remap[assembled.faces[keep]]
-        a = Mesh(assembled.vertices[used], faces)
-        if a.volume < min_mm3:
-            continue
-        q = Mesh(printed.vertices[used], faces.copy())
-        dz = float(q.vertices[:, 2].min())
-        q.vertices[:, 2] -= dz
-        out.append((q, a, dz))
-    out.sort(key=lambda t: -t[1].volume)
+        a = Mesh(m.vertices[used], remap[m.faces[keep]])
+        if a.volume >= min_mm3:
+            out.append(a)
+    out.sort(key=lambda a: -a.volume)
     return out
+
+
+def _to_print(m: Mesh, sgn: float, off: float) -> tuple[Mesh, float]:
+    """The mesh in its print pose (a half turn about x when sgn is -1), lowered onto the bed; and how far it was
+    lowered."""
+    q = Mesh(m.vertices * np.array([1.0, sgn, sgn]) + np.array([0.0, 0.0, off]), m.faces.copy())
+    dz = float(q.vertices[:, 2].min())
+    q.vertices[:, 2] -= dz
+    return q, dz
+
+
+def _from_print(q: Mesh, sgn: float, off: float) -> Mesh:
+    v = q.vertices.copy()
+    v[:, 2] -= off
+    return Mesh(v * np.array([1.0, sgn, sgn]), q.faces.copy())
 
 
 def make_parts(figure: Mesh, s: Settings | None = None, log=None) -> tuple[list[Piece], dict]:
@@ -896,33 +916,41 @@ def make_parts(figure: Mesh, s: Settings | None = None, log=None) -> tuple[list[
                 continue  # nothing new to try: the same build again
             if kind == "slab":
                 slab = p.slabs[k]
-                printed, assembled, info = b.slab(slab, joints[k - 1] if k > 0 else [],
-                                                  joints[k] if k < len(joints) else [], t, relax, keels)
+                built, info = b.slab(slab, joints[k - 1] if k > 0 else [],
+                                     joints[k] if k < len(joints) else [], t, relax, keels)
                 base = slab.name
                 pose = ("upside down on its upper cut" if slab.flip else
                         "upright on its base" if k == 0 else "upright on its lower cut")
                 info.update(level_mm=[round(slab.lo, 2), round(slab.hi, 2)], pose=pose, plan_fill_mm3=slab.fill_mm3)
-                solids = _split(printed, assembled)
+                solids = _split(built)
+                del built
+                sgn, off = info.pop("_frame")
             else:
-                printed, assembled, info = b.loose(p.loose[k], t, relax, keels)
+                printed, view, info = b.loose(p.loose[k], t, relax, keels)
                 base = f"loose{k + 1}"
                 info.update(pose="laid flat on a flattened back")
-                solids = [(printed, assembled, 0.0)]
-            sgn, off = info.pop("_frame")
+                solids = [printed]
+                sgn, off = info.pop("_frame")
             done, fresh = [], []
-            for q, a, dz in solids:
-                q = fd.merge_close(_reduce(q, s.faces))
+            for n_solid in range(len(solids)):
+                light = fd.merge_close(_reduce(solids[n_solid], s.faces))
+                solids[n_solid] = None  # let the heavy mesh go
+                if kind == "slab":
+                    q, dz = _to_print(light, sgn, off)
+                else:
+                    q, dz = light, 0.0
                 q.vertices[:, 2] = np.maximum(q.vertices[:, 2], 0.0)  # the reduction may nudge a base corner under the bed
                 check = _check(q, s.use_gkod)
                 q, check, smoothed = touch_up(q, check, s.use_gkod)
                 info["touch_up_rounds"] = info.get("touch_up_rounds", 0) + smoothed
+                a = _from_print(q, sgn, off - dz) if kind == "slab" else view
                 done.append((q, a, check, _passes(check, q)))
                 fresh += _sag_spots(q, check, (sgn, off - dz))
             spots += [x for x in fresh if x not in spots]
             if t["relax"] or t["keels"]:
                 keel_spots += [x for x in fresh if x not in keel_spots]
             ok = all(d[3] for d in done)
-            sag = round(sum((d[2] or {}).get("sag_area_mm2", 0.0) for d in done), 1) if s.use_gkod else None
+            sag = round(sum((d[2] or {}).get("sag_area_mm2") or 0.0 for d in done), 1) if s.use_gkod else None
             tried.append({**t, "relax_spots": len(relax), "keels": len(keels), "sag_mm2": sag, "ok": ok})
             say(f"{base}: try {len(tried)} {t} -> ok {ok}, sag {sag} mm2, {time.monotonic() - began:.0f} s")
             rank = (not ok, sag or 0.0)

@@ -20,7 +20,7 @@ from scipy import ndimage as ndi
 from scipy.ndimage import distance_transform_edt
 from scipy.spatial import cKDTree
 
-from .meshops import Mesh, edge_report
+from .meshops import Mesh
 
 # Tiny offsets of the columns, so no column runs exactly through a mesh edge or corner.
 JITTER = (1.3719e-5, 2.1173e-5)
@@ -305,9 +305,30 @@ def tetra_mesh(field: np.ndarray, axes: list[np.ndarray], snap: float = 0.08) ->
     snapped = back[faces]
     keep = (snapped[:, 0] != snapped[:, 1]) & (snapped[:, 1] != snapped[:, 2]) & (snapped[:, 2] != snapped[:, 0])
     out = Mesh(pos[first], snapped[keep])
-    r = edge_report(out)
-    out = out if r["watertight"] and r["winding_consistent"] else plain
+    out = out if closed_surface(out) else plain
     return merge_close(out)
+
+
+def closed_surface(m: Mesh) -> bool:
+    """Every edge used by exactly two faces running along it in opposite directions: meshops.edge_report's test with a
+    third of the memory, for the mesher's multi-million-face output."""
+    f = m.faces
+    if not len(f):
+        return False
+    n = np.int64(len(m.vertices))
+    a = f.ravel()
+    b = f[:, [1, 2, 0]].ravel()
+    forward = a < b
+    key = np.where(forward, a, b) * n + np.where(forward, b, a)
+    del a, b
+    order = np.argsort(key, kind="stable")
+    key, forward = key[order], forward[order]
+    del order
+    if len(key) % 2 or not (key[0::2] == key[1::2]).all():
+        return False
+    if len(key) > 2 and not (key[1:-1:2] != key[2::2]).all():
+        return False
+    return bool((forward[0::2] != forward[1::2]).all())
 
 
 def merge_close(m: Mesh, tol: float = 2e-4) -> Mesh:
@@ -338,5 +359,4 @@ def merge_close(m: Mesh, tol: float = 2e-4) -> Mesh:
     first = np.zeros(label.max() + 1, np.int64)
     first[label[::-1]] = np.arange(n)[::-1]
     out = Mesh(m.vertices[first[used]], remap[faces])
-    r = edge_report(out)
-    return out if r["watertight"] and r["winding_consistent"] and len(out.faces) else m
+    return out if len(out.faces) and closed_surface(out) else m
