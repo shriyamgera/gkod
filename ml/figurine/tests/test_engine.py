@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 from .. import cutout
 from .. import meshops as mo
 from ..engine import Progress, StepFailed, fill_generator, parse_views, write_glb
-from .test_printprep import fine_sphere, lean_of_top, leaning, snowman
+from .test_printprep import fine_sphere, lean_of_top, leaning, mushroom, snowman
 
 HERE = Path(__file__).resolve().parent
 ENGINE = HERE.parent / "engine.py"
@@ -152,6 +152,24 @@ def test_flat_mode_still_lays_it_in_its_best_print_pose(tmp_path):
     assert report["prep"]["stand_up"]["mode"] == "flat" and "orient" in report["prep"]
     assert "plinth_mm" not in report["prep"]["stand_up"]
     assert mo.is_closed(mo.weld(mo.read_triangles(out)))
+
+
+def test_parts_mode_delivers_a_plate_of_pieces_that_need_no_support(tmp_path):
+    # a mushroom: its cap would need a big fill, so it comes as a stem and a cap on a peg
+    done, out = run_engine(tmp_path, env={"GKOD_FIGURINE_MODE": "parts", "GKOD_FIGURINE_HEIGHT": "40"}, shape=mushroom())
+    assert done.returncode == 0, done.stderr
+    report = json.loads(out.with_suffix(".json").read_text())
+    assert report["settings"]["mode"] == "parts" and report["settings"]["orient"] == "upright"
+    assert report["prep"]["stand_up"]["mode"] == "flat" and "plinth_mm" not in report["prep"]["stand_up"]
+    names = [p["name"] for p in report["parts"]]
+    assert names[:2] == ["part1-bottom", "part2-top"] and all(n.startswith("dowel") for n in names[2:])
+    assert all(p["passes"] for p in report["parts"]), report["parts"]
+    assert report["ok"] and report["warnings"] == []
+    plate = mo.weld(mo.read_triangles(out))
+    assert mo.is_closed(plate) and len(mo.split_pieces(plate)) == len(report["parts"])
+    if report["check"].get("skipped") is None:
+        assert report["check"]["overhang_ok"] and report["check"]["flat"]
+    assert output_problem(out, out.parent, "stl") is None
 
 
 def test_a_heavy_mesh_is_delivered_lighter(tmp_path):

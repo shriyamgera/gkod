@@ -13,7 +13,8 @@ The steps, each announced on standard output as `STEP <name> <pct>` for the brid
   surface  the generator's surface extraction (its decoding), then its mesh is read
   cleanup  the print-ready layer (cli.prep): largest piece, about 300,000 faces, scaled and stood upright on an oval
            plinth the way the picture shows it (GKOD_FIGURINE_UP says which way is up, GKOD_FIGURINE_FRONT which side
-           faces the front view), or laid in its best print pose
+           faces the front view), or laid in its best print pose, or (parts) cut into pieces that each print with no
+           supports, laid out on one plate
   check    GKod's own checks: closed, fits the bed, sits flat, overhangs
 
 The mesh goes to --output (STL, or GLB by the extension) and a JSON report beside it (the same name, .json; its
@@ -64,7 +65,7 @@ ENV = {
     "generator_mv": "GKOD_FIGURINE_GENERATOR_MV",
     "mesh_ext": "GKOD_FIGURINE_MESH_EXT",  # the file type the generator writes: stl (default), obj or 3mf
     "cutout": "GKOD_FIGURINE_CUTOUT",  # a cut-out command with {image} and {cutout}, when rembg is not here
-    "mode": "GKOD_FIGURINE_MODE",  # plinth (default: upright on an oval plinth, for display) or flat
+    "mode": "GKOD_FIGURINE_MODE",  # plinth (default: upright on an oval plinth, for display), flat, or parts (no supports)
     "orient": "GKOD_FIGURINE_ORIENT",  # auto (default; flat mode only: its best print pose) or upright
     "up": "GKOD_FIGURINE_UP",  # which axis of the generator's mesh points up: auto (default), z, -z, y, -y, x, -x
     "front": "GKOD_FIGURINE_FRONT",  # the axis facing the picture's camera, turned to face the front view; keep (default)
@@ -415,7 +416,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--input", type=Path, required=True, help="the picture (PNG or JPEG)")
     p.add_argument("--output", type=Path, required=True, help="the mesh to write: .stl or .glb")
     p.add_argument("--workdir", type=Path, default=None, help="scratch folder (default: a new temporary one)")
-    p.add_argument("--mode", choices=["plinth", "flat"], default=None, help=f"default: {ENV['mode']}, else plinth")
+    p.add_argument("--mode", choices=["plinth", "flat", "parts"], default=None, help=f"default: {ENV['mode']}, else plinth")
     p.add_argument("--orient", choices=["auto", "upright"], default=None, help=f"default: {ENV['orient']}, else auto")
     p.add_argument("--height", type=float, default=None, help=f"mm; default: {ENV['height']}, else 95")
     p.add_argument("--faces", type=int, default=None,
@@ -441,8 +442,8 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     faces = setting("faces", args.faces)
     mesh_ext = setting("mesh_ext").lower().lstrip(".")
     expect_s = setting("expect_s")
-    if mode not in ("plinth", "flat"):
-        raise StepFailed(f"{ENV['mode']} must be plinth or flat, not {mode!r}.", 2)
+    if mode not in ("plinth", "flat", "parts"):
+        raise StepFailed(f"{ENV['mode']} must be plinth, flat or parts, not {mode!r}.", 2)
     if faces < 0:
         raise StepFailed("--faces must be 0 or more.", 2)
     if orient not in ("auto", "upright"):
@@ -504,6 +505,11 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     if code == 2 or not prepped.is_file():
         raise StepFailed(f"The generated mesh could not be made print-ready: {prep.get('error', 'no mesh was written')}.")
     report["prep"] = prep
+    if mode == "parts":  # the plate is the output; the pieces, how each prints and whether GKod's check passes it
+        made = prep.get("parts_mode", {})
+        report["parts"] = [{"name": e["name"], "pose": e.get("pose"), "size_mm": e.get("size_mm"),
+                            "passes": bool((e.get("check") or {}).get("overhang_ok", False) and e.get("closed"))}
+                           for e in made.get("parts", [])]
     emit("cleanup", 100)
     times["cleanup"] = time.monotonic() - began
 
