@@ -50,6 +50,7 @@ class Settings:
     depth: float = 0.4  # mm, groove depth
     soft: float = 0.2  # mm, sigma of the stroke edge
     depth_smooth: int = 8  # passes of 1-ring smoothing of the depth
+    normal_mm: float = 0.6  # the directions the surface moves along are smoothed over about this distance
     edge: float = 0.12  # mm, longest edge near ink after splitting
     spacing: float = 0.1  # mm, surface samples for the wall test
     res: int = 2048  # px, the framed picture
@@ -884,7 +885,12 @@ def engrave(mesh: Mesh, picture: str | Path, up: str = "auto", front: str | None
         return visible & need_px[y.astype(int), x.astype(int)]
 
     hmin = float((v0 @ u).min())
-    nrm0 = smooth_normals(v0, f0, 2)
+    # smoothing passes for the directions: each pass spreads about one edge, so a fine mesh needs more (a raw
+    # million-face mesh's own normals are noisy at its 0.2 mm edges, and moving along them crumples a groove)
+    edge = float(np.linalg.norm(v0[f0[:, 0]] - v0[f0[:, 1]], axis=1).mean())
+    passes = int(np.clip(round((s.normal_mm / max(edge, 1e-6)) ** 2), 2, 40))
+    info["normal_passes"] = passes
+    nrm0 = smooth_normals(v0, f0, passes)
     v, f, nrm = refine(v0, f0, nrm0, need, s.edge, u, floor=hmin + s.keep_base)
     del nrm0
     near = np.flatnonzero(need(v))
@@ -944,21 +950,48 @@ def engrave(mesh: Mesh, picture: str | Path, up: str = "auto", front: str | None
     dep = np.minimum(dep, limit)
     del e, deg
     fn0 = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
-    folded = 0
-    for _ in range(8):  # no folded faces: halve the depth at the corners of any face that would flip
-        vo = v - nrm * dep[:, None]
+    size = np.linalg.norm(fn0, axis=1)
+    # a face with next to no area to begin with (raw meshes have some) has no side to fold over to: left out
+    has_area = size > 1e-4 * float(size.mean())
+    del size
+    slide = np.zeros_like(v)  # sideways moves along the surface that undo folds without giving up depth
+
+    def placed():
+        return v - nrm * dep[:, None] + slide
+
+    def folds(vo):
         fn1 = np.cross(vo[f[:, 1]] - vo[f[:, 0]], vo[f[:, 2]] - vo[f[:, 0]])
-        bad = (np.einsum("ij,ij->i", fn0, fn1) <= 0) & (dep[f].max(1) > 0)
+        return (np.einsum("ij,ij->i", fn0, fn1) <= 0) & (dep[f].max(1) > 0) & has_area
+
+    ed = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])  # every neighbour, once each way
+    deg = np.maximum(np.bincount(ed[:, 0], minlength=len(v)), 1).astype(float)
+    relaxed = 0
+    for _ in range(20):  # a face that would flip (a sliver of a raw mesh, say): its corners and their neighbours
+        vo = placed()  # slide towards the middle of their neighbours, sideways only, so the groove keeps its depth
+        bad = folds(vo)
+        if not bad.any():
+            break
+        relaxed += int(bad.sum())
+        ring = np.unique(f[np.isin(f, np.unique(f[bad])).any(1)])
+        middle = np.stack([np.bincount(ed[:, 0], weights=vo[ed[:, 1], k], minlength=len(v)) for k in range(3)], 1)
+        delta = middle[ring] / deg[ring, None] - vo[ring]
+        delta -= np.einsum("ij,ij->i", delta, nrm[ring])[:, None] * nrm[ring]
+        slide[ring] += 0.5 * delta
+    del ed, deg
+    folded = 0
+    for _ in range(8):  # what still folds: halve the depth at the corners of any face that would flip
+        bad = folds(placed())
         if not bad.any():
             break
         folded += int(bad.sum())
-        dep[np.unique(f[bad])] *= 0.5
+        corners = np.unique(f[bad])
+        dep[corners] *= 0.5
+        slide[corners] *= 0.5
     del fn0
     crossed = 0
     for _ in range(8):  # no crossings (thin gaps, tight creases): halve the depth there and around, repeat
         moved = np.flatnonzero(dep[f].max(1) > 0)
-        vo = v - nrm * dep[:, None]
-        bad = crossing_faces(vo, f, moved)
+        bad = crossing_faces(placed(), f, moved)
         if not len(bad):
             break
         crossed += len(bad)
@@ -966,8 +999,10 @@ def engrave(mesh: Mesh, picture: str | Path, up: str = "auto", front: str | None
         corners = corners[dep[corners] > 0]
         if not len(corners):
             break
-        dep[np.unique(f[np.isin(f, corners).any(1)])] *= 0.5
-    out = Mesh(v - nrm * dep[:, None], f)
+        around = np.unique(f[np.isin(f, corners).any(1)])
+        dep[around] *= 0.5
+        slide[around] *= 0.5
+    out = Mesh(placed(), f)
     closed = is_closed(out)
     pieces = int(len(np.unique(face_components(out))))
     if not closed or pieces != 1:
@@ -979,7 +1014,7 @@ def engrave(mesh: Mesh, picture: str | Path, up: str = "auto", front: str | None
         "depth_max_mm": round(float(dep.max()), 3),
         "vertices_moved": int((dep > 1e-6).sum()),
         "vertices_depth_limited": int((got < want * 0.99).sum()),
-        "fold_fix_faces": folded, "crossing_fix_faces": crossed,
+        "fold_slide_faces": relaxed, "fold_fix_faces": folded, "crossing_fix_faces": crossed,
         "closed": closed, "pieces": pieces,
         "volume_change_mm3": round(float(out.volume) - vol_in, 1),
         "seconds": round(time.monotonic() - began, 1),
