@@ -1048,6 +1048,26 @@ builds it: the same idea as run 1, on a base model that can see, taught on pictu
    them. A photo, a sketch or a cartoon (like the chameleon tried on 9 Dec) is a different picture; that is a later
    step (sketch-style renders, photos of printed parts), not this run.
 
+8. **Results (10 Dec, 20:32).** Checkpoint 3,000 (375 updates) was picked: 6 exact parts on the pick 50 with words,
+   level with 2,400, so the later one (1,200: 5, 1,800: 4; none with the picture alone). The readings, on the first 200
+   practice requests:
+
+   | Reading | Exactly right | Compiles | Stated sizes | Overlap (IoU) |
+   |---|---|---|---|---|
+   | A run 1, words only | 24.5% | 100% | 98.0% | 0.885 |
+   | B untrained, picture and words | 0.0% | 0.0% | 0.0% | 0.000 |
+   | C run 10, picture and words | 24.5% [19.1, 30.9] | 100% | 94.5% | 0.894 |
+   | D run 10, picture only | 0.0% | 99.0% | none stated | 0.402 |
+   | E untrained, picture only | 0.0% | 0.0% | none stated | 0.000 |
+
+   - **Main, does it see? Not met.** D against E: exactly right 0 and 0 (p 1). The overlap is far higher (0.402 against
+     0.000, sign p 5e-60), so it learned the kind and rough shape of a part from the picture, but never the exact part:
+     a plain picture has no scale, and the exact-part test needs every size.
+   - **Does the picture add to the words? No**, as expected: C against A 9 and 9 (p 1), with a small overlap gain
+     (+0.008, sign p 0.02) and slightly fewer sizes right (2 against 9, p 0.07).
+   - Run 1 step 699 stays the picked model. Picture first stays a site feature: a picture can say which part, the words
+     must say the sizes. The untrained 2B model writes no working OpenSCAD at all, with or without the picture.
+
 ## Our model in the browser (9 Dec)
 
 The "GKod model" engine needs the API and the model server on the owner's Mac, so a visitor could not use our model.
