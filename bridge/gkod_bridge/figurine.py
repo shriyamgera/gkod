@@ -1,5 +1,6 @@
 """Figurine jobs: one picture-to-mesh job at a time, run by the owner's own engine command in its own folder.
-The page starts a job, polls its progress and fetches the mesh (see docs/figurine-bridge.md)."""
+The page starts a job (one picture, plus up to three real views of the same subject from its left, back and right),
+polls its progress and fetches the mesh (see docs/figurine-bridge.md)."""
 
 import asyncio
 import contextlib
@@ -29,7 +30,12 @@ STEP_NAMES = tuple(name for name, _, _ in STEPS)
 # one progress line on the engine's standard output: STEP <name> <pct>
 PROGRESS = re.compile(r"^STEP\s+([a-z]+)\s+(\d{1,3}(?:\.\d+)?)\s*$")
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")
-PLACEHOLDER = re.compile(r"\{(input|output|workdir)\}")
+PLACEHOLDER = re.compile(r"\{(input|output|workdir|views)\}")
+# a word on its own in FIGURINE_COMMAND that becomes one word per extra view, label=picture (none without views)
+VIEWS_WORD = "{views}"
+# the extra views a job may carry besides its main picture (the front), in the order they are handed on. "left" shows
+# the subject's own left side, so it faces image-left; "right" faces image-right
+VIEW_LABELS = ("left", "back", "right")
 
 MIN_SIDE = 64
 MAX_SIDE = 4096
@@ -54,6 +60,10 @@ class NotConfigured(Exception):
     """No usable engine command; the message says why, plainly."""
 
 
+class ViewsNotTaken(Exception):
+    """The job has extra views, but the engine's command has no {views} for them."""
+
+
 def engine_words(template: str | None) -> list[str]:
     """The engine's command line as words, placeholders not filled in yet. Raises NotConfigured."""
     if not template or not template.strip():
@@ -67,14 +77,29 @@ def engine_words(template: str | None) -> list[str]:
             raise NotConfigured(f"FIGURINE_COMMAND must contain {{{needed}}}, where the bridge puts the {'picture' if needed == 'input' else 'mesh'}.")
     if PLACEHOLDER.search(words[0]):
         raise NotConfigured("FIGURINE_COMMAND must start with the engine's program, not a placeholder.")
+    if any(VIEWS_WORD in word and word != VIEWS_WORD for word in words):
+        raise NotConfigured("FIGURINE_COMMAND's {views} must be a word on its own: the bridge puts one word per extra view there.")
     if not shutil.which(words[0]):
         raise NotConfigured(MESSAGES["engine-missing"])
     return words
 
 
-def fill(words: list[str], values: dict[str, str]) -> list[str]:
-    """The placeholders filled in inside each word, in one pass, so a path never becomes more than one argument."""
-    return [PLACEHOLDER.sub(lambda found: values[found.group(1)], word) for word in words]
+def fill(words: list[str], values: dict[str, str], views: dict[str, str] | None = None) -> list[str]:
+    """The placeholders filled in inside each word, in one pass, so a path never becomes more than one argument. The
+    {views} word becomes one word per extra view, label=path, in VIEW_LABELS order, or no word at all."""
+    views = views or {}
+    filled: list[str] = []
+    for word in words:
+        if word == VIEWS_WORD:
+            filled += [f"{label}={views[label]}" for label in VIEW_LABELS if label in views]
+        else:
+            filled.append(PLACEHOLDER.sub(lambda found: values[found.group(1)], word))
+    return filled
+
+
+def takes_views(words: list[str]) -> bool:
+    """True when the engine's command has a place for extra views."""
+    return VIEWS_WORD in words
 
 
 def picture_size(raw: bytes, media_type: str) -> tuple[int, int] | None:
@@ -185,8 +210,13 @@ def _memory(mb: float) -> str:
     return f"{mb / 1024:g} GB" if mb >= 1024 else f"{mb:g} MB"
 
 
+def _extension(media_type: str) -> str:
+    return "png" if media_type == "image/png" else "jpg"
+
+
 class FigurineJob:
-    def __init__(self, runner: "FigurineRunner", words: list[str], picture: bytes, media_type: str, fmt: str) -> None:
+    def __init__(self, runner: "FigurineRunner", words: list[str], picture: bytes, media_type: str, fmt: str,
+                 views: dict[str, tuple[bytes, str]] | None = None) -> None:
         self.runner = runner
         self.settings: Settings = runner.settings
         self.words = words
@@ -194,7 +224,10 @@ class FigurineJob:
         self.format = fmt
         self.id = uuid.uuid4().hex
         self.folder = runner.root / f"figurine-{self.id}"
-        self.input = self.folder / ("input.png" if media_type == "image/png" else "input.jpg")
+        self.input = self.folder / f"input.{_extension(media_type)}"
+        # the extra views: label -> (bytes, type) until they are saved as view-<label>.png or .jpg
+        self.view_pictures = dict(views or {})
+        self.views = {label: self.folder / f"view-{label}.{_extension(kind)}" for label, (_, kind) in self.view_pictures.items()}
         self.output = self.folder / f"result.{fmt}"
         self.workdir = self.folder / "work"
         self.state = "running"
@@ -213,14 +246,18 @@ class FigurineJob:
         self.stderr = ""
 
     def prepare(self) -> None:
-        """The job's folder (owner-only), its work folder and the picture."""
+        """The job's folder (owner-only), its work folder, the picture and any extra views."""
         self.runner.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.folder.mkdir(mode=0o700)
         self.workdir.mkdir(mode=0o700)
-        fd = os.open(self.input, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "wb") as file:
-            file.write(self.picture)
+        pictures = {self.input: self.picture}
+        pictures.update({self.views[label]: raw for label, (raw, _) in self.view_pictures.items()})
+        for path, raw in pictures.items():
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as file:
+                file.write(raw)
         self.picture = b""
+        self.view_pictures = {}
 
     def remove(self) -> None:
         if self.folder.parent == self.runner.root:
@@ -278,7 +315,11 @@ class FigurineJob:
                 await asyncio.shield(kill_tree(self.proc, self.settings.kill_grace_s))
 
     async def _run(self) -> None:
-        command = fill(self.words, {"input": str(self.input), "output": str(self.output), "workdir": str(self.workdir)})
+        command = fill(
+            self.words,
+            {"input": str(self.input), "output": str(self.output), "workdir": str(self.workdir)},
+            {label: str(path) for label, path in self.views.items()},
+        )
         try:
             proc = await asyncio.create_subprocess_exec(
                 *command,
@@ -392,14 +433,24 @@ class FigurineRunner:
             return False
         return True
 
-    def start(self, picture: bytes, media_type: str, fmt: str) -> FigurineJob:
-        """Raises Busy while a job runs, NotConfigured without a usable engine."""
+    def views_ready(self) -> bool:
+        """True when the engine is ready and its command takes extra views."""
+        try:
+            return takes_views(engine_words(self.settings.figurine_command))
+        except NotConfigured:
+            return False
+
+    def start(self, picture: bytes, media_type: str, fmt: str, views: dict[str, tuple[bytes, str]] | None = None) -> FigurineJob:
+        """Raises Busy while a job runs, NotConfigured without a usable engine, ViewsNotTaken for extra views the
+        engine has no place for."""
         if self.current is not None:
             raise Busy
         words = engine_words(self.settings.figurine_command)
+        if views and not takes_views(words):
+            raise ViewsNotTaken
         # one result is kept at a time: the earlier jobs' folders go now
         self.prune(everything=True)
-        job = FigurineJob(self, words, picture, media_type, fmt)
+        job = FigurineJob(self, words, picture, media_type, fmt, views)
         job.prepare()
         self.jobs[job.id] = job
         self.current = job

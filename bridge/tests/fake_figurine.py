@@ -1,6 +1,7 @@
-"""A stand-in for a figurine engine, started as: fake_figurine.py <scenario.json> <record.jsonl> <input> <output> <workdir>.
-It records how it was started, prints the scenario's lines (numbers are pauses, in seconds) and writes a small mesh,
-or whatever the scenario asks for. No model is run."""
+"""A stand-in for a figurine engine, started as:
+fake_figurine.py <scenario.json> <record.jsonl> <input> <output> <workdir> [label=view ...].
+It records how it was started (with a hash of the picture and of each view), prints the scenario's lines (numbers
+are pauses, in seconds) and writes a small mesh, or whatever the scenario asks for. No model is run."""
 
 import hashlib
 import json
@@ -41,9 +42,21 @@ def main() -> int:
         scenario = json.load(file)
     with open(input_path, "rb") as file:
         picture = file.read()
+    views = {}
+    for word in sys.argv[6:]:
+        label, path = word.split("=", 1)
+        with open(path, "rb") as file:
+            views[label] = {"sha": hashlib.sha256(file.read()).hexdigest(), "mode": oct(os.stat(path).st_mode & 0o777)}
     record(
         record_path,
-        {"argv": sys.argv[3:], "cwd": os.getcwd(), "pid": os.getpid(), "input_sha": hashlib.sha256(picture).hexdigest(), "workdir_is_dir": os.path.isdir(workdir)},
+        {
+            "argv": sys.argv[3:],
+            "cwd": os.getcwd(),
+            "pid": os.getpid(),
+            "input_sha": hashlib.sha256(picture).hexdigest(),
+            "workdir_is_dir": os.path.isdir(workdir),
+            "views": views,
+        },
     )
     if scenario.get("ignore_term"):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)

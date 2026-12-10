@@ -24,6 +24,8 @@ TIMEOUT_S = 300
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 # a 4 MB picture is about 5.6 MB as base64, plus the code and words
 MAX_BODY_BYTES = 8 * 1024 * 1024
+# POST /figurine may carry the main picture and up to 3 extra views, each up to 4 MB
+FIGURINE_BODY_BYTES = 24 * 1024 * 1024
 # job folders and their sessions are kept this long, so an edit can continue the session that made the part
 KEEP_DAYS = 7
 

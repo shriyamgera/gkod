@@ -3,6 +3,7 @@ and a fake image-to-3D generator behind it: the steps, a closed mesh, and a plai
 Needs the ml Python (GKOD_ML_PYTHON, else ml/.venv here or in the main checkout); skipped without it."""
 
 import base64
+import json
 import os
 import shlex
 import struct
@@ -75,12 +76,17 @@ def source(tmp_path: Path) -> Path:
     return path
 
 
-def use_engine(bridge, monkeypatch, source: Path, how: str) -> None:
+def use_engine(bridge, monkeypatch, source: Path, how: str, mv: str | None = None) -> None:
+    """The real engine behind the bridge with the fake generator; with mv, a fake multi-view generator too and a
+    place for views in FIGURINE_COMMAND."""
     for name in [k for k in os.environ if k.startswith("GKOD_FIGURINE_") and k not in ("GKOD_FIGURINE_TIMEOUT", "GKOD_FIGURINE_MAX_MB")]:
         monkeypatch.delenv(name)
     monkeypatch.setenv("GKOD_FIGURINE_GENERATOR", shlex.join([PYTHON, str(FAKE), how, str(source)]) + " {image} {mesh}")
     monkeypatch.setenv("GKOD_FIGURINE_UP", "z")
     bridge.settings.figurine_command = shlex.join([PYTHON, str(ENGINE)]) + " --input {input} --output {output} --workdir {workdir}"
+    if mv:
+        monkeypatch.setenv("GKOD_FIGURINE_GENERATOR_MV", shlex.join([PYTHON, str(FAKE), mv, str(source)]) + " {image} {mesh} {views}")
+        bridge.settings.figurine_command += " --views {views}"
     bridge.settings.figurine_timeout_s = 120
 
 
@@ -125,3 +131,39 @@ def test_a_failing_generator_fails_the_job_plainly(bridge, monkeypatch, source, 
     assert "exit code 3" in printed and "MPS backend out of memory" in printed
     assert "MPS" not in failed["error"]["message"]
     assert not (bridge.settings.work_root / f"figurine-{job_id}").exists()
+
+
+def test_extra_views_go_through_the_engine_to_the_multi_view_generator(bridge, monkeypatch, source):
+    # one picture still goes to the single-picture generator ("bars"); views go to the multi-view one ("own")
+    use_engine(bridge, monkeypatch, source, "bars", mv="own")
+    b64 = lambda raw: base64.b64encode(raw).decode()  # noqa: E731
+    with bridge.client(**PAIRED) as client:
+        assert client.get("/health").json()["figurine_views"] is True
+        alone = client.post("/figurine", json={"image": b64(clear_png())}).json()["job_id"]
+        assert wait_ended(client, alone)["state"] == "done"
+        folder = bridge.settings.work_root / f"figurine-{alone}"
+        report = json.loads((folder / "result.json").read_text())
+        assert report["views"] == {"used": ["front"], "generator": "GKOD_FIGURINE_GENERATOR"}
+        call = json.loads((folder / "work" / "generated.call.json").read_text())
+        assert call["argv"] == [str(folder / "work" / "cutout.png"), str(folder / "work" / "generated.stl")]
+
+        views = [{"label": "right", "image": b64(clear_png(80))}, {"label": "back", "image": b64(clear_png(120))}]
+        started = client.post("/figurine", json={"image": b64(clear_png()), "views": views})
+        assert started.status_code == 202, started.text
+        job_id = started.json()["job_id"]
+        done = wait_ended(client, job_id)
+        assert done["state"] == "done", done
+        assert done["pct"] == 100 and [s["pct"] for s in done["steps"]] == [100] * 5
+        mesh = client.get(f"/figurine/{job_id}/result")
+    assert closed_stl(mesh.content)
+    folder = bridge.settings.work_root / f"figurine-{job_id}"
+    report = json.loads((folder / "result.json").read_text())
+    assert report["views"]["used"] == ["front", "back", "right"]
+    assert report["views"]["generator"] == "GKOD_FIGURINE_GENERATOR_MV"
+    assert {label: info["cutout_size"][0] == info["cutout_size"][1] for label, info in report["views"]["cutouts"].items()} == {
+        "back": True,
+        "right": True,
+    }
+    work = folder / "work"
+    call = json.loads((work / "generated.call.json").read_text())
+    assert call["argv"] == [str(work / "cutout.png"), str(work / "generated.stl"), f"back={work / 'cutout-back.png'}", f"right={work / 'cutout-right.png'}"]

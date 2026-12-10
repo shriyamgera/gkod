@@ -17,7 +17,7 @@ import pytest
 from conftest import CODE, HERE, alive, wait_until
 from fake_figurine import glb_bytes, stl_bytes
 
-from gkod_bridge.config import Settings
+from gkod_bridge.config import FIGURINE_BODY_BYTES, MAX_BODY_BYTES, Settings
 from gkod_bridge.figurine import FigurineRunner, NotConfigured, engine_words, fill, output_problem, picture_size
 
 PAIRED = {"X-GKod-Pairing": CODE}
@@ -50,9 +50,9 @@ def jpeg(width: int, height: int) -> bytes:
 PICTURE = png()
 
 
-def engine(bridge, scenario: dict | None = None, **settings) -> Path:
-    """Points the bridge at the fake engine playing scenario, with any figurine settings given. Returns the file
-    the engine records its starts in."""
+def engine(bridge, scenario: dict | None = None, views: bool = False, **settings) -> Path:
+    """Points the bridge at the fake engine playing scenario, with any figurine settings given (and a place for
+    extra views when views is true). Returns the file the engine records its starts in."""
     # a space in the path, as in the owner's own folders
     folder = bridge.fake.folder / "fake figurine"
     folder.mkdir(exist_ok=True)
@@ -60,7 +60,7 @@ def engine(bridge, scenario: dict | None = None, **settings) -> Path:
     scenario_file.write_text(json.dumps(scenario or {}))
     record = folder / "record.jsonl"
     words = shlex.join([sys.executable, str(HERE / "fake_figurine.py"), str(scenario_file), str(record)])
-    bridge.settings.figurine_command = f"{words} {{input}} {{output}} {{workdir}}"
+    bridge.settings.figurine_command = f"{words} {{input}} {{output}} {{workdir}}" + (" {views}" if views else "")
     for name, value in settings.items():
         setattr(bridge.settings, name, value)
     return record
@@ -76,8 +76,16 @@ def pids(record: Path) -> list[int]:
     return [c["pid"] for c in calls(record) if "pid" in c] + [c["grandchild"] for c in calls(record) if "grandchild" in c]
 
 
+def b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode()
+
+
 def start(client, picture: bytes = PICTURE, **extra):
-    return client.post("/figurine", json={"image": base64.b64encode(picture).decode(), **extra})
+    return client.post("/figurine", json={"image": b64(picture), **extra})
+
+
+def view(label: str, raw: bytes = PICTURE) -> dict:
+    return {"label": label, "image": b64(raw)}
 
 
 def wait_state(client, job_id: str, *states: str, timeout: float = 10) -> dict:
@@ -426,3 +434,116 @@ def test_left_over_figurine_folders_are_deleted_at_start(tmp_path):
     (tmp_path / "job-abc").mkdir()
     runner.clean_folders()
     assert [path.name for path in tmp_path.iterdir()] == ["job-abc"]
+
+
+# Extra views: up to three real pictures of the same subject from its left, back and right
+
+
+def test_extra_views_reach_the_engine_one_word_each(bridge):
+    record = engine(bridge, views=True)
+    right, back = png(80, 64), jpeg(300, 200)
+    with bridge.client(**PAIRED) as client:
+        health = client.get("/health").json()
+        assert health["figurine_ready"] is True and health["figurine_views"] is True
+        response = start(client, views=[view("right", right), {"label": "back", "image": "data:image/jpeg;base64," + b64(back)}])
+        assert response.status_code == 202, response.text
+        job_id = response.json()["job_id"]
+        assert wait_state(client, job_id, "done")["result"] == {"format": "stl", "bytes": len(stl_bytes())}
+    (call,) = calls(record)
+    folder = bridge.settings.work_root / f"figurine-{job_id}"
+    # each view is saved in the job folder (owner-only) and named by its label, in left/back/right order
+    assert call["argv"] == [
+        str(folder / "input.png"),
+        str(folder / "result.stl"),
+        str(folder / "work"),
+        f"back={folder / 'view-back.jpg'}",
+        f"right={folder / 'view-right.png'}",
+    ]
+    assert call["views"]["right"]["sha"] == hashlib.sha256(right).hexdigest()
+    assert call["views"]["back"]["sha"] == hashlib.sha256(back).hexdigest()
+    assert {v["mode"] for v in call["views"].values()} == {"0o600"}
+    assert call["input_sha"] == hashlib.sha256(PICTURE).hexdigest()
+
+
+def test_a_job_without_views_runs_the_engine_as_before(bridge):
+    record = engine(bridge, views=True)
+    with bridge.client(**PAIRED) as client:
+        for extra in ({}, {"views": []}, {"views": None}):
+            job_id = start(client, **extra).json()["job_id"]
+            assert wait_state(client, job_id, "done")["state"] == "done"
+    # the {views} word is left out altogether
+    assert [len(call["argv"]) for call in calls(record)] == [3, 3, 3]
+    assert all(call["views"] == {} for call in calls(record))
+
+
+def test_bad_views_are_refused_before_the_engine_starts(bridge):
+    record = engine(bridge, views=True)
+    bad = [
+        ([view("top")], 400, "Unknown view 'top'"),
+        ([view("front")], 400, "Unknown view 'front'"),
+        ([view("left"), view("left")], 400, "two left views"),
+        ([view("left"), view("back"), view("right"), view("left")], 400, "At most 3 extra views"),
+        ([{"label": "left", "image": "not base64!"}], 400, "The left view: the picture is not valid base64"),
+        ([view("back", b"GIF89a" + b"\0" * 64)], 400, "The back view: the picture must be a JPEG or PNG"),
+        ([view("back", png_header(32, 400))], 400, "The back view: the picture is too small"),
+        ([view("right", jpeg(4097, 100))], 400, "The right view: the picture is too big"),
+        ([view("right", PICTURE + b"\0" * (4 * 1024 * 1024))], 413, "The right view: the picture is over 4 MB"),
+        ([{"label": "left"}], 400, ""),
+        ([{**view("left"), "path": "/etc/passwd"}], 400, ""),
+        ("left", 400, ""),
+    ]
+    with bridge.client(**PAIRED) as client:
+        for views, status, words in bad:
+            response = start(client, views=views)
+            assert response.status_code == status, views
+            assert words in response.json()["message"], response.json()
+    assert calls(record) == []
+    assert folders(bridge) == []
+
+
+def test_views_need_an_engine_that_takes_them(bridge):
+    record = engine(bridge)
+    with bridge.client(**PAIRED) as client:
+        health = client.get("/health").json()
+        assert health["figurine_ready"] is True and health["figurine_views"] is False
+        refused = start(client, views=[view("back")])
+        assert refused.status_code == 503 and refused.json()["error"] == "no-views"
+        assert "{views}" in refused.json()["message"]
+        assert calls(record) == [] and folders(bridge) == []
+        # the picture alone still goes
+        job_id = start(client).json()["job_id"]
+        assert wait_state(client, job_id, "done")["state"] == "done"
+        # no engine at all: that is said first
+        bridge.settings.figurine_command = None
+        refused = start(client, views=[view("back")])
+        assert refused.status_code == 503 and refused.json()["error"] == "not-configured"
+        assert client.get("/health").json()["figurine_views"] is False
+
+
+def test_a_figurine_job_may_carry_four_big_pictures(bridge):
+    record = engine(bridge, views=True)
+    big = PICTURE + b"\0" * (4 * 1024 * 1024 - len(PICTURE) - 16)
+    with bridge.client(**PAIRED) as client:
+        response = start(client, big, views=[view(label, big) for label in ("right", "left", "back")])
+        assert response.status_code == 202, response.text
+        assert wait_state(client, response.json()["job_id"], "done")["state"] == "done"
+        # beyond that the body is refused before it is read, and every other path keeps the smaller cap
+        headers = {"content-type": "application/json"}
+        too_big = client.post("/figurine", content=b" " * (FIGURINE_BODY_BYTES + 1), headers=headers)
+        assert too_big.status_code == 413 and too_big.json()["error"] == "too-big"
+        assert client.post("/run", content=b" " * (MAX_BODY_BYTES + 1), headers=headers).status_code == 413
+    (call,) = calls(record)
+    assert list(call["views"]) == ["left", "back", "right"]
+
+
+def test_the_views_placeholder_is_a_word_on_its_own():
+    words = engine_words(f"{shlex.quote(sys.executable)} run.py --in {{input}} --out {{output}} --views {{views}}")
+    values = {"input": "/a b/input.png", "output": "/a b/result.stl", "workdir": "/a b/work"}
+    views = {"right": "/a b/view-right.png", "left": "/a b/view {input}.jpg"}
+    # one word per view, in left/back/right order, and a path is never filled in again
+    assert fill(words, values, views)[-3:] == ["--views", "left=/a b/view {input}.jpg", "right=/a b/view-right.png"]
+    # no views: no word at all
+    assert fill(words, values) == [sys.executable, "run.py", "--in", "/a b/input.png", "--out", "/a b/result.stl", "--views"]
+    for template in (f"{sys.executable} {{input}} {{output}} --views={{views}}", "{views} {input} {output}"):
+        with pytest.raises(NotConfigured):
+            engine_words(template)
