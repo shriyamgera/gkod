@@ -12,7 +12,7 @@ All four need the pairing code, like `/run` and `/stop`. `GET /health` stays ope
 | `GET /figurine/{job_id}` | The job's state and progress, polled by the page | 200 status (below) |
 | `GET /figurine/{job_id}/result` | The mesh, once the job is done | 200 binary STL (`model/stl`) or GLB (`model/gltf-binary`) |
 | `POST /figurine/{job_id}/cancel` | Stops a running job | 200 `{"cancelled": true}`, or `false` if it had already ended |
-| `GET /health` | As now, plus `figurine_ready` (an engine is set up and found) and `figurine_busy` | 200 |
+| `GET /health` | As now, plus `figurine_ready` (an engine is set up and found), `figurine_views` (it also takes extra views) and `figurine_busy` | 200 |
 
 Request body for `POST /figurine` (JSON, nothing else allowed):
 
@@ -21,6 +21,27 @@ Request body for `POST /figurine` (JSON, nothing else allowed):
 ```
 
 `format` is `stl` (default) or `glb`.
+
+### Extra views (optional)
+
+A job may also bring up to three real pictures of the same subject from other sides, besides the main picture (the front):
+
+```json
+{
+  "image": "<the front>",
+  "format": "stl",
+  "views": [
+    { "label": "right", "image": "<base64 JPEG or PNG, or a data: URL of one>" },
+    { "label": "back", "image": "<...>" }
+  ]
+}
+```
+
+- `label` is `left`, `back` or `right`, each at most once, so at most three views. `left` shows the subject's own left side, so it faces image-left; `right` faces image-right (a character sheet's "Side" drawing that faces image-right is `right`). The order in the list does not matter.
+- Each view is checked exactly like the main picture: JPEG or PNG, at most 4 MB, 64 to 4096 px a side. With views the body may be up to 24 MB (the cap for every other request stays 8 MB).
+- `views` left out, `null` or `[]`: the job is exactly what it was before views existed.
+- Only real pictures help. On GKod's image-to-3D benchmark, Hunyuan3D-2mv fed a character sheet's real front, side and back scored 64.2 (mean of the five turnaround views) against 48.4 for Hunyuan3D-2mini from one picture; fed renders of its own first guess, it scored lower than one picture alone. So the page should send views only when the user has real photos or drawings of the other sides, and never make them up.
+- `GET /health` says `"figurine_views": true` when the engine's command takes views (it has `{views}`, see [Which model runs](#which-model-runs)). Otherwise a job with views is refused with 503 `no-views` and nothing runs; the same job without views still works.
 
 Status:
 
@@ -51,19 +72,20 @@ Errors are plain JSON `{"error", "message"}`, as elsewhere in the bridge:
 
 | Status | `error` | When |
 |---|---|---|
-| 400 | `bad-request` | Not base64, not a JPEG or PNG, no size in the header, a side under 64 or over 4096 px, an unknown `format` or field |
-| 413 | `bad-request` / `too-big` | The picture is over 4 MB / the body is over 8 MB |
+| 400 | `bad-request` | Not base64, not a JPEG or PNG, no size in the header, a side under 64 or over 4096 px, an unknown `format` or field; for views also an unknown or repeated label or more than three views (the message names the view, e.g. "The back view: the picture is too small: ...") |
+| 413 | `bad-request` / `too-big` | The picture (or a view) is over 4 MB / the body is over 24 MB (8 MB for every other request) |
 | 409 | `busy` | A figurine job is already running |
 | 409 | `not-ready` | The result is asked for before the job is done |
 | 404 | `no-job` | Unknown, cleaned-up or malformed job id (a path that is not a job at all gets a plain 404) |
 | 503 | `not-configured` | No engine is set up, or its command is not found |
+| 503 | `no-views` | The job has views, but the engine's command has no `{views}` |
 | 401 / 403 | `pairing` / `origin` / `host` | As for every other bridge endpoint |
 
 Problems a failed job can report: `engine-missing`, `engine-failed` (it exited with an error), `timeout`, `out-of-memory`, `no-output`, `bad-output` (not a real STL or GLB, too big, or not a plain file in the job folder).
 
 ## Job lifecycle
 
-1. The page sends the picture. The bridge checks it (type, 4 MB, 64 to 4096 px a side), makes a job folder `figurine-<id>/` in its work folder (system temp, owner-only, never inside the repository), saves the picture there as `input.png` or `input.jpg`, starts the engine and answers 202 with the job id at once.
+1. The page sends the picture (and any views). The bridge checks each one (type, 4 MB, 64 to 4096 px a side; for views also the labels and the count), makes a job folder `figurine-<id>/` in its work folder (system temp, owner-only, never inside the repository), saves the picture there as `input.png` or `input.jpg` and each view as `view-<label>.png` or `.jpg` (owner-only files), starts the engine and answers 202 with the job id at once.
 2. The engine prints progress lines on its standard output, one per update: `STEP <name> <pct>`, with `<name>` one of `cutout`, `shape`, `surface`, `cleanup`, `check` and `<pct>` 0 to 100. Other lines are ignored. The page polls `GET /figurine/{id}` (every second or two) and shows the steps.
 3. The engine writes the mesh to the `{output}` path and exits with 0. Anything it left running in its process group is stopped then, so nothing can change the file afterwards. The bridge then checks the file: a plain file (not a link) inside the job folder, at most 256 MB, and a real binary or ASCII STL (the triangle count matches the size) or GLB (`glTF` header, version 2, the length matches). Then the state is `done`.
 4. The page fetches `GET /figurine/{id}/result` and runs the site's own print checks on it, as it does for every part. Nothing the engine says is trusted without that.
@@ -76,7 +98,7 @@ The job does not depend on the page staying open (unlike `/run`): a figurine tak
 ## Limits
 
 - One figurine job at a time; a second gets 409. It has its own slot apart from `/run`, because a Claude Code job runs its model in the cloud and barely loads the Mac, while a figurine job is heavy.
-- Picture: JPEG or PNG, at most 4 MB, each side 64 to 4096 px (read from the file header, so a tiny file that claims a huge picture is refused before the engine sees it).
+- Picture: JPEG or PNG, at most 4 MB, each side 64 to 4096 px (read from the file header, so a tiny file that claims a huge picture is refused before the engine sees it). The same for each of at most three extra views; the whole body at most 24 MB.
 - Time: `GKOD_FIGURINE_TIMEOUT` seconds, default 900 (15 minutes). The 9 Dec trial of Hunyuan3D-2mini made one figurine in about 2.5 minutes on the M4; the first real job through the bridge, with the GPU shared, took 6.5 minutes, or about 10 with one stop for memory, so raise it when the GPU is shared.
 - Memory guard: every second the bridge adds up the resident memory of the engine's whole process group (`ps`); over `GKOD_FIGURINE_MAX_MB` (default 10240, for a 16 GB Mac) the group is stopped and the job fails with `out-of-memory`. On Apple chips some memory the GPU uses may not show up there, so this is a backstop, not an exact limit.
 - Stopping (cancel, timeout, memory, bridge shutdown) sends SIGTERM to the whole process group, then SIGKILL after 3 seconds, as for `/run`.
@@ -84,12 +106,12 @@ The job does not depend on the page staying open (unlike `/run`): a figurine tak
 
 ## Security
 
-- Same guard as every bridge endpoint: `127.0.0.1` only, the `Host` check, the `Origin` allow-list, the pairing code on every path but `/health`, the 8 MB body cap.
+- Same guard as every bridge endpoint: `127.0.0.1` only, the `Host` check, the `Origin` allow-list, the pairing code on every path but `/health`, the body cap (24 MB for `POST /figurine`, which may carry four pictures; 8 MB for everything else), checked before the body is read.
 - The page never names a file. Job ids are 32 random hex characters; anything else is answered 404 before any file is touched. Every path (picture, output, work folder) is chosen by the bridge inside the job folder.
 - The result is served only from the job folder, only as a plain file whose real path is inside that folder, so an engine that leaves a link to another file gets `bad-output`, not that file.
-- The engine runs without a shell: the command is split into words once, and the placeholders are filled in inside those words, so a path with spaces or quotes cannot add arguments. It runs in its own process group, in the job's `work/` folder.
+- The engine runs without a shell: the command is split into words once, and the placeholders are filled in inside those words, so a path with spaces or quotes cannot add arguments. `{views}` must be a word on its own and becomes exactly one `label=path` word per view (labels from the fixed list, paths the bridge's own), never more. It runs in its own process group, in the job's `work/` folder.
 - What the engine prints, other than the `STEP` lines, never reaches the page (it can hold paths and other details). The last 8 KB of its error output is kept in memory and printed in the bridge's terminal when a job fails, for the owner only.
-- The picture stays in the job folder and is deleted with it.
+- The picture and the views stay in the job folder and are deleted with it.
 
 ## Which model runs
 
@@ -100,7 +122,7 @@ FIGURINE_COMMAND='/path/to/hy3d/.venv/bin/python /path/to/hy3d/gkod_figurine.py 
   bridge/.venv/bin/python -m gkod_bridge
 ```
 
-`{input}` (the picture), `{output}` (where the mesh goes; its extension says STL or GLB) and `{workdir}` (scratch space, deleted with the job) are filled in for each job. `{input}` and `{output}` are required. The script does the five steps its own way and prints the `STEP` lines. GKod has its own such script, `ml/figurine/engine.py`: see [How to turn on the figurine engine on the owner's Mac](#how-to-turn-on-the-figurine-engine-on-the-owners-mac). Any open model fits behind it:
+`{input}` (the picture), `{output}` (where the mesh goes; its extension says STL or GLB) and `{workdir}` (scratch space, deleted with the job) are filled in for each job. `{input}` and `{output}` are required. `{views}` is optional and must be a word on its own: it becomes one word per extra view, `label=path` (for example `right=/…/figurine-<id>/view-right.png back=/…/view-back.jpg`, always in the order left, back, right), and no word at all for a job without views. Only a command with `{views}` gets jobs with views. The script does the five steps its own way and prints the `STEP` lines. GKod has its own such script, `ml/figurine/engine.py`: see [How to turn on the figurine engine on the owner's Mac](#how-to-turn-on-the-figurine-engine-on-the-owners-mac). Any open model fits behind it:
 
 | Engine | Runs on the M4? | Licence and what it means for GKod |
 |---|---|---|
@@ -115,12 +137,12 @@ For a public version, prefer an MIT or Apache stack end to end. Whatever the eng
 
 `ml/figurine/engine.py` is the glue between the bridge and an image-to-3D model the owner installs outside this repository. For each job it:
 
-1. **cutout**: keeps a PNG that already has a clear background, or cuts the subject out (below); then crops it and centres it on a clear square 1.15 times its size.
-2. **shape** and **surface**: runs the owner's generator command and turns its progress bars into `STEP` lines (a bar named like "diffusion" is the shape; one named like "decode", "volume" or "mesh" is the surface). A generator that prints no progress gets an estimate from the time taken, which stops at 90%.
+1. **cutout**: keeps a PNG that already has a clear background, or cuts the subject out (below); then crops it and centres it on a clear square 1.15 times its size. Each extra view the same way (`cutout-<label>.png` in the work folder); the step's progress moves on once per picture.
+2. **shape** and **surface**: runs the owner's generator command (`GKOD_FIGURINE_GENERATOR` for one picture, `GKOD_FIGURINE_GENERATOR_MV` when the job brought views) and turns its progress bars into `STEP` lines (a bar named like "diffusion" is the shape; one named like "decode", "volume" or "mesh" is the surface). A generator that prints no progress gets an estimate from the time taken, which stops at 90%.
 3. **cleanup**: the print-ready layer (`ml/figurine/cli.py prep`): keeps the largest piece and brings it down to about 300,000 faces (below), then scales it to the height, cuts a flat base and stands it upright on a 3 mm oval plinth, the way the picture shows it (the default, for display). With `GKOD_FIGURINE_MODE=flat` it turns it instead to the steady pose with the least overhang (`--orient auto`): fewer supports, but it may lie on its head (the first real job laid the bird on its head with the sled in the air).
 4. **check**: GKod's own checks (closed, fits the bed, sits flat, overhangs), through Node as `gkod check` runs them.
 
-It writes the mesh to `{output}` (an STL as the print-ready layer made it, or a GLB by glTF's rules: metres, Y up) and a JSON report beside it (`result.json`: the cut-out, the generator's time, the print-ready layer's report, the check and any warnings). It prints only `STEP` lines. When a step fails it exits with 1 (2 when something is not set up) and writes the reason, with the generator's last lines, to its error output, which the bridge prints in its terminal for the owner. A print check that fails (overhangs, say) is a warning in the report, not a failure: the page runs its own checks anyway. A mesh that is not closed is a failure.
+It writes the mesh to `{output}` (an STL as the print-ready layer made it, or a GLB by glTF's rules: metres, Y up) and a JSON report beside it (`result.json`: the cut-out, which pictures were used and by which generator (`views`, for example `{"used": ["front", "back", "right"], "generator": "GKOD_FIGURINE_GENERATOR_MV", "cutouts": {...}}`; one picture: `{"used": ["front"], "generator": "GKOD_FIGURINE_GENERATOR"}`), the generator's time, the print-ready layer's report, the check and any warnings). It prints only `STEP` lines. When a step fails it exits with 1 (2 when something is not set up) and writes the reason, with the generator's last lines, to its error output, which the bridge prints in its terminal for the owner. A print check that fails (overhangs, say) is a warning in the report, not a failure: the page runs its own checks anyway. A mesh that is not closed is a failure.
 
 **Upright the way the picture shows it.** The plinth never turns the figure on its own: it stands it with the axis named by `GKOD_FIGURINE_UP` pointing up, so set that to the generator's up axis (Hunyuan3D-2: `y`; the TRELLIS.2 wrapper: `z`). `auto` guesses from the shape, which can stand a figure on its back. `GKOD_FIGURINE_FRONT` names the axis that faces the camera that took the picture; the engine turns the figure about its up axis so that side faces -Y, the front view (`gkod render --view front`; the site's viewer starts from the front right). Hunyuan3D-2's meshes face +Z, which with `UP=y` already faces the front view (`z`, or `keep`); the TRELLIS.2 wrapper's face +X (`x`): without it, the front view sees the figure from behind.
 
@@ -131,7 +153,8 @@ None of the owner's paths are in the repository: everything comes from these env
 | Variable | What it is | Default |
 |---|---|---|
 | `FIGURINE_COMMAND` | The bridge's engine command (below) | none: figurine jobs are off |
-| `GKOD_FIGURINE_GENERATOR` | The image-to-3D command, with `{image}` (the cut-out PNG) and `{mesh}` (where it writes the mesh); `{workdir}` may be used too | none: the engine exits with 2 |
+| `GKOD_FIGURINE_GENERATOR` | The image-to-3D command, with `{image}` (the cut-out PNG) and `{mesh}` (where it writes the mesh); `{workdir}` may be used too. Used for every job with one picture | none: the engine exits with 2 |
+| `GKOD_FIGURINE_GENERATOR_MV` | The multi-view command, used only for a job with extra views: `{image}` (the front cut-out), `{mesh}` and `{views}`, a word on its own that becomes one `label=cut-out` word per view (left, back, right order); `{workdir}` may be used too. It must write the same axes as `GKOD_FIGURINE_GENERATOR` (`GKOD_FIGURINE_UP` and `GKOD_FIGURINE_FRONT` apply to both) | none: a job with views exits with 2; jobs with one picture are not affected |
 | `GKOD_FIGURINE_MESH_EXT` | The file type the generator writes: `stl`, `obj` or `3mf` | `stl` |
 | `GKOD_FIGURINE_CUTOUT` | A cut-out command with `{image}` and `{cutout}`, for pictures without a clear background | rembg in the engine's own Python, if it is there |
 | `GKOD_FIGURINE_MODE` | `plinth` (upright on a 3 mm oval plinth, for display) or `flat` (laid in its best print pose) | `plinth` |
@@ -143,7 +166,7 @@ None of the owner's paths are in the repository: everything comes from these env
 | `GKOD_FIGURINE_EXPECT_S` | Seconds the generator usually takes, for the estimate when it prints no progress | `150` |
 | `GKOD_FIGURINE_TIMEOUT`, `GKOD_FIGURINE_MAX_MB` | The bridge's time limit and memory guard for the whole job (see Limits) | 900 s, 10240 MB |
 
-`--mode`, `--orient`, `--height` and `--faces` on the engine's command line override the variables of the same name.
+`--mode`, `--orient`, `--height` and `--faces` on the engine's command line override the variables of the same name. `--views label=picture ...` gives the extra views (the bridge's `{views}`; nothing after it, or no `--views` at all, means one picture). The engine refuses (exit 2, before anything runs) an unknown or repeated label, more than three views, a view that is not there, or views without `GKOD_FIGURINE_GENERATOR_MV`.
 
 ### The engine command
 
@@ -151,8 +174,10 @@ Paths with spaces need quotes inside the variable; the bridge splits it like a s
 
 ```sh
 GKOD="/path/to/gkod"     # this checkout
-export FIGURINE_COMMAND="'$GKOD/ml/.venv/bin/python' '$GKOD/ml/figurine/engine.py' --input {input} --output {output} --workdir {workdir}"
+export FIGURINE_COMMAND="'$GKOD/ml/.venv/bin/python' '$GKOD/ml/figurine/engine.py' --input {input} --output {output} --workdir {workdir} --views {views}"
 ```
+
+Leave out `--views {views}` to keep figurine jobs to one picture (`/health` then says `"figurine_views": false`).
 
 The ml virtualenv already has what the engine needs (numpy, scipy, Pillow, and fast-simplification for the face reduction, all pinned in `ml/requirements.txt`); the check step also needs Node 22.18 or later on the `PATH` (without it the report says the check was skipped).
 
@@ -196,6 +221,35 @@ export GKOD_FIGURINE_TIMEOUT=3000       # the first real job took 24.5 minutes, 
 - That job ran with the front left as it was: its front view showed the bird from behind (the side view matched the picture). The same mesh made print-ready with `GKOD_FIGURINE_FRONT=x` faces the front view as the picture shows it, as Hunyuan's does, with the same checks.
 - The wrapper's clean-up step uses pymeshlab (GPL-3) in the owner's lab Python, outside this repository. Before any public use, drop it: GKod's own print-ready layer now reduces the faces itself.
 
+### Multi-view generator: Hunyuan3D-2mv-turbo for real extra views (owner-only)
+
+Why a second variable and not a `{views}` placeholder in `GKOD_FIGURINE_GENERATOR`: one picture and several pictures need different models. With the front picture alone, 2mv-turbo scored 69.4 against 78.4 for 2mini (bench3d crayon), so a job with one picture must keep going to 2mini; only real extra views make 2mv worth running. With a separate `GKOD_FIGURINE_GENERATOR_MV`, a job without views never looks at it, so the single-picture command, its arguments and its output are byte for byte what they were, and each wrapper runs one model with fixed settings instead of one wrapper choosing a model by its argument count. A placeholder in the single command would also have made every existing `GKOD_FIGURINE_GENERATOR` either wrong for views or in need of a dispatching wrapper.
+
+```sh
+export GKOD_FIGURINE_GENERATOR_MV="'/path/to/engines/hunyuan-2mv.sh' {image} {mesh} {views}"
+# with the 2mini settings above: GKOD_FIGURINE_UP=y, GKOD_FIGURINE_FRONT=z (2mv writes the same axes)
+```
+
+- The wrapper (outside this repository, beside the 2mini one) runs `gen.py --model-dir <Hunyuan3D-2mv-turbo> --cond-file <the 2mini weights> --view front={image} --view <label>=<cut-out> ... --steps 10 --octree 384 --chunks 4000 --q32 --chunk-attn --stream-dit --floor 20 --resume`: the bench3d sheet run's settings (only the turbo DiT and VAE were downloaded; its image encoder is byte-identical to 2mini's, so it is read from the 2mini file). `gen.py`'s image processor re-centres each view on white at 512 px itself.
+- Same progress, waits and resume as the 2mini wrapper (`hy_progress.py`); it waits for 40% free memory (2mv peaks at about 3.4 GB of GPU memory) and 12 GB of disk.
+- It refuses to run without at least one extra view (exit 64), so a misconfiguration cannot quietly send one picture to the weaker model.
+
+- First real multi-view job (10 Dec 2026, 17:04, engine.py run directly with the 2mini settings plus `GKOD_FIGURINE_GENERATOR_MV` and `--views right=sheet_tside.png back=sheet_tback.png`, front `sheet_tfront.png`: the character sheet's turnaround, plinth default; GPU shared with the run 10 scoring job, free memory 46% at the start, lowest 26%). All three pictures were already cut out, so they were kept and only centred. Engine `STEP` lines (seconds since it started):
+
+```
++  0.3 cutout 0     +  0.4 cutout 33    +  0.4 cutout 66    +  0.4 cutout 100   +  0.4 shape 0
++ 67.1 shape 10     (one tick per turbo step, every ~22 s)  +242.3 shape 100    +245.2 surface 0
++274.8 surface 12   +299.8 surface 27   +442.4 surface 85   +448.5 surface 100  +448.5 cleanup 0
++468.7 cleanup 100  +468.7 check 0      +476.2 check 100    exit 0
+```
+
+- `gen.py`: encode 13.3 s (four pictures), diffusion 220.1 s (10 steps), decode 203.7 s, peak 2.18 GB GPU, 2.61 GB RSS, in one run (no memory stop). result.json: `views.used` `["front", "back", "right"]`, generator `GKOD_FIGURINE_GENERATOR_MV`.
+- A 44 MB STL (887,030 faces), 56.1 x 68.3 x 95 mm on a 37.5 x 45.2 mm oval plinth. `gkod check`: closed, fits and sits flat pass; overhangs fail (179 areas, the biggest about 1,265 mm² at 54 to 65 mm: under the head), so it needs supports. The front view faces the front picture with the same axes as 2mini (`UP=y`, `FRONT=z`).
+- The face reduction was undone ("the result was not closed"), so every face was kept: fast-simplification at its default aggressiveness left 2 bad half-edges in about 900,000 faces. Run again by hand on the same raw mesh, `agg=5` or `agg=3` gives one closed piece at 300,000 faces (volume -0.006%). Not changed in this step.
+- By eye, against the three pictures: the sitting pose, both hoop earrings, the necklace with its pendant, the casque crest and the lash fringes are there. The coiled tail shows on the right side as in the Side drawing, and the back is a smooth spine with the tail down the middle, both hoops and the necklace band, as in the Back drawing. Soft spots: the eyes are closed bumps (the pictures paint them), the lashes stick out sideways in a flat fringe, the head is wider than drawn in the front view, and the second earring's sun charm from the Side drawing is missing. Hunyuan3D-2mini from the single hero picture (a different pose, on a brush) guesses its back as a lumpy dome and its head as a thin rim.
+- bench3d, scored on the sheet's five turnaround views (front, side, back, 3/4 front, 3/4 back): the raw mesh cleaned the way the bench's own 2mv row was (bench clean-up, no plinth) scores 72.7 / 58.4 / 63.2 / 62.0 / 63.4, mean **64.0**, against 64.2 for the same model run directly from the bench earlier (a re-run with the views re-centred by the engine first) and 48.4 for 2mini from one picture. The file as delivered (plinth, every face) scores a mean of 58.8: the bench does not expect a plinth, which costs silhouette and edge points, so compare engines on the 64.0.
+- Outputs (owner-only, never training data): `projects/gkod/.gkod-out/figurine-e2e/sheet-2mv.stl`, `.json`, `.gen.json`, renders `sheet-2mv-iso.png` (overhangs marked), `-front.png`, `-right.png`, `-left.png`, `-back.png`, and `sheet-2mv-vs-2mini.png` (pictures / this run / 2mini from one picture). Bench rows: `hunyuan-2mv-gkod` and `hunyuan-2mv-gkod@plinth`.
+
 ### The cut-out
 
 - A PNG with a clear background is used as it is (only cropped and centred).
@@ -220,6 +274,7 @@ Then start the bridge from the same shell (`bridge/.venv/bin/python -m gkod_brid
 
 ## Not in this step
 
-- The website screen (needs an approved mockup first).
+- The website screen (needs an approved mockup first), including any way to add extra views there.
+- Separate axes for the multi-view generator: `GKOD_FIGURINE_UP` and `GKOD_FIGURINE_FRONT` apply to both generators, so pair Hunyuan3D-2mv with Hunyuan3D-2mini (same axes), not with TRELLIS.2.
 - A Server-Sent Events stream of the progress, in the shape `/run` uses; polling is enough for a job of minutes.
 - Engine-specific error codes (such as "no subject found in the picture").
