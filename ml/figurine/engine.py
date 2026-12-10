@@ -14,8 +14,10 @@ The steps, each announced on standard output as `STEP <name> <pct>` for the brid
   cleanup  the print-ready layer (cli.prep): largest piece, about 300,000 faces, scaled and stood upright on an oval
            plinth the way the picture shows it (GKOD_FIGURINE_UP says which way is up, GKOD_FIGURINE_FRONT which side
            faces the front view), or laid in its best print pose, or (parts) cut into pieces that each print with no
-           supports, laid out on one plate
-  check    GKod's own checks: closed, fits the bed, sits flat, overhangs
+           supports, laid out on one plate. With GKOD_FIGURINE_INK=engrave the picture's painted lines (eyes, lid
+           lines, mouth) are first carved 0.4 mm into the mesh (ink.py); on a plinth, a figure that would tip gets
+           its plinth moved under its centre of mass and widened (tipping.py)
+  check    GKod's own checks: closed, fits the bed, sits flat, overhangs; on a plinth also whether it tips
 
 The mesh goes to --output (STL, or GLB by the extension) and a JSON report beside it (the same name, .json; its
 "views" says which pictures were used and by which generator).
@@ -72,9 +74,10 @@ ENV = {
     "height": "GKOD_FIGURINE_HEIGHT",  # mm, default 95
     "faces": "GKOD_FIGURINE_FACES",  # about how many faces the mesh keeps, default 300000; 0 keeps every face
     "expect_s": "GKOD_FIGURINE_EXPECT_S",  # seconds the generator usually takes, for a progress estimate; default 150
+    "ink": "GKOD_FIGURINE_INK",  # off (default) or engrave: carve the picture's painted lines into the mesh (ink.py)
 }
 DEFAULTS = {"mesh_ext": "stl", "mode": "plinth", "orient": "auto", "up": "auto", "front": "keep", "height": 95.0,
-            "expect_s": 150.0, "faces": pp.FACE_TARGET}
+            "expect_s": 150.0, "faces": pp.FACE_TARGET, "ink": "off"}
 MESH_TYPES = ("stl", "obj", "3mf")
 GENERATOR_FIELDS = re.compile(r"\{(image|mesh|workdir)\}")
 GENERATOR_MV_FIELDS = re.compile(r"\{(image|mesh|workdir|views)\}")
@@ -442,6 +445,9 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     faces = setting("faces", args.faces)
     mesh_ext = setting("mesh_ext").lower().lstrip(".")
     expect_s = setting("expect_s")
+    ink = setting("ink").lower()
+    if ink not in ("off", "engrave"):
+        raise StepFailed(f"{ENV['ink']} must be off or engrave, not {ink!r}.", 2)
     if mode not in ("plinth", "flat", "parts"):
         raise StepFailed(f"{ENV['mode']} must be plinth, flat or parts, not {mode!r}.", 2)
     if faces < 0:
@@ -465,7 +471,7 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
         generator = command_words(os.environ.get(ENV["generator"]), ENV["generator"], GENERATOR_FIELDS, ("image", "mesh"))
     times: dict[str, float] = {}
     settings = {"mode": mode, "orient": orient if mode == "flat" else "upright", "up": up, "front": front,
-                "height_mm": height, "faces": faces, "mesh_type": mesh_ext}
+                "height_mm": height, "faces": faces, "mesh_type": mesh_ext, "ink": ink}
     report: dict = {"engine": "GKod figurine engine", "settings": settings,
                     "views": {"used": ["front", *views], "generator": ENV["generator_mv" if views else "generator"]}}
 
@@ -498,6 +504,8 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
         argv.append(f"--front={front}")
     if mode == "flat" and orient == "auto":
         argv += ["--orient", "auto"]
+    if ink != "off":  # the cut-out is what the generator saw, so its camera and its paint match the mesh
+        argv += ["--ink", ink, "--ink-picture", str(image)]
     try:
         code, prep = cli.prep(cli._parser().parse_args(argv))
     except (ValueError, OSError, RuntimeError) as e:
@@ -528,6 +536,15 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
             check = {"skipped": "GKod's checks need Node 22.18 or later and the repository's checks/src folder"}
         else:
             check = {k: found[0][k] for k in ("closed", "fits", "flat", "overhang_ok", "sag_area_mm2") if k in found[0]}
+    tipping = prep.get("tipping")
+    if tipping:  # plinth mode: does it stand on its plinth, and how far can it lean before it tips
+        check["tipping"] = {k: tipping[k] for k in ("stands", "margin_mm", "needed_mm", "tipping_angle_deg")}
+    inked = prep.get("ink")
+    if inked:
+        report["ink"] = {k: inked[k] for k in ("applied", "skipped", "ink_area_mm2", "pupil_holes_mm", "faces_in",
+                                               "faces_out", "depth_max_mm", "volume_change_mm3", "seconds") if k in inked}
+        if "camera" in inked:
+            report["ink"]["camera_iou"] = inked["camera"]["iou"]
     write_output(mesh, prepped, output)
     emit("check", 100)
     times["check"] = time.monotonic() - began
@@ -536,9 +553,17 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
                         "faces": int(len(mesh.faces)), "closed": True,
                         "size_mm": [round(float(x), 1) for x in mesh.extents]}
     reduce_warning = prep.get("reduce", {}).get("warning")
+    tipping = tipping or {}
+    new, old = tipping.get("plinth_mm", {}), tipping.get("old_plinth_mm", {})
     report["warnings"] = [text for ok, text in (
         (prep.get("ok", False), "the print-ready layer's own checks did not all pass (see prep)"),
         (not reduce_warning, reduce_warning),
+        (not inked or inked.get("applied"), f"the painted lines were not carved: {(inked or {}).get('skipped')}"),
+        (not tipping.get("changed") or not tipping.get("stands"),
+         f"the plinth was rebuilt under the centre of mass so the figure does not tip: {new.get('length')} x "
+         f"{new.get('width')} mm, moved {tipping.get('moved_mm')} mm (it was {old.get('length')} x {old.get('width')} mm)"),
+        (tipping.get("stands", True), f"it may tip over on its plinth: its centre of mass is {tipping.get('margin_mm')} mm "
+         f"inside the plinth's edge, and it needs {tipping.get('needed_mm')} mm"),
         (check.get("fits", True), "it does not fit the bed"),
         (check.get("flat", True), "it does not sit flat"),
         (check.get("overhang_ok", True), "some faces would sag without supports"),

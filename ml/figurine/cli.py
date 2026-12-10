@@ -57,6 +57,11 @@ def _parser() -> argparse.ArgumentParser:
     prep.add_argument("--parts-pieces", type=int, default=4, help="parts mode: most slabs the body is cut into")
     prep.add_argument("--parts-budget", type=float, default=1800.0,
                       help="parts mode: seconds for building and re-building pieces")
+    prep.add_argument("--ink", choices=["off", "engrave"], default="off",
+                      help="engrave: carve the picture's painted lines (eyes, lid lines, mouth) 0.4 mm into the mesh "
+                           "before the face reduction (ink.py); needs --ink-picture")
+    prep.add_argument("--ink-picture", type=Path, default=None,
+                      help="the cut-out picture the mesh was made from (the ink and the camera come from it)")
     prep.add_argument("--out", type=Path, required=True, help="output STL; a 3MF is written next to it")
     return p
 
@@ -139,6 +144,16 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
     mesh, cleaned = pp.load_and_clean(args.input)
     if not (cleaned["watertight"] and cleaned["winding_consistent"]):
         return 2, {"error": "the input is not a closed surface, so it cannot be cut and capped", "input": cleaned}
+    inked = None
+    if args.ink != "off":  # on the mesh as generated, before the face reduction, the plinth and the parts
+        if args.ink_picture is None:
+            return 2, {"error": "--ink engrave needs --ink-picture, the picture the mesh was made from"}
+        from . import ink
+
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        mesh, inked = ink.engrave(mesh, args.ink_picture, up=args.up, front=args.front,
+                                  height_mm=args.height - (args.plinth if args.mode == "plinth" else 0.0),
+                                  ink_map=Path(f"{args.out.with_suffix('')}-ink.png"))
     # before anything else, so the stand-up, the checks and the files all use the mesh that is delivered
     mesh, reduced = pp.reduce_faces(mesh, args.faces)
     if args.mode == "parts" and (args.split is not None or args.decompose or args.orient == "auto"):
@@ -152,6 +167,12 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
                            plinth_margin_mm=args.plinth_margin, front=args.front)
     figure = standing.mesh
     report: dict = {"input": cleaned, "reduce": reduced, "stand_up": standing.info}
+    if inked is not None:
+        report["ink"] = inked
+    if args.mode == "plinth" and not plinth_later:  # it must not tip off its plinth: else the plinth is rebuilt
+        from . import tipping
+
+        figure, report["tipping"] = tipping.steady(figure, args.plinth, args.plinth_margin)
     if args.orient == "auto":
         if args.mode == "plinth":
             return 2, {"error": "--orient auto lays the figure in its best print pose; a plinth needs it upright"}
