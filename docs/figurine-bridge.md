@@ -122,7 +122,7 @@ For a public version, prefer an MIT or Apache stack end to end. Whatever the eng
 
 It writes the mesh to `{output}` (an STL as the print-ready layer made it, or a GLB by glTF's rules: metres, Y up) and a JSON report beside it (`result.json`: the cut-out, the generator's time, the print-ready layer's report, the check and any warnings). It prints only `STEP` lines. When a step fails it exits with 1 (2 when something is not set up) and writes the reason, with the generator's last lines, to its error output, which the bridge prints in its terminal for the owner. A print check that fails (overhangs, say) is a warning in the report, not a failure: the page runs its own checks anyway. A mesh that is not closed is a failure.
 
-**Upright the way the picture shows it.** The plinth never turns the figure on its own: it stands it with the axis named by `GKOD_FIGURINE_UP` pointing up, so set that to the generator's up axis (Hunyuan3D-2: `y`; the TRELLIS.2 wrapper: `z`). `auto` guesses from the shape, which can stand a figure on its back.
+**Upright the way the picture shows it.** The plinth never turns the figure on its own: it stands it with the axis named by `GKOD_FIGURINE_UP` pointing up, so set that to the generator's up axis (Hunyuan3D-2: `y`; the TRELLIS.2 wrapper: `z`). `auto` guesses from the shape, which can stand a figure on its back. `GKOD_FIGURINE_FRONT` names the axis that faces the camera that took the picture; the engine turns the figure about its up axis so that side faces -Y, the front view (`gkod render --view front`; the site's viewer starts from the front right). Hunyuan3D-2's meshes face +Z, which with `UP=y` already faces the front view (`z`, or `keep`); the TRELLIS.2 wrapper's face +X (`x`): without it, the front view sees the figure from behind.
 
 **Lighter meshes.** An image-to-3D model's raw mesh is often a million faces or more (Hunyuan3D-2mini: about 1.1 million, a 55 MB STL), too heavy for the page's viewer and slicer and far finer than a 0.4 mm nozzle prints. Right after cleaning, the print-ready layer brings it down to about `GKOD_FIGURINE_FACES` faces by quadric edge collapse (fast-simplification), which keeps the shape: on a real Hunyuan mesh (1,109,904 faces to 300,000) it took 2.4 s and changed the volume by 0.006%. The base cut, the plinth and every check come after it, so the checks run on the mesh that is delivered. If the result would not be one closed solid, or its volume moved by more than 1%, the reduction is undone, every face is kept and the report warns; the same happens, with a warning, when fast-simplification is not installed.
 
@@ -137,6 +137,7 @@ None of the owner's paths are in the repository: everything comes from these env
 | `GKOD_FIGURINE_MODE` | `plinth` (upright on a 3 mm oval plinth, for display) or `flat` (laid in its best print pose) | `plinth` |
 | `GKOD_FIGURINE_ORIENT` | `auto` or `upright` (flat mode only; a plinth is always upright) | `auto` |
 | `GKOD_FIGURINE_UP` | Which axis of the generator's mesh points up: `auto`, `z`, `-z`, `y`, `-y`, `x`, `-x`. On a plinth it is the way the figure stands | `auto` |
+| `GKOD_FIGURINE_FRONT` | Which axis of the generator's mesh faces the picture's camera: `keep`, or `z`, `-z`, `y`, `-y`, `x`, `-x` square to the up axis. It is turned to face the front view (-Y) | `keep` |
 | `GKOD_FIGURINE_HEIGHT` | Height in mm, the plinth included | `95` |
 | `GKOD_FIGURINE_FACES` | About how many faces the mesh keeps (reduced before the base cut and the checks); `0` keeps every face | `300000` |
 | `GKOD_FIGURINE_EXPECT_S` | Seconds the generator usually takes, for the estimate when it prints no progress | `150` |
@@ -162,6 +163,7 @@ Set up by its own `SETUP.md`, outside this repository. Run its `scripts/gen.py` 
 ```sh
 export GKOD_FIGURINE_GENERATOR="'/path/to/engines/hunyuan-2mini.sh' {image} {mesh}"
 export GKOD_FIGURINE_UP=y               # its meshes have Y up
+export GKOD_FIGURINE_FRONT=z            # and face +Z, which with Y up already faces the front view
 export GKOD_FIGURINE_TIMEOUT=1800       # 900 s can be too short when the GPU is shared (below)
 ```
 
@@ -172,7 +174,7 @@ The wrapper runs `gen.py --model-dir <Hunyuan3D-2mini> --image {image} --out {me
 - `gen.py` stops itself with exit code 3 when free memory falls under `--floor` percent, and exits with 4 when there is too little to start; run directly, either fails the job as `engine-failed`. The wrapper waits until there is room and runs it again with `--resume` from its own checkpoint (at most 3 runs). In the first real job the floor stopped the decode once beside another GPU job, and the wrapper resumed it about 2 minutes later.
 - `gen.py` writes its checkpoints (`*.ckpt.pt`, `*.latents.pt`, `*.gen.json`) next to `{mesh}`, in the job's work folder, so they go with the job.
 - Timings: the first real job through the bridge (a 1932 px JPEG of a clay bird on a sled, cut out by rembg, the GPU shared with a scoring job) took 386 s: cut-out 4 s, diffusion 170 s, decode 129 s, print-ready layer 76 s, check 8 s. With one stop for memory it took about 10 minutes. With the GPU free, 50 steps at octree 384 took 143 s and 2.2 GB of GPU memory.
-- Its raw mesh is about 1.1 million faces (a 55 MB STL). The first job kept that count (a 54 MB STL, laid on the bird's head in flat mode). With the face reduction and the plinth default (the same picture, engine.py run directly, the GPU shared again) the job took 341 s: cut-out 6 s, diffusion 176 s, decode 129 s, print-ready layer 14 s instead of 76 s (the reduction itself 2.4 s), check 2.5 s. The result is a 15 MB STL (298,344 faces with the base and the plinth), 99.7 x 68.4 x 95 mm, the bird upright on its sled on a 68 x 95 mm oval plinth, as the picture shows it. `gkod check`: closed, fits and sits flat pass; overhangs fail (4,398 mm², the biggest area the underside of the sled's seat about 22 mm up), so it prints with supports.
+- Its raw mesh is about 1.1 million faces (a 55 MB STL). The first job kept that count (a 54 MB STL, laid on the bird's head in flat mode). With the face reduction and the plinth default (the same picture, engine.py run directly, the GPU shared again) the job took 341 s: cut-out 6 s, diffusion 176 s, decode 129 s, print-ready layer 14 s instead of 76 s (the reduction itself 2.4 s), check 2.5 s. The result is a 15 MB STL (298,344 faces with the base and the plinth), 99.7 x 68.4 x 95 mm, the bird upright on its sled on a 68 x 95 mm oval plinth, as the picture shows it (the front view matches the picture). `gkod check`: closed, fits and sits flat pass; overhangs fail (4,398 mm², the biggest area the underside of the sled's seat about 22 mm up), so it prints with supports.
 
 ### Generator option 2: TRELLIS.2 (MLX port; MIT weights, preferred for anything public)
 
@@ -181,14 +183,17 @@ Run it through a wrapper script kept beside the Hunyuan one (outside this reposi
 ```sh
 export GKOD_FIGURINE_GENERATOR="'/path/to/engines/trellis2-512.sh' {image} {mesh}"
 export GKOD_FIGURINE_UP=z               # the wrapper writes Z up
-export GKOD_FIGURINE_TIMEOUT=2400       # 10-15 minutes with the GPU shared, plus up to 10 minutes' wait for room
+export GKOD_FIGURINE_FRONT=x            # and the side the picture shows facing +X
+export TRELLIS_EXPECT_S=1300            # the wrapper's time estimate for the shape bar, with the GPU shared
+export GKOD_FIGURINE_TIMEOUT=3000       # the first real job took 24.5 minutes, after up to 10 minutes' wait for room
 ```
 
 - Do not point the engine at TRELLIS.2's own `run_one.sh` with `GKOD_FIGURINE_MESH_EXT=obj`. Its shape-only OBJ is the raw decoder mesh: the shape is good, but its faces are wound both ways and it is not closed (on one bench picture, 4 million faces in 71,000 pieces), so the print-ready layer refuses it ("the input is not a closed surface").
-- The wrapper runs `run_one.sh` for the shape (512 pipeline, 8-bit, MLX cache capped at 256 MB for a shared GPU), then a watertight voxel remesh (512 cells along the longest side), then the bench clean-up (largest piece, holes closed, 300,000 faces, Z up, 95 mm), and writes a closed STL (`GKOD_FIGURINE_MESH_EXT=stl`, the default).
-- It prints its own progress: a `sampling` bar estimated from the time taken (TRELLIS.2 prints none), which becomes the shape step, and a `remesh` bar for the surface step, so `GKOD_FIGURINE_EXPECT_S` is not needed.
+- The wrapper runs `run_one.sh` for the shape (512 pipeline, 8-bit, MLX cache capped at 256 MB for a shared GPU: `TRELLIS_CACHE_LIMIT_MB`, its default), then a watertight voxel remesh (512 cells along the longest side), then the bench clean-up (largest piece, holes closed, 300,000 faces, Z up, facing +X, 95 mm), and writes a closed STL (`GKOD_FIGURINE_MESH_EXT=stl`, the default).
+- It prints its own progress: a `sampling` bar estimated from `TRELLIS_EXPECT_S` (default 720 s; TRELLIS.2 prints none), held at 95% until the shape is written, which becomes the shape step; then a `remesh` bar for the surface step (50% after the remesh, 100% after the clean-up). With the default, the first real job's shape bar sat at 95% for 10 minutes, hence 1300 when the GPU is shared.
 - Like the Hunyuan wrapper, it waits (up to 10 minutes) for 40% free memory and 12 GB of free disk before it starts. `run_one.sh` also refuses while an MLX training job runs, and takes only an RGBA cut-out with real transparency (the engine always gives it one).
-- Not yet run through the engine (10 Dec): on the bench, the 512 shape took about 10 minutes beside another GPU job, with a 6.2 GB peak.
+- First real job (10 Dec, 12:07, the same bird picture, engine.py run directly beside the run 10 scoring job, free memory 45% at the start and never under 19%): 1,465 s: cut-out 7 s, shape 1,293 s, remesh 81 s, the wrapper's clean-up 74 s, GKod's print-ready layer 7 s, check 3 s. The wrapper's mesh came in closed, in one piece and at 300,000 faces, so GKod's reduction had nothing to do. The result is a 15 MB STL (295,654 faces), 109.9 x 66.4 x 95 mm on a 107 x 66 mm oval plinth: the bird upright on its sled, smoother than Hunyuan's. `gkod check`: closed, fits and sits flat pass; overhangs fail (5,078 mm² in 148 areas, the biggest about 1,432 mm² at 25 to 46 mm: the underside of the body above the seat), so it prints with supports.
+- That job ran with the front left as it was: its front view showed the bird from behind (the side view matched the picture). The same mesh made print-ready with `GKOD_FIGURINE_FRONT=x` faces the front view as the picture shows it, as Hunyuan's does, with the same checks.
 - The wrapper's clean-up step uses pymeshlab (GPL-3) in the owner's lab Python, outside this repository. Before any public use, drop it: GKod's own print-ready layer now reduces the faces itself.
 
 ### The cut-out
