@@ -300,6 +300,23 @@ def test_reduce_faces_is_undone_when_it_opens_the_mesh(monkeypatch):
     assert out is m and not info["reduced"] and "not closed" in info["warning"]
 
 
+def test_reduce_faces_tries_a_gentler_pass_before_giving_up(monkeypatch):
+    lib = pytest.importorskip("fast_simplification")
+    real = lib.simplify
+    tried = []
+
+    def leaky_when_hard(points, triangles, **kw):
+        tried.append(kw.get("agg"))
+        p, f = real(points, triangles, **kw)
+        return (p, f[:-1]) if kw.get("agg", 7) >= 7 else (p, f)  # the default pass leaves a hole
+
+    monkeypatch.setattr(lib, "simplify", leaky_when_hard)
+    m = fine_sphere()
+    out, info = pp.reduce_faces(m, 5000)
+    assert tried == [7, 5] and info["reduced"] and info["agg"] == 5 and "warning" not in info
+    assert out is not m and pp.is_closed(out)
+
+
 def lean_of_top(mesh: mo.Mesh, above: float = 0.0) -> np.ndarray:
     """Where the top point is (x, y) from the middle of the figure's lowest few mm."""
     v = mesh.vertices

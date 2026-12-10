@@ -94,6 +94,7 @@ def load_and_clean(source: str | Path | Mesh) -> tuple[Mesh, dict]:
 # About a 15 MB STL. An image-to-3D model's raw mesh is often a million faces or more (a 55 MB STL), too heavy for the
 # web page's viewer and slicer, and far finer than a 0.4 mm nozzle prints.
 FACE_TARGET = 300_000
+AGGRESSIVENESS = (7, 5, 3)  # fast-simplification agg values tried in turn, the library default first
 
 
 def reduce_faces(mesh: Mesh, target: int = FACE_TARGET, max_volume_change: float = 0.01) -> tuple[Mesh, dict]:
@@ -111,22 +112,29 @@ def reduce_faces(mesh: Mesh, target: int = FACE_TARGET, max_volume_change: float
         info["warning"] = "fast-simplification is not installed, so every face was kept"
         return mesh, info
     began = time.monotonic()
-    points, tris = fast_simplification.simplify(mesh.vertices, mesh.faces.astype(np.int32), target_count=int(target))
-    out = weld(np.asarray(points, dtype=np.float64)[np.asarray(tris, dtype=np.int64)])
-    info["seconds"] = round(time.monotonic() - began, 1)
-    change = (out.volume - mesh.volume) / mesh.volume if len(out.faces) and mesh.volume else math.inf
     problem = None
-    if not len(out.faces) or not is_closed(out):
-        problem = "the result was not closed"
-    elif len(np.unique(face_components(out))) != 1:
-        problem = "the result fell into pieces"
-    elif abs(change) > max_volume_change:
-        problem = f"the volume changed by {change:+.1%}"
+    # agg is how hard the collapse pushes; the library's default (7) can leave a few bad edges on a heavy mesh,
+    # so a gentler pass is tried before giving up (the first real multi-view run needed 5).
+    for agg in AGGRESSIVENESS:
+        points, tris = fast_simplification.simplify(mesh.vertices, mesh.faces.astype(np.int32),
+                                                    target_count=int(target), agg=agg)
+        out = weld(np.asarray(points, dtype=np.float64)[np.asarray(tris, dtype=np.int64)])
+        change = (out.volume - mesh.volume) / mesh.volume if len(out.faces) and mesh.volume else math.inf
+        problem = None
+        if not len(out.faces) or not is_closed(out):
+            problem = "the result was not closed"
+        elif len(np.unique(face_components(out))) != 1:
+            problem = "the result fell into pieces"
+        elif abs(change) > max_volume_change:
+            problem = f"the volume changed by {change:+.1%}"
+        if not problem:
+            break
+    info["seconds"] = round(time.monotonic() - began, 1)
     if problem:
         info["warning"] = f"the face reduction was undone ({problem}), so every face was kept"
         return mesh, info
     info.update(reduced=True, faces_after=int(len(out.faces)), volume_change=round(float(change), 6),
-                method="quadric edge collapse (fast-simplification)")
+                method="quadric edge collapse (fast-simplification)", agg=agg)
     return out, info
 
 
