@@ -179,17 +179,17 @@ Its limits are the lab's: only the side the picture shows gets ink; the line bet
 
 ### Will it tip?
 
-On a plinth, the engine checks that the figure stands (`ml/figurine/tipping.py`): the centre of mass of the whole solid, figure and plinth, must lie inside the footprint (the faces that rest on the bed, as in GKod's `bedFaces`) by 3 mm, or by 10 % of the footprint's narrowest width when that is more. The tipping angle is how far it can lean before its centre of mass passes the nearest edge. When the check fails, the oval plinth is rebuilt under the centre of mass: moved and grown as needed, up to 1.6 times its old length and width (or the figure's own shadow plus the plinth margin, when that is more) and never past the bed; the figure itself is not touched, and joins the new plinth as one closed solid as before. `result.json` gets `check.tipping` (`stands`, `margin_mm`, `needed_mm`, `tipping_angle_deg`), the full report under `prep.tipping`, and a warning when the plinth was rebuilt or the figure may still tip.
+On a plinth, the engine checks that the figure stands (`ml/figurine/tipping.py`). The tipping angle is how far it can lean before the centre of mass of the whole solid (figure and plinth) passes the nearest edge of the footprint (the faces that rest on the bed, as in GKod's `bedFaces`). It stands when that centre of mass lies inside the footprint by 3 mm (or by 10 % of the footprint's narrowest width, when that is more) and the tipping angle is at least 10 degrees, so a bump on a shelf does not knock a tall figure over: a centre of mass h mm up needs h x tan(10 degrees) of margin, 9.6 mm for the chameleon's 55 mm. When the check fails, the oval plinth is rebuilt under the centre of mass: moved and grown as needed, up to 1.6 times its old length and width (or the figure's own shadow plus the plinth margin, when that is more) and never past the bed; the figure itself is not touched, and joins the new plinth as one closed solid as before. If the cap stops it short, the report warns that it may tip. `result.json` gets `check.tipping` (`stands`, `margin_mm`, `needed_mm`, `tipping_angle_deg`, `needed_angle_deg`), the full report under `prep.tipping`, and a warning when the plinth was rebuilt or the figure may still tip.
 
 | Plinth output | Margin (needed), mm | Tipping angle | Changed |
 |---|---|---|---|
-| Hunyuan bird on the sled (`figurine-e2e/sled-plinth.stl`) | 32.7 (6.8) | 35.7 degrees | no |
-| TRELLIS.2 bird on the sled (`sled-trellis-x.stl`) | 32.1 (6.6) | 35.3 degrees | no |
-| Hunyuan 2mv Chromi (`sheet-2mv.stl`) | 14.8 (3.8) | 17.6 degrees | no |
-| Hunyuan crayon chameleon, carved (`ink-engine/crayon-ink.stl`) | 6.9 (3.0) | 7.2 degrees | no |
-| The same chameleon with `--plinth-margin 0` | 0.2 (3.0), 0.2 degrees, before | 4.0 degrees after: margin 3.8 mm | moved 2.2 mm, 51.8 x 13.1 to 53.6 x 13.5 mm |
+| Hunyuan bird on the sled (`figurine-e2e/sled-plinth.stl`) | 32.7 (8.0) | 35.7 degrees | no |
+| TRELLIS.2 bird on the sled (`sled-trellis-x.stl`) | 32.1 (8.0) | 35.3 degrees | no |
+| Hunyuan 2mv Chromi (`sheet-2mv.stl`) | 14.8 (8.3) | 17.6 degrees | no |
+| Hunyuan crayon chameleon, carved (`ink-engine/crayon-ink.stl`) | 6.9 (9.6) before, 11.1 (9.6) after | 7.2 before, 11.5 degrees after | yes: moved 3.4 mm, 67.5 x 27.5 to 67.6 x 25.8 mm (the engine now delivers it so, with a warning) |
+| The same chameleon with `--plinth-margin 0` | 0.2 (9.6) before, 12.4 (9.3) after | 0.2 before, 13.2 degrees after | yes: moved 5.9 mm, 51.8 x 13.1 to 61.8 x 27.6 mm |
 
-The print-ready layer's own plinth already reaches 5 mm round the centre of mass, so a real job rarely fails the check; it catches a wide footprint whose 10 % rule asks for more than 5 mm, a smaller `--plinth-margin`, and any later change to the figure. The margin rule lets a tall figure on a narrow plinth pass at a small angle (the chameleon at 7.2 degrees); a minimum tipping angle would be the stricter rule, and is not set.
+The print-ready layer's own plinth already reaches 5 mm round the centre of mass, so the margin rule alone rarely fails; the 10-degree rule is what catches a tall figure on a narrow plinth, as the carved chameleon was (7.2 degrees). The two birds and Chromi stand well past it.
 
 ### Support-free parts
 
