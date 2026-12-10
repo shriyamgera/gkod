@@ -107,7 +107,7 @@ FIGURINE_COMMAND='/path/to/hy3d/.venv/bin/python /path/to/hy3d/gkod_figurine.py 
 | Hunyuan3D-2mini (Tencent) | Yes, MPS fp16 (the 9 Dec trial) | Tencent Hunyuan 3D community licence: not licensed in the EU, UK or South Korea, and its outputs must not be used to train or improve any other AI model. Fine for the owner's own prints; not for a public GKod service. |
 | TRELLIS.2 (Microsoft) | Not the official code (it needs an NVIDIA GPU); a community MLX port runs on Apple chips (reviewed 9 Dec, about 13 GB of disk) | The official code and weights are MIT. Check the port's own licence, and the licences of the official code's GPU dependencies, before relying on it. Preferred for anything public. |
 | Cut-out | | BiRefNet (MIT) or rembg (MIT) with U2-Net (Apache-2.0). Not BRIA RMBG: its weights are non-commercial. |
-| Clean-up | | trimesh (MIT), manifold3d (Apache-2.0). |
+| Clean-up | | GKod's own print-ready layer on numpy and scipy (BSD); the face reduction is fast-simplification (MIT, a wrapper of Fast-Quadric-Mesh-Simplification, MIT). Not pymeshlab (GPL). |
 
 For a public version, prefer an MIT or Apache stack end to end. Whatever the engine, figurine meshes are never GKod training data: the training data comes only from GKod's own seeded generator.
 
@@ -117,10 +117,14 @@ For a public version, prefer an MIT or Apache stack end to end. Whatever the eng
 
 1. **cutout**: keeps a PNG that already has a clear background, or cuts the subject out (below); then crops it and centres it on a clear square 1.15 times its size.
 2. **shape** and **surface**: runs the owner's generator command and turns its progress bars into `STEP` lines (a bar named like "diffusion" is the shape; one named like "decode", "volume" or "mesh" is the surface). A generator that prints no progress gets an estimate from the time taken, which stops at 90%.
-3. **cleanup**: the print-ready layer (`ml/figurine/cli.py prep`): keeps the largest piece, scales it to the height, cuts a flat base, then turns it to the steady pose with the least overhang (`--orient auto`), or stands it upright on a plinth.
+3. **cleanup**: the print-ready layer (`ml/figurine/cli.py prep`): keeps the largest piece and brings it down to about 300,000 faces (below), then scales it to the height, cuts a flat base and stands it upright on a 3 mm oval plinth, the way the picture shows it (the default, for display). With `GKOD_FIGURINE_MODE=flat` it turns it instead to the steady pose with the least overhang (`--orient auto`): fewer supports, but it may lie on its head (the first real job laid the bird on its head with the sled in the air).
 4. **check**: GKod's own checks (closed, fits the bed, sits flat, overhangs), through Node as `gkod check` runs them.
 
 It writes the mesh to `{output}` (an STL as the print-ready layer made it, or a GLB by glTF's rules: metres, Y up) and a JSON report beside it (`result.json`: the cut-out, the generator's time, the print-ready layer's report, the check and any warnings). It prints only `STEP` lines. When a step fails it exits with 1 (2 when something is not set up) and writes the reason, with the generator's last lines, to its error output, which the bridge prints in its terminal for the owner. A print check that fails (overhangs, say) is a warning in the report, not a failure: the page runs its own checks anyway. A mesh that is not closed is a failure.
+
+**Upright the way the picture shows it.** The plinth never turns the figure on its own: it stands it with the axis named by `GKOD_FIGURINE_UP` pointing up, so set that to the generator's up axis (Hunyuan3D-2: `y`; the TRELLIS.2 wrapper: `z`). `auto` guesses from the shape, which can stand a figure on its back.
+
+**Lighter meshes.** An image-to-3D model's raw mesh is often a million faces or more (Hunyuan3D-2mini: about 1.1 million, a 55 MB STL), too heavy for the page's viewer and slicer and far finer than a 0.4 mm nozzle prints. Right after cleaning, the print-ready layer brings it down to about `GKOD_FIGURINE_FACES` faces by quadric edge collapse (fast-simplification), which keeps the shape: on a real Hunyuan mesh (1,109,904 faces to 300,000) it took 2.4 s and changed the volume by 0.006%. The base cut, the plinth and every check come after it, so the checks run on the mesh that is delivered. If the result would not be one closed solid, or its volume moved by more than 1%, the reduction is undone, every face is kept and the report warns; the same happens, with a warning, when fast-simplification is not installed.
 
 None of the owner's paths are in the repository: everything comes from these environment variables, set in the shell that starts the bridge.
 
@@ -130,14 +134,15 @@ None of the owner's paths are in the repository: everything comes from these env
 | `GKOD_FIGURINE_GENERATOR` | The image-to-3D command, with `{image}` (the cut-out PNG) and `{mesh}` (where it writes the mesh); `{workdir}` may be used too | none: the engine exits with 2 |
 | `GKOD_FIGURINE_MESH_EXT` | The file type the generator writes: `stl`, `obj` or `3mf` | `stl` |
 | `GKOD_FIGURINE_CUTOUT` | A cut-out command with `{image}` and `{cutout}`, for pictures without a clear background | rembg in the engine's own Python, if it is there |
-| `GKOD_FIGURINE_MODE` | `flat` (laid in its best print pose) or `plinth` (upright on a 3 mm oval plinth) | `flat` |
+| `GKOD_FIGURINE_MODE` | `plinth` (upright on a 3 mm oval plinth, for display) or `flat` (laid in its best print pose) | `plinth` |
 | `GKOD_FIGURINE_ORIENT` | `auto` or `upright` (flat mode only; a plinth is always upright) | `auto` |
-| `GKOD_FIGURINE_UP` | Which axis of the generator's mesh points up: `auto`, `z`, `-z`, `y`, `-y`, `x`, `-x` | `auto` |
+| `GKOD_FIGURINE_UP` | Which axis of the generator's mesh points up: `auto`, `z`, `-z`, `y`, `-y`, `x`, `-x`. On a plinth it is the way the figure stands | `auto` |
 | `GKOD_FIGURINE_HEIGHT` | Height in mm, the plinth included | `95` |
+| `GKOD_FIGURINE_FACES` | About how many faces the mesh keeps (reduced before the base cut and the checks); `0` keeps every face | `300000` |
 | `GKOD_FIGURINE_EXPECT_S` | Seconds the generator usually takes, for the estimate when it prints no progress | `150` |
 | `GKOD_FIGURINE_TIMEOUT`, `GKOD_FIGURINE_MAX_MB` | The bridge's time limit and memory guard for the whole job (see Limits) | 900 s, 10240 MB |
 
-`--mode`, `--orient` and `--height` on the engine's command line override the variables of the same name.
+`--mode`, `--orient`, `--height` and `--faces` on the engine's command line override the variables of the same name.
 
 ### The engine command
 
@@ -148,7 +153,7 @@ GKOD="/path/to/gkod"     # this checkout
 export FIGURINE_COMMAND="'$GKOD/ml/.venv/bin/python' '$GKOD/ml/figurine/engine.py' --input {input} --output {output} --workdir {workdir}"
 ```
 
-The ml virtualenv already has what the engine needs (numpy, scipy, Pillow); the check step also needs Node 22.18 or later on the `PATH` (without it the report says the check was skipped).
+The ml virtualenv already has what the engine needs (numpy, scipy, Pillow, and fast-simplification for the face reduction, all pinned in `ml/requirements.txt`); the check step also needs Node 22.18 or later on the `PATH` (without it the report says the check was skipped).
 
 ### Generator option 1: Hunyuan3D-2mini (owner-only)
 
@@ -167,7 +172,7 @@ The wrapper runs `gen.py --model-dir <Hunyuan3D-2mini> --image {image} --out {me
 - `gen.py` stops itself with exit code 3 when free memory falls under `--floor` percent, and exits with 4 when there is too little to start; run directly, either fails the job as `engine-failed`. The wrapper waits until there is room and runs it again with `--resume` from its own checkpoint (at most 3 runs). In the first real job the floor stopped the decode once beside another GPU job, and the wrapper resumed it about 2 minutes later.
 - `gen.py` writes its checkpoints (`*.ckpt.pt`, `*.latents.pt`, `*.gen.json`) next to `{mesh}`, in the job's work folder, so they go with the job.
 - Timings: the first real job through the bridge (a 1932 px JPEG of a clay bird on a sled, cut out by rembg, the GPU shared with a scoring job) took 386 s: cut-out 4 s, diffusion 170 s, decode 129 s, print-ready layer 76 s, check 8 s. With one stop for memory it took about 10 minutes. With the GPU free, 50 steps at octree 384 took 143 s and 2.2 GB of GPU memory.
-- Its raw mesh is about 1.1 million faces (a 55 MB STL), not 300,000. The print-ready layer keeps that count (the result was a 54 MB STL) and took 76 s and about 1.1 GB on it.
+- Its raw mesh is about 1.1 million faces (a 55 MB STL). The first job kept that count (a 54 MB STL, laid on the bird's head in flat mode). With the face reduction and the plinth default (the same picture, engine.py run directly, the GPU shared again) the job took 341 s: cut-out 6 s, diffusion 176 s, decode 129 s, print-ready layer 14 s instead of 76 s (the reduction itself 2.4 s), check 2.5 s. The result is a 15 MB STL (298,344 faces with the base and the plinth), 99.7 x 68.4 x 95 mm, the bird upright on its sled on a 68 x 95 mm oval plinth, as the picture shows it. `gkod check`: closed, fits and sits flat pass; overhangs fail (4,398 mm², the biggest area the underside of the sled's seat about 22 mm up), so it prints with supports.
 
 ### Generator option 2: TRELLIS.2 (MLX port; MIT weights, preferred for anything public)
 
