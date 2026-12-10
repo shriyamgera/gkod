@@ -77,7 +77,7 @@ The job does not depend on the page staying open (unlike `/run`): a figurine tak
 
 - One figurine job at a time; a second gets 409. It has its own slot apart from `/run`, because a Claude Code job runs its model in the cloud and barely loads the Mac, while a figurine job is heavy.
 - Picture: JPEG or PNG, at most 4 MB, each side 64 to 4096 px (read from the file header, so a tiny file that claims a huge picture is refused before the engine sees it).
-- Time: `GKOD_FIGURINE_TIMEOUT` seconds, default 900 (15 minutes). The 9 Dec trial of Hunyuan3D-2mini made one figurine in about 2.5 minutes on the M4.
+- Time: `GKOD_FIGURINE_TIMEOUT` seconds, default 900 (15 minutes). The 9 Dec trial of Hunyuan3D-2mini made one figurine in about 2.5 minutes on the M4; the first real job through the bridge, with the GPU shared, took 6.5 minutes, or about 10 with one stop for memory, so raise it when the GPU is shared.
 - Memory guard: every second the bridge adds up the resident memory of the engine's whole process group (`ps`); over `GKOD_FIGURINE_MAX_MB` (default 10240, for a 16 GB Mac) the group is stopped and the job fails with `out-of-memory`. On Apple chips some memory the GPU uses may not show up there, so this is a backstop, not an exact limit.
 - Stopping (cancel, timeout, memory, bridge shutdown) sends SIGTERM to the whole process group, then SIGKILL after 3 seconds, as for `/run`.
 - Result file: at most 256 MB.
@@ -152,21 +152,22 @@ The ml virtualenv already has what the engine needs (numpy, scipy, Pillow); the 
 
 ### Generator option 1: Hunyuan3D-2mini (owner-only)
 
-Set up by its own `SETUP.md`, outside this repository. Its `scripts/gen.py` takes:
+Set up by its own `SETUP.md`, outside this repository. Run its `scripts/gen.py` through a small wrapper script kept beside it (also outside this repository) that takes `{image}` and `{mesh}`:
 
 ```sh
-HY="/path/to/hunyuan"    # its code, venv and weights
-export GKOD_FIGURINE_GENERATOR="'$HY/venv/bin/python' '$HY/scripts/gen.py' --model-dir '$HY/models/tencent/Hunyuan3D-2mini/hunyuan3d-dit-v2-mini' --image {image} --out {mesh} --steps 50 --octree 384 --floor 20 --stream-dit --q32"
+export GKOD_FIGURINE_GENERATOR="'/path/to/engines/hunyuan-2mini.sh' {image} {mesh}"
 export GKOD_FIGURINE_UP=y               # its meshes have Y up
-export GKOD_FIGURINE_EXPECT_S=180
-export DYLD_LIBRARY_PATH=/opt/homebrew/opt/expat/lib   # its Homebrew Python needs this (pyexpat)
+export GKOD_FIGURINE_TIMEOUT=1800       # 900 s can be too short when the GPU is shared (below)
 ```
 
-- Its `diffusion` bar becomes the shape step and its `decode r…` bars the surface step.
-- It writes its checkpoints (`*.ckpt.pt`, `*.latents.pt`, `*.gen.json`) next to `{mesh}`, in the job's work folder, so they go with the job.
-- It stops itself with exit code 3 when free memory falls under `--floor` percent, and exits with 4 when there is too little to start. The job then fails as `engine-failed`; the bridge's terminal says which.
-- The 10 Dec smoke test (20 steps, octree 256) took 121 s with a training job sharing the GPU. With the GPU free, 50 steps at octree 384 took 143 s and 2.2 GB of GPU memory.
-- The print-ready layer took about 20 s and 0.5 GB (plus Node for the overhang check) on a made-up 300,000-face figure, the size of a Hunyuan mesh.
+The wrapper runs `gen.py --model-dir <Hunyuan3D-2mini> --image {image} --out {mesh} --steps 50 --octree 384 --chunks 8000 --q32 --stream-dit --floor 20 --resume`, and the first real job (10 Dec) showed why each of these is needed:
+
+- It sets `DYLD_LIBRARY_PATH=/opt/homebrew/opt/expat/lib` itself (its Homebrew Python needs it for pyexpat). macOS drops `DYLD_*` variables when a protected program such as `/bin/bash` starts, so a value set only in the bridge's shell does not reach a Python started from a script.
+- It passes `gen.py`'s `diffusion` bar on (the shape step; one tick per step, and real, since each step saves a checkpoint) but not its `decode r…` bars. On MPS the decoder only queues its work, so those bars all reach 100% within a second of the decode starting, and the real decode (about 2 minutes) comes after: passed on as they are, the page showed the surface step at 100% for the whole decode. Instead it turns `gen.py`'s decode log lines (`[dbg] coarse logits`, `[dbg] level r193`, `[dbg] level r385`, `[dbg] filled`, `[mem] decoded`) into a `decode: N%|` bar, which becomes the surface step.
+- `gen.py` stops itself with exit code 3 when free memory falls under `--floor` percent, and exits with 4 when there is too little to start; run directly, either fails the job as `engine-failed`. The wrapper waits until there is room and runs it again with `--resume` from its own checkpoint (at most 3 runs). In the first real job the floor stopped the decode once beside another GPU job, and the wrapper resumed it about 2 minutes later.
+- `gen.py` writes its checkpoints (`*.ckpt.pt`, `*.latents.pt`, `*.gen.json`) next to `{mesh}`, in the job's work folder, so they go with the job.
+- Timings: the first real job through the bridge (a 1932 px JPEG of a clay bird on a sled, cut out by rembg, the GPU shared with a scoring job) took 386 s: cut-out 4 s, diffusion 170 s, decode 129 s, print-ready layer 76 s, check 8 s. With one stop for memory it took about 10 minutes. With the GPU free, 50 steps at octree 384 took 143 s and 2.2 GB of GPU memory.
+- Its raw mesh is about 1.1 million faces (a 55 MB STL), not 300,000. The print-ready layer keeps that count (the result was a 54 MB STL) and took 76 s and about 1.1 GB on it.
 
 ### Generator option 2: TRELLIS.2 (MLX port; MIT weights, preferred for anything public)
 
