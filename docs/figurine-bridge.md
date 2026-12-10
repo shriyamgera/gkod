@@ -176,15 +176,20 @@ The wrapper runs `gen.py --model-dir <Hunyuan3D-2mini> --image {image} --out {me
 
 ### Generator option 2: TRELLIS.2 (MLX port; MIT weights, preferred for anything public)
 
+Run it through a wrapper script kept beside the Hunyuan one (outside this repository) that takes `{image}` and `{mesh}`:
+
 ```sh
-export GKOD_FIGURINE_GENERATOR="'/path/to/trellis2/run_one.sh' {image} {mesh}"
-export GKOD_FIGURINE_MESH_EXT=obj       # run_one.sh writes the shape-only mesh as OBJ
-export GKOD_FIGURINE_EXPECT_S=150
+export GKOD_FIGURINE_GENERATOR="'/path/to/engines/trellis2-512.sh' {image} {mesh}"
+export GKOD_FIGURINE_UP=z               # the wrapper writes Z up
+export GKOD_FIGURINE_TIMEOUT=2400       # 10-15 minutes with the GPU shared, plus up to 10 minutes' wait for room
 ```
 
-- `run_one.sh` refuses to start while an MLX training job runs or when free memory is under 40%, and takes only an RGBA cut-out with real transparency. The engine always gives it one.
-- It prints no progress, so the page sees the estimate.
-- Leave `GKOD_FIGURINE_UP=auto` until a first real run shows which way up its meshes come out.
+- Do not point the engine at TRELLIS.2's own `run_one.sh` with `GKOD_FIGURINE_MESH_EXT=obj`. Its shape-only OBJ is the raw decoder mesh: the shape is good, but its faces are wound both ways and it is not closed (on one bench picture, 4 million faces in 71,000 pieces), so the print-ready layer refuses it ("the input is not a closed surface").
+- The wrapper runs `run_one.sh` for the shape (512 pipeline, 8-bit, MLX cache capped at 256 MB for a shared GPU), then a watertight voxel remesh (512 cells along the longest side), then the bench clean-up (largest piece, holes closed, 300,000 faces, Z up, 95 mm), and writes a closed STL (`GKOD_FIGURINE_MESH_EXT=stl`, the default).
+- It prints its own progress: a `sampling` bar estimated from the time taken (TRELLIS.2 prints none), which becomes the shape step, and a `remesh` bar for the surface step, so `GKOD_FIGURINE_EXPECT_S` is not needed.
+- Like the Hunyuan wrapper, it waits (up to 10 minutes) for 40% free memory and 12 GB of free disk before it starts. `run_one.sh` also refuses while an MLX training job runs, and takes only an RGBA cut-out with real transparency (the engine always gives it one).
+- Not yet run through the engine (10 Dec): on the bench, the 512 shape took about 10 minutes beside another GPU job, with a 6.2 GB peak.
+- The wrapper's clean-up step uses pymeshlab (GPL-3) in the owner's lab Python, outside this repository. Before any public use, drop it: GKod's own print-ready layer now reduces the faces itself.
 
 ### The cut-out
 
