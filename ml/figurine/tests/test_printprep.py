@@ -298,3 +298,25 @@ def test_reduce_faces_is_undone_when_it_opens_the_mesh(monkeypatch):
     m = fine_sphere()
     out, info = pp.reduce_faces(m, 5000)
     assert out is m and not info["reduced"] and "not closed" in info["warning"]
+
+
+def lean_of_top(mesh: mo.Mesh, above: float = 0.0) -> np.ndarray:
+    """Where the top point is (x, y) from the middle of the figure's lowest few mm."""
+    v = mesh.vertices
+    low = v[(v[:, 2] > above + 0.05) & (v[:, 2] < above + 3.0)]
+    return v[np.argmax(v[:, 2]), :2] - low[:, :2].mean(0)
+
+
+def test_stand_up_turns_the_front_axis_to_the_front_view():
+    # a capsule whose top leans towards +x, as if +x faced the picture's camera
+    shape = leaning(mo.capsule(5, 30), 0.3)
+    kept = lean_of_top(pp.stand_up(shape, 50, mode="flat", up="z").mesh)
+    assert kept[0] > 10 and abs(kept[1]) < 0.5
+    turned = pp.stand_up(shape, 50, mode="flat", up="z", front="x")
+    lean = lean_of_top(turned.mesh)
+    assert lean[1] < -10 and abs(lean[0]) < 0.5  # now it leans towards -y: the front view's side
+    assert turned.info["front"] == "x" and turned.info["closed"]
+    # -y already faces the front view, so nothing turns
+    assert lean_of_top(pp.stand_up(shape, 50, mode="flat", up="z", front="-y").mesh) == pytest.approx(kept, abs=1e-6)
+    with pytest.raises(ValueError, match="square to the up axis"):
+        pp.stand_up(shape, 50, up="z", front="-z")

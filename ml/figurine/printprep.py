@@ -337,13 +337,25 @@ def stand_up(
     plinth_margin_mm: float = 5.0,
     max_tilt_deg: float = 40.0,
     plinth_shape: str = "oval",
+    front: str | None = None,
 ) -> Standing:
-    """Upright, height_mm tall in all (the plinth included), lowest face flat at z = 0, footprint centred on x = y = 0."""
+    """Upright, height_mm tall in all (the plinth included), lowest face flat at z = 0, footprint centred on x = y = 0.
+    front: the input's axis that faces the camera that took the picture; it is turned about the up axis to face -Y,
+    the side the front view (and the site's viewer, from the front right) looks at. None leaves the turn as it is."""
     if mode not in ("flat", "tilt", "plinth"):
         raise ValueError(f"mode must be flat, tilt or plinth, not {mode!r}")
     up_axis = find_up(mesh) if up == "auto" else up
-    m = mesh.transformed(rotation_between(AXES[up_axis], (0, 0, 1)))
+    turn = rotation_between(AXES[up_axis], (0, 0, 1))
     info: dict = {"mode": mode, "up": up_axis}
+    if front is not None:
+        facing = turn @ np.asarray(AXES[front], float)
+        if abs(facing[2]) > 0.5:
+            raise ValueError(f"the front axis ({front}) must be square to the up axis ({up_axis})")
+        a = -math.pi / 2 - math.atan2(facing[1], facing[0])  # about z, from where it faces now to -y
+        c, s = math.cos(a), math.sin(a)
+        turn = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]) @ turn
+        info["front"] = front
+    m = mesh.transformed(turn)
     if mode == "tilt":
         R, tilt = tilt_rotation(m, max_tilt_deg)
         m = m.transformed(R)

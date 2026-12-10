@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 from .. import cutout
 from .. import meshops as mo
 from ..engine import Progress, write_glb
-from .test_printprep import fine_sphere, snowman
+from .test_printprep import fine_sphere, lean_of_top, leaning, snowman
 
 HERE = Path(__file__).resolve().parent
 ENGINE = HERE.parent / "engine.py"
@@ -88,6 +88,7 @@ def test_picture_to_closed_mesh_and_report(tmp_path):
     # by default it stands upright on a plinth, for display: the Y-up mesh turned Z up, never laid down
     assert report["settings"]["mode"] == "plinth" and report["settings"]["orient"] == "upright"
     assert report["prep"]["stand_up"]["mode"] == "plinth" and report["prep"]["stand_up"]["up"] == "y"
+    assert report["settings"]["front"] == "keep" and "front" not in report["prep"]["stand_up"]
     assert "orient" not in report["prep"] and report["prep"]["stand_up"]["plinth_mm"]["thickness"] == 3.0
     assert com_height(mesh) < 0.45
     # a light mesh is kept as it is
@@ -119,6 +120,17 @@ def test_the_plinth_stands_it_the_way_the_up_axis_says(tmp_path):
     report = json.loads(out.with_suffix(".json").read_text())
     assert report["prep"]["stand_up"]["up"] == "-y"
     assert com_height(mo.weld(mo.read_triangles(out))) > 0.5
+
+
+def test_the_front_axis_is_turned_to_face_the_front_view(tmp_path):
+    # the generator's mesh is Y up with its top leaning towards +x, the side the picture shows (as the TRELLIS.2
+    # wrapper writes it, facing +x); the plinth turns that side to -y, which the front view and the site's viewer face
+    done, out = run_engine(tmp_path, env={"GKOD_FIGURINE_FRONT": "x"}, shape=leaning(mo.capsule(5, 30), 0.3))
+    assert done.returncode == 0, done.stderr
+    report = json.loads(out.with_suffix(".json").read_text())
+    assert report["settings"]["front"] == "x" and report["prep"]["stand_up"]["front"] == "x"
+    lean = lean_of_top(mo.weld(mo.read_triangles(out)), above=3.0)  # above the 3 mm plinth
+    assert lean[1] < -10 and abs(lean[0]) < 0.5
 
 
 def test_flat_mode_still_lays_it_in_its_best_print_pose(tmp_path):
@@ -209,6 +221,10 @@ def test_settings_that_are_missing_or_wrong(tmp_path):
     assert done.returncode == 2 and "{mesh}" in done.stderr
     done, _ = run_engine(tmp_path, env={"GKOD_FIGURINE_MODE": "tilt"})
     assert done.returncode == 2 and "GKOD_FIGURINE_MODE" in done.stderr
+    done, _ = run_engine(tmp_path, env={"GKOD_FIGURINE_FRONT": "-y"})  # the up axis is y
+    assert done.returncode == 2 and "square to GKOD_FIGURINE_UP" in done.stderr
+    done, _ = run_engine(tmp_path, env={"GKOD_FIGURINE_FRONT": "sideways"})
+    assert done.returncode == 2 and "GKOD_FIGURINE_FRONT" in done.stderr
     for faces in ("lots", "-5", "1.5"):
         done, _ = run_engine(tmp_path, env={"GKOD_FIGURINE_FACES": faces})
         assert done.returncode == 2 and "GKOD_FIGURINE_FACES" in done.stderr and done.stdout == ""

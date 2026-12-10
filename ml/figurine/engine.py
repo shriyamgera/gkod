@@ -9,7 +9,8 @@ The steps, each announced on standard output as `STEP <name> <pct>` for the brid
   shape    the owner's image-to-3D generator (GKOD_FIGURINE_GENERATOR); its progress bars become STEP lines
   surface  the generator's surface extraction (its decoding), then its mesh is read
   cleanup  the print-ready layer (cli.prep): largest piece, about 300,000 faces, scaled and stood upright on an oval
-           plinth the way the picture shows it (GKOD_FIGURINE_UP says which way is up), or laid in its best print pose
+           plinth the way the picture shows it (GKOD_FIGURINE_UP says which way is up, GKOD_FIGURINE_FRONT which side
+           faces the front view), or laid in its best print pose
   check    GKod's own checks: closed, fits the bed, sits flat, overhangs
 
 The mesh goes to --output (STL, or GLB by the extension) and a JSON report beside it (the same name, .json).
@@ -59,12 +60,13 @@ ENV = {
     "mode": "GKOD_FIGURINE_MODE",  # plinth (default: upright on an oval plinth, for display) or flat
     "orient": "GKOD_FIGURINE_ORIENT",  # auto (default; flat mode only: its best print pose) or upright
     "up": "GKOD_FIGURINE_UP",  # which axis of the generator's mesh points up: auto (default), z, -z, y, -y, x, -x
+    "front": "GKOD_FIGURINE_FRONT",  # the axis facing the picture's camera, turned to face the front view; keep (default)
     "height": "GKOD_FIGURINE_HEIGHT",  # mm, default 95
     "faces": "GKOD_FIGURINE_FACES",  # about how many faces the mesh keeps, default 300000; 0 keeps every face
     "expect_s": "GKOD_FIGURINE_EXPECT_S",  # seconds the generator usually takes, for a progress estimate; default 150
 }
-DEFAULTS = {"mesh_ext": "stl", "mode": "plinth", "orient": "auto", "up": "auto", "height": 95.0, "expect_s": 150.0,
-            "faces": pp.FACE_TARGET}
+DEFAULTS = {"mesh_ext": "stl", "mode": "plinth", "orient": "auto", "up": "auto", "front": "keep", "height": 95.0,
+            "expect_s": 150.0, "faces": pp.FACE_TARGET}
 MESH_TYPES = ("stl", "obj", "3mf")
 GENERATOR_FIELDS = re.compile(r"\{(image|mesh|workdir)\}")
 CUTOUT_FIELDS = re.compile(r"\{(image|cutout)\}")
@@ -372,6 +374,7 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     mode = setting("mode", args.mode)
     orient = setting("orient", args.orient)
     up = setting("up")
+    front = setting("front")
     height = setting("height", args.height)
     faces = setting("faces", args.faces)
     mesh_ext = setting("mesh_ext").lower().lstrip(".")
@@ -384,14 +387,18 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
         raise StepFailed(f"{ENV['orient']} must be auto or upright, not {orient!r}.", 2)
     if up not in ("auto", *pp.AXES):
         raise StepFailed(f"{ENV['up']} must be auto or one of {', '.join(pp.AXES)}, not {up!r}.", 2)
+    if front not in ("keep", *pp.AXES):
+        raise StepFailed(f"{ENV['front']} must be keep or one of {', '.join(pp.AXES)}, not {front!r}.", 2)
+    if front != "keep" and up != "auto" and front.lstrip("-") == up.lstrip("-"):
+        raise StepFailed(f"{ENV['front']} ({front}) must be square to {ENV['up']} ({up}).", 2)
     if mesh_ext not in MESH_TYPES:
         raise StepFailed(f"{ENV['mesh_ext']} must be one of {', '.join(MESH_TYPES)}, not {mesh_ext!r}.", 2)
     # checked before the slow steps start
     generator = command_words(os.environ.get(ENV["generator"]), ENV["generator"], GENERATOR_FIELDS, ("image", "mesh"))
     times: dict[str, float] = {}
-    report: dict = {"engine": "GKod figurine engine", "settings": {"mode": mode, "orient": orient if mode == "flat" else "upright",
-                                                                   "up": up, "height_mm": height, "faces": faces,
-                                                                   "mesh_type": mesh_ext}}
+    settings = {"mode": mode, "orient": orient if mode == "flat" else "upright", "up": up, "front": front,
+                "height_mm": height, "faces": faces, "mesh_type": mesh_ext}
+    report: dict = {"engine": "GKod figurine engine", "settings": settings}
 
     began = time.monotonic()
     emit("cutout", 0)
@@ -409,6 +416,8 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     prepped = workdir / "print" / "figurine.stl"
     argv = ["prep", str(raw), "--height", f"{height:g}", "--mode", mode, f"--up={up}", "--faces", str(faces),
             "--out", str(prepped)]
+    if front != "keep":
+        argv.append(f"--front={front}")
     if mode == "flat" and orient == "auto":
         argv += ["--orient", "auto"]
     try:

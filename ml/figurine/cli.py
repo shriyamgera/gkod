@@ -29,6 +29,8 @@ def _parser() -> argparse.ArgumentParser:
     prep.add_argument("--height", type=float, required=True, help="total height in mm, the plinth included")
     prep.add_argument("--mode", choices=["flat", "tilt", "plinth"], default="flat")
     prep.add_argument("--up", choices=["auto", *pp.AXES], default="auto", help="which axis of the input points up")
+    prep.add_argument("--front", choices=list(pp.AXES), default=None,
+                      help="which axis of the input faces the picture's camera; turned to face the front view (-y)")
     prep.add_argument("--faces", type=int, default=pp.FACE_TARGET,
                       help=f"first reduce it to about this many faces, the shape kept (default {pp.FACE_TARGET}; 0 keeps every face)")
     prep.add_argument("--base", type=float, default=None, help="how deep to cut the bottom flat, mm (default: found)")
@@ -104,7 +106,7 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
     standing = pp.stand_up(mesh, args.height - (args.plinth - trim if plinth_later else 0.0),
                            mode="flat" if plinth_later else args.mode, up=args.up, base_mm=args.base,
                            plinth_mm=args.plinth, max_tilt_deg=args.max_tilt, plinth_shape=args.plinth_shape,
-                           plinth_margin_mm=args.plinth_margin)
+                           plinth_margin_mm=args.plinth_margin, front=args.front)
     figure = standing.mesh
     report: dict = {"input": cleaned, "reduce": reduced, "stand_up": standing.info}
     if args.orient == "auto":
