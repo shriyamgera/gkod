@@ -14,7 +14,8 @@ The steps, each announced on standard output as `STEP <name> <pct>` for the brid
   cleanup  the print-ready layer (cli.prep): largest piece, about 300,000 faces, scaled and stood upright on an oval
            plinth the way the picture shows it (GKOD_FIGURINE_UP says which way is up, GKOD_FIGURINE_FRONT which side
            faces the front view), or laid in its best print pose, or (parts) cut into pieces that each print with no
-           supports, laid out on one plate
+           supports, laid out on one plate, its seams kept off the face (the front quarter of the head, by
+           GKOD_FIGURINE_FRONT, or GKOD_FIGURINE_FACE_BOX)
   check    GKod's own checks: closed, fits the bed, sits flat, overhangs
 
 The mesh goes to --output (STL, or GLB by the extension) and a JSON report beside it (the same name, .json; its
@@ -72,6 +73,9 @@ ENV = {
     "height": "GKOD_FIGURINE_HEIGHT",  # mm, default 95
     "faces": "GKOD_FIGURINE_FACES",  # about how many faces the mesh keeps, default 300000; 0 keeps every face
     "expect_s": "GKOD_FIGURINE_EXPECT_S",  # seconds the generator usually takes, for a progress estimate; default 150
+    # parts mode: where the face is, x0,y0,z0,x1,y1,z1 mm in the upright figure (front facing -y), kept clear of seams;
+    # default: the front quarter of the head
+    "face_box": "GKOD_FIGURINE_FACE_BOX",
 }
 DEFAULTS = {"mesh_ext": "stl", "mode": "plinth", "orient": "auto", "up": "auto", "front": "keep", "height": 95.0,
             "expect_s": 150.0, "faces": pp.FACE_TARGET}
@@ -456,6 +460,11 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
         raise StepFailed(f"{ENV['front']} ({front}) must be square to {ENV['up']} ({up}).", 2)
     if mesh_ext not in MESH_TYPES:
         raise StepFailed(f"{ENV['mesh_ext']} must be one of {', '.join(MESH_TYPES)}, not {mesh_ext!r}.", 2)
+    face_box = setting("face_box")
+    try:
+        cli.face_box(face_box)
+    except ValueError as e:
+        raise StepFailed(f"{ENV['face_box']}: {e}".replace("--face-box ", ""), 2) from None
     # checked before the slow steps start. One picture goes to the single-picture generator, as it always has; only
     # real extra views switch to the multi-view one (renders of a first guess were tried and made it worse)
     views = parse_views(args.views)
@@ -466,6 +475,8 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     times: dict[str, float] = {}
     settings = {"mode": mode, "orient": orient if mode == "flat" else "upright", "up": up, "front": front,
                 "height_mm": height, "faces": faces, "mesh_type": mesh_ext}
+    if mode == "parts":
+        settings["face_box"] = face_box
     report: dict = {"engine": "GKod figurine engine", "settings": settings,
                     "views": {"used": ["front", *views], "generator": ENV["generator_mv" if views else "generator"]}}
 
@@ -498,6 +509,8 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
         argv.append(f"--front={front}")
     if mode == "flat" and orient == "auto":
         argv += ["--orient", "auto"]
+    if mode == "parts" and face_box:
+        argv += ["--face-box", face_box]
     try:
         code, prep = cli.prep(cli._parser().parse_args(argv))
     except (ValueError, OSError, RuntimeError) as e:
@@ -508,8 +521,12 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     if mode == "parts":  # the plate is the output; the pieces, how each prints and whether GKod's check passes it
         made = prep.get("parts_mode", {})
         report["parts"] = [{"name": e["name"], "pose": e.get("pose"), "size_mm": e.get("size_mm"),
-                            "passes": bool((e.get("check") or {}).get("overhang_ok", False) and e.get("closed"))}
+                            "passes": bool((e.get("check") or {}).get("overhang_ok", False) and e.get("closed")),
+                            "keel_mm3": e.get("keel_mm3", 0.0), "keel_flag": bool(e.get("keel_flag", False))}
                            for e in made.get("parts", [])]
+        plan = made.get("plan", {})
+        report["parts_plan"] = {"cuts": plan.get("cuts", []), "seams_through_face": plan.get("seams_through_face", 0),
+                                "face": plan.get("face")}
     emit("cleanup", 100)
     times["cleanup"] = time.monotonic() - began
 

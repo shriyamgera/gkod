@@ -6,7 +6,8 @@
 First brings the mesh down to about 300,000 faces (--faces; 0 keeps every face), so every later step and check runs
 on the mesh that is delivered. Writes out.stl and out.3mf (with --split: both parts side by side, plus out-lower.stl and out-upper.stl) and prints a
 JSON report: what was cleaned, how it was stood up, stability, overhangs by height and whether it fits the bed.
---mode parts cuts the upright figure into pieces that each print with no supports (parts.py): out.stl is the plate
+--mode parts cuts the upright figure into pieces that each print with no supports (parts.py; --face-box keeps seams off
+a given box instead of the front quarter of the head): out.stl is the plate
 with every piece on it, out.3mf the same pieces by name, out-<piece>.stl each piece as printed, out-assembled.stl and
 out-exploded.stl the figure put together (the second with its cuts opened, to see the seams); the report lists the
 pieces, their joints and GKod's check on each, and what still sags.
@@ -54,18 +55,36 @@ def _parser() -> argparse.ArgumentParser:
     prep.add_argument("--columns", action="store_true",
                       help="with --decompose: printed breakaway columns under whatever still sags")
     prep.add_argument("--parts-step", type=float, default=0.25, help="parts mode: fine grid, mm")
-    prep.add_argument("--parts-pieces", type=int, default=4, help="parts mode: most slabs the body is cut into")
+    prep.add_argument("--parts-pieces", type=int, default=6, help="parts mode: most pieces the body is cut into")
+    prep.add_argument("--face-box", default=None, metavar="X0,Y0,Z0,X1,Y1,Z1",
+                      help="parts mode: where the face is (mm, in the upright figure: base at z = 0, front facing -y), "
+                           "kept clear of seams; default: the front quarter of the head")
+    prep.add_argument("--parts-faces", type=int, default=150_000, help="parts mode: about how many faces each piece keeps")
     prep.add_argument("--parts-budget", type=float, default=1800.0,
                       help="parts mode: seconds for building and re-building pieces")
     prep.add_argument("--out", type=Path, required=True, help="output STL; a 3MF is written next to it")
     return p
 
 
+def face_box(text: str | None):
+    """--face-box x0,y0,z0,x1,y1,z1 as two corners (None when not given). Raises ValueError when it is not six numbers
+    making a box."""
+    if not text:
+        return None
+    try:
+        v = [float(x) for x in text.split(",")]
+    except ValueError:
+        raise ValueError(f"--face-box must be six numbers, x0,y0,z0,x1,y1,z1, not {text!r}") from None
+    if len(v) != 6 or not all(a < b for a, b in zip(v[:3], v[3:])):
+        raise ValueError(f"--face-box must be six numbers x0,y0,z0,x1,y1,z1 with each 0 below its 1, not {text!r}")
+    return (tuple(v[:3]), tuple(v[3:]))
+
+
 def parts_job(args: argparse.Namespace, figure: mo.Mesh, report: dict, stem: Path) -> tuple[int, dict]:
     from . import parts
 
     s = parts.Settings(step=args.parts_step, max_pieces=args.parts_pieces, budget_s=args.parts_budget,
-                       use_gkod=gkodcheck.available())
+                       faces=args.parts_faces, use_gkod=gkodcheck.available(), face_box=face_box(args.face_box))
     pieces, made = parts.make_parts(figure, s, log=lambda line: print(f"parts: {line}", file=sys.stderr, flush=True))
     for entry, piece in zip(made["parts"], pieces):
         path = Path(f"{stem}-{piece.name}.stl")
@@ -143,6 +162,9 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
     mesh, reduced = pp.reduce_faces(mesh, args.faces)
     if args.mode == "parts" and (args.split is not None or args.decompose or args.orient == "auto"):
         return 2, {"error": "--mode parts makes its own cuts and poses; use it without --split, --decompose or --orient auto"}
+    if args.face_box is not None and args.mode != "parts":
+        return 2, {"error": "--face-box is for --mode parts"}
+    face_box(args.face_box)  # a bad box is refused before the slow steps
     # With a split, the plinth goes on the lower part after the cut, so no cut plane has to pass through it.
     plinth_later = args.split is not None and args.mode == "plinth"
     trim = 0.3

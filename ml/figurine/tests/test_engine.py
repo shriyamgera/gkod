@@ -164,6 +164,8 @@ def test_parts_mode_delivers_a_plate_of_pieces_that_need_no_support(tmp_path):
     names = [p["name"] for p in report["parts"]]
     assert names[:2] == ["part1-bottom", "part2-top"] and all(n.startswith("dowel") for n in names[2:])
     assert all(p["passes"] for p in report["parts"]), report["parts"]
+    assert all(p["keel_flag"] is False for p in report["parts"])
+    assert report["parts_plan"]["seams_through_face"] == 0 and len(report["parts_plan"]["cuts"]) == 1
     assert report["ok"] and report["warnings"] == []
     plate = mo.weld(mo.read_triangles(out))
     assert mo.is_closed(plate) and len(mo.split_pieces(plate)) == len(report["parts"])
@@ -257,6 +259,9 @@ def test_settings_that_are_missing_or_wrong(tmp_path):
     for faces in ("lots", "-5", "1.5"):
         done, _ = run_engine(tmp_path, env={"GKOD_FIGURINE_FACES": faces})
         assert done.returncode == 2 and "GKOD_FIGURINE_FACES" in done.stderr and done.stdout == ""
+    for box in ("1,2,3", "0,0,0,1,1,x", "5,0,0,1,1,1"):
+        done, _ = run_engine(tmp_path, env={"GKOD_FIGURINE_MODE": "parts", "GKOD_FIGURINE_FACE_BOX": box})
+        assert done.returncode == 2 and "GKOD_FIGURINE_FACE_BOX" in done.stderr and done.stdout == ""
     done, _ = run_engine(tmp_path, output="result.obj")
     assert done.returncode == 2 and ".stl or .glb" in done.stderr
 
