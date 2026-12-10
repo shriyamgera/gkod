@@ -8,8 +8,8 @@ The steps, each announced on standard output as `STEP <name> <pct>` for the brid
   cutout   the subject on a clear background, cropped and centred (a picture that is already clear is kept)
   shape    the owner's image-to-3D generator (GKOD_FIGURINE_GENERATOR); its progress bars become STEP lines
   surface  the generator's surface extraction (its decoding), then its mesh is read
-  cleanup  the print-ready layer (cli.prep): largest piece, scaled, stood up and turned to its best print pose,
-           or upright on a plinth
+  cleanup  the print-ready layer (cli.prep): largest piece, about 300,000 faces, scaled and stood upright on an oval
+           plinth the way the picture shows it (GKOD_FIGURINE_UP says which way is up), or laid in its best print pose
   check    GKod's own checks: closed, fits the bed, sits flat, overhangs
 
 The mesh goes to --output (STL, or GLB by the extension) and a JSON report beside it (the same name, .json).
@@ -56,13 +56,15 @@ ENV = {
     "generator": "GKOD_FIGURINE_GENERATOR",  # the image-to-3D command, with {image} and {mesh} ({workdir} optional)
     "mesh_ext": "GKOD_FIGURINE_MESH_EXT",  # the file type the generator writes: stl (default), obj or 3mf
     "cutout": "GKOD_FIGURINE_CUTOUT",  # a cut-out command with {image} and {cutout}, when rembg is not here
-    "mode": "GKOD_FIGURINE_MODE",  # flat (default) or plinth
-    "orient": "GKOD_FIGURINE_ORIENT",  # auto (default; flat mode only) or upright
+    "mode": "GKOD_FIGURINE_MODE",  # plinth (default: upright on an oval plinth, for display) or flat
+    "orient": "GKOD_FIGURINE_ORIENT",  # auto (default; flat mode only: its best print pose) or upright
     "up": "GKOD_FIGURINE_UP",  # which axis of the generator's mesh points up: auto (default), z, -z, y, -y, x, -x
     "height": "GKOD_FIGURINE_HEIGHT",  # mm, default 95
+    "faces": "GKOD_FIGURINE_FACES",  # about how many faces the mesh keeps, default 300000; 0 keeps every face
     "expect_s": "GKOD_FIGURINE_EXPECT_S",  # seconds the generator usually takes, for a progress estimate; default 150
 }
-DEFAULTS = {"mesh_ext": "stl", "mode": "flat", "orient": "auto", "up": "auto", "height": 95.0, "expect_s": 150.0}
+DEFAULTS = {"mesh_ext": "stl", "mode": "plinth", "orient": "auto", "up": "auto", "height": 95.0, "expect_s": 150.0,
+            "faces": pp.FACE_TARGET}
 MESH_TYPES = ("stl", "obj", "3mf")
 GENERATOR_FIELDS = re.compile(r"\{(image|mesh|workdir)\}")
 CUTOUT_FIELDS = re.compile(r"\{(image|cutout)\}")
@@ -104,6 +106,14 @@ def setting(name: str, given=None):
     text = os.environ.get(ENV[name], "").strip()
     if not text:
         return DEFAULTS.get(name)
+    if isinstance(DEFAULTS.get(name), int):
+        try:
+            count = int(text)
+        except ValueError:
+            raise StepFailed(f"{ENV[name]} must be a whole number, not {text!r}.", 2) from None
+        if count < 0:
+            raise StepFailed(f"{ENV[name]} must be 0 or more.", 2)
+        return count
     if isinstance(DEFAULTS.get(name), float):
         try:
             value = float(text)
@@ -344,9 +354,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--input", type=Path, required=True, help="the picture (PNG or JPEG)")
     p.add_argument("--output", type=Path, required=True, help="the mesh to write: .stl or .glb")
     p.add_argument("--workdir", type=Path, default=None, help="scratch folder (default: a new temporary one)")
-    p.add_argument("--mode", choices=["flat", "plinth"], default=None, help=f"default: {ENV['mode']}, else flat")
+    p.add_argument("--mode", choices=["plinth", "flat"], default=None, help=f"default: {ENV['mode']}, else plinth")
     p.add_argument("--orient", choices=["auto", "upright"], default=None, help=f"default: {ENV['orient']}, else auto")
     p.add_argument("--height", type=float, default=None, help=f"mm; default: {ENV['height']}, else 95")
+    p.add_argument("--faces", type=int, default=None,
+                   help=f"about how many faces to keep (0: all); default: {ENV['faces']}, else {pp.FACE_TARGET}")
     return p
 
 
@@ -361,10 +373,13 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     orient = setting("orient", args.orient)
     up = setting("up")
     height = setting("height", args.height)
+    faces = setting("faces", args.faces)
     mesh_ext = setting("mesh_ext").lower().lstrip(".")
     expect_s = setting("expect_s")
-    if mode not in ("flat", "plinth"):
-        raise StepFailed(f"{ENV['mode']} must be flat or plinth, not {mode!r}.", 2)
+    if mode not in ("plinth", "flat"):
+        raise StepFailed(f"{ENV['mode']} must be plinth or flat, not {mode!r}.", 2)
+    if faces < 0:
+        raise StepFailed("--faces must be 0 or more.", 2)
     if orient not in ("auto", "upright"):
         raise StepFailed(f"{ENV['orient']} must be auto or upright, not {orient!r}.", 2)
     if up not in ("auto", *pp.AXES):
@@ -375,7 +390,8 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     generator = command_words(os.environ.get(ENV["generator"]), ENV["generator"], GENERATOR_FIELDS, ("image", "mesh"))
     times: dict[str, float] = {}
     report: dict = {"engine": "GKod figurine engine", "settings": {"mode": mode, "orient": orient if mode == "flat" else "upright",
-                                                                   "up": up, "height_mm": height, "mesh_type": mesh_ext}}
+                                                                   "up": up, "height_mm": height, "faces": faces,
+                                                                   "mesh_type": mesh_ext}}
 
     began = time.monotonic()
     emit("cutout", 0)
@@ -391,7 +407,8 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     began = time.monotonic()
     emit("cleanup", 0)
     prepped = workdir / "print" / "figurine.stl"
-    argv = ["prep", str(raw), "--height", f"{height:g}", "--mode", mode, "--up", up, "--out", str(prepped)]
+    argv = ["prep", str(raw), "--height", f"{height:g}", "--mode", mode, f"--up={up}", "--faces", str(faces),
+            "--out", str(prepped)]
     if mode == "flat" and orient == "auto":
         argv += ["--orient", "auto"]
     try:
@@ -426,8 +443,10 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     report["output"] = {"file": output.name, "format": output.suffix.lower().lstrip("."), "bytes": output.stat().st_size,
                         "faces": int(len(mesh.faces)), "closed": True,
                         "size_mm": [round(float(x), 1) for x in mesh.extents]}
+    reduce_warning = prep.get("reduce", {}).get("warning")
     report["warnings"] = [text for ok, text in (
         (prep.get("ok", False), "the print-ready layer's own checks did not all pass (see prep)"),
+        (not reduce_warning, reduce_warning),
         (check.get("fits", True), "it does not fit the bed"),
         (check.get("flat", True), "it does not sit flat"),
         (check.get("overhang_ok", True), "some faces would sag without supports"),

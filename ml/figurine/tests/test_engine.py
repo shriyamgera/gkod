@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 from .. import cutout
 from .. import meshops as mo
 from ..engine import Progress, write_glb
-from .test_printprep import snowman
+from .test_printprep import fine_sphere, snowman
 
 HERE = Path(__file__).resolve().parent
 ENGINE = HERE.parent / "engine.py"
@@ -35,20 +35,20 @@ def picture(path: Path, clear: bool = True) -> Path:
     return path
 
 
-def lying_snowman(path: Path) -> Path:
-    """The snowman with Y up, as Hunyuan3D-2 writes its meshes."""
-    m = snowman()
+def lying_snowman(path: Path, shape: mo.Mesh | None = None) -> Path:
+    """The snowman (or another shape) with Y up, as Hunyuan3D-2 writes its meshes."""
+    m = snowman() if shape is None else shape
     v = m.vertices[:, [0, 2, 1]] * [1, 1, -1]
     mo.write_stl(mo.Mesh(v, m.faces), path)
     return path
 
 
 def run_engine(tmp_path: Path, how: str = "bars", output: str = "result.stl", clear: bool = True,
-               env: dict | None = None, args: tuple = ()) -> tuple[subprocess.CompletedProcess, Path]:
+               env: dict | None = None, args: tuple = (), shape: mo.Mesh | None = None) -> tuple[subprocess.CompletedProcess, Path]:
     """The engine as the bridge starts it: its own script, a job folder with a space in its path, a work folder."""
     job = tmp_path / "figurine job"
     (job / "work").mkdir(parents=True, exist_ok=True)
-    source = lying_snowman(tmp_path / "source.stl")
+    source = lying_snowman(tmp_path / "source.stl", shape)
     image = picture(job / ("input.png" if clear else "input.jpg"), clear)
     settings = {k: v for k, v in os.environ.items() if not k.startswith("GKOD_FIGURINE_")}
     settings["GKOD_FIGURINE_GENERATOR"] = shlex.join([sys.executable, str(FAKE), how, str(source)]) + " {image} {mesh}"
@@ -70,17 +70,28 @@ def bridge_job(tmp_path: Path, lines: list[str]) -> FigurineJob:
     return job
 
 
+def com_height(mesh: mo.Mesh) -> float:
+    """How high the centre of mass is, as a share of the height: the snowman's big body keeps it low when upright."""
+    return float((mesh.center_mass()[2] - mesh.vertices[:, 2].min()) / mesh.extents[2])
+
+
 def test_picture_to_closed_mesh_and_report(tmp_path):
     done, out = run_engine(tmp_path)
     assert done.returncode == 0, done.stderr
     mesh = mo.weld(mo.read_triangles(out))
     assert mo.is_closed(mesh)
-    assert max(mesh.extents) == pytest.approx(95, abs=1.0)
+    assert mesh.extents[2] == pytest.approx(95, abs=0.01)
     report = json.loads(out.with_suffix(".json").read_text())
     assert report["ok"] and report["warnings"] == []
     assert report["cutout"]["how"].startswith("kept")
     assert report["generator"]["own_progress"] is True
-    assert report["prep"]["stand_up"]["up"] == "y" and "orient" in report["prep"]
+    # by default it stands upright on a plinth, for display: the Y-up mesh turned Z up, never laid down
+    assert report["settings"]["mode"] == "plinth" and report["settings"]["orient"] == "upright"
+    assert report["prep"]["stand_up"]["mode"] == "plinth" and report["prep"]["stand_up"]["up"] == "y"
+    assert "orient" not in report["prep"] and report["prep"]["stand_up"]["plinth_mm"]["thickness"] == 3.0
+    assert com_height(mesh) < 0.45
+    # a light mesh is kept as it is
+    assert report["settings"]["faces"] == 300000 and not report["prep"]["reduce"]["reduced"]
     assert report["output"]["closed"] and report["output"]["format"] == "stl"
     if report["check"].get("skipped") is None:
         assert report["check"]["closed"] and report["check"]["fits"]
@@ -99,6 +110,39 @@ def test_every_output_line_is_progress_the_bridge_reads(tmp_path):
     assert job.pct == 100 and all(pct == 100 for pct in job.step_pct.values())
     # the generator's bars came through as shape and surface progress along the way
     assert "STEP shape 40" in lines and "STEP surface 50" in lines
+
+
+def test_the_plinth_stands_it_the_way_the_up_axis_says(tmp_path):
+    # the same mesh with GKOD_FIGURINE_UP=-y stands on its head: the plinth never turns it on its own
+    done, out = run_engine(tmp_path, env={"GKOD_FIGURINE_UP": "-y"})
+    assert done.returncode == 0, done.stderr
+    report = json.loads(out.with_suffix(".json").read_text())
+    assert report["prep"]["stand_up"]["up"] == "-y"
+    assert com_height(mo.weld(mo.read_triangles(out))) > 0.5
+
+
+def test_flat_mode_still_lays_it_in_its_best_print_pose(tmp_path):
+    done, out = run_engine(tmp_path, env={"GKOD_FIGURINE_MODE": "flat"})
+    assert done.returncode == 0, done.stderr
+    report = json.loads(out.with_suffix(".json").read_text())
+    assert report["settings"]["mode"] == "flat" and report["settings"]["orient"] == "auto"
+    assert report["prep"]["stand_up"]["mode"] == "flat" and "orient" in report["prep"]
+    assert "plinth_mm" not in report["prep"]["stand_up"]
+    assert mo.is_closed(mo.weld(mo.read_triangles(out)))
+
+
+def test_a_heavy_mesh_is_delivered_lighter(tmp_path):
+    pytest.importorskip("fast_simplification")
+    done, out = run_engine(tmp_path, env={"GKOD_FIGURINE_FACES": "3000"}, shape=fine_sphere())
+    assert done.returncode == 0, done.stderr
+    report = json.loads(out.with_suffix(".json").read_text())
+    assert report["settings"]["faces"] == 3000
+    reduced = report["prep"]["reduce"]
+    assert reduced["reduced"] and reduced["faces_before"] > 30000 and reduced["faces_after"] == pytest.approx(3000, abs=30)
+    # the checks ran on the file that is delivered
+    mesh = mo.weld(mo.read_triangles(out))
+    assert mo.is_closed(mesh) and len(mesh.faces) == report["output"]["faces"] < 3000 + 600
+    assert report["warnings"] == [] or report["warnings"] == ["some faces would sag without supports"]
 
 
 def test_plinth_and_glb(tmp_path):
@@ -165,6 +209,9 @@ def test_settings_that_are_missing_or_wrong(tmp_path):
     assert done.returncode == 2 and "{mesh}" in done.stderr
     done, _ = run_engine(tmp_path, env={"GKOD_FIGURINE_MODE": "tilt"})
     assert done.returncode == 2 and "GKOD_FIGURINE_MODE" in done.stderr
+    for faces in ("lots", "-5", "1.5"):
+        done, _ = run_engine(tmp_path, env={"GKOD_FIGURINE_FACES": faces})
+        assert done.returncode == 2 and "GKOD_FIGURINE_FACES" in done.stderr and done.stdout == ""
     done, _ = run_engine(tmp_path, output="result.obj")
     assert done.returncode == 2 and ".stl or .glb" in done.stderr
 
