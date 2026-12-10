@@ -26,6 +26,27 @@ def test_cut_and_cap_keeps_both_halves_closed():
     assert abs(top.vertices[:, 2].min() - 12.0) < 1e-2
 
 
+def gently_sloping_base(rings: int = 2001, rim_mm: float = 0.6) -> mo.Mesh:
+    """A 95 mm figure whose base is a very shallow cone: a ring of corners every 0.0003 mm of height for its lowest
+    0.6 mm, as on a generated figure whose flat base slopes gently (the first real Hunyuan3D-2 sled, 10 Dec)."""
+    radii = list(np.linspace(0, 30, rings)) + [30, 0]
+    heights = list(np.linspace(0, rim_mm, rings)) + [95, 95]
+    return mo.lathe(radii, heights)
+
+
+def test_a_cut_through_thick_corners_still_finds_a_clean_level(tmp_path):
+    m = gently_sloping_base()
+    level = mo.safe_level(m, 0.3)
+    # no corner exactly on it or close enough to weld into a cut point, and still next to the level asked for
+    assert np.abs(m.vertices[:, 2] - level).min() >= 5e-5 and abs(level - 0.3) < 0.01
+    top, bottom = capped(m, 0.3, "above"), capped(m, 0.3, "below")
+    assert mo.is_closed(top) and mo.is_closed(bottom)
+    assert abs(top.volume + bottom.volume - m.volume) < 1e-6 * m.volume
+    # and it stays closed through an STL, as the figurine engine reads it back
+    mo.write_stl(top, tmp_path / "top.stl")
+    assert mo.is_closed(mo.weld(mo.read_triangles(tmp_path / "top.stl")))
+
+
 def test_fill_region_with_a_hole():
     xy = np.array([[0, 0], [10, 0], [10, 10], [0, 10], [3, 3], [3, 7], [7, 7], [7, 3]], float)
     tris = mo.fill_region(xy, [np.array([0, 1, 2, 3]), np.array([4, 5, 6, 7])])

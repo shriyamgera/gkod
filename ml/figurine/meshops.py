@@ -312,14 +312,29 @@ def orient_outward(mesh: Mesh) -> tuple[Mesh, int]:
 # ---------------------------------------------------------------- cutting by a horizontal plane
 
 
-def safe_level(mesh: Mesh, z: float, tol: float = 2e-4) -> float:
-    """A level next to z with no vertex within tol of it, so cut points never land on (or weld into) a corner."""
+def safe_level(mesh: Mesh, z: float, tol: float = 2e-4, min_tol: float = 5e-5) -> float:
+    """A level next to z with no vertex within tol of it, so cut points never land on (or weld into) a corner.
+
+    Where the vertices lie too thick for that, as on a generated figure whose flat base slopes gently through z (tens of
+    thousands of corners within a millimetre of height), the nearest gap between corners that leaves tol on each side,
+    with tol halved down to min_tol (still far more than an STL's float precision and weld()'s tolerance), looking
+    0.05 mm, then 0.5 mm, then 2 mm either side of z."""
     zs = mesh.vertices[:, 2]
     for k in range(200):
         step = (k + 1) // 2 * (1 if k % 2 else -1) * 1.37 * tol
         level = z + step
         if np.abs(zs - level).min() >= tol:
             return float(level)
+    for window in (0.05, 0.5, 2.0):
+        near = np.sort(zs[np.abs(zs - z) <= window + tol])
+        mids, half = (near[:-1] + near[1:]) / 2, np.diff(near) / 2
+        inside = np.abs(mids - z) <= window
+        clearance = tol
+        while clearance >= min_tol:
+            fits = np.flatnonzero(inside & (half >= clearance))
+            if len(fits):
+                return float(mids[fits[np.argmin(np.abs(mids[fits] - z))]])
+            clearance /= 2
     raise ValueError(f"no clean cutting level near z = {z}")
 
 

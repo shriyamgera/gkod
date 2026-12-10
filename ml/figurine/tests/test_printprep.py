@@ -53,6 +53,16 @@ def test_stand_up_gives_a_flat_bottom_and_the_height(mode):
     assert result.info["closed"]
 
 
+def test_stand_up_cuts_a_base_that_slopes_gently():
+    # the base cut lands where tens of thousands of corners lie within a millimetre of height
+    from .test_meshops import gently_sloping_base
+
+    standing = pp.stand_up(gently_sloping_base(), 95.0, mode="flat", up="z")
+    assert standing.info["closed"]
+    assert abs(standing.mesh.extents[2] - 95.0) < 1e-6
+    assert standing.mesh.vertices[:, 2].min() == pytest.approx(0, abs=1e-9)
+
+
 def test_stand_up_finds_the_up_axis_of_a_y_up_model():
     lollipop = mo.lathe([20, 20, 2, 2, 6, 0], [0, 3, 3, 40, 44, 50])
     y_up = lollipop.transformed(pp.rotation_between((0, 0, 1), (0, 1, 0)))
