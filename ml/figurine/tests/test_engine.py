@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw
 
 from .. import cutout
 from .. import meshops as mo
-from ..engine import Progress, write_glb
+from ..engine import Progress, StepFailed, fill_generator, parse_views, write_glb
 from .test_printprep import fine_sphere, lean_of_top, leaning, snowman
 
 HERE = Path(__file__).resolve().parent
@@ -44,14 +44,25 @@ def lying_snowman(path: Path, shape: mo.Mesh | None = None) -> Path:
 
 
 def run_engine(tmp_path: Path, how: str = "bars", output: str = "result.stl", clear: bool = True,
-               env: dict | None = None, args: tuple = (), shape: mo.Mesh | None = None) -> tuple[subprocess.CompletedProcess, Path]:
-    """The engine as the bridge starts it: its own script, a job folder with a space in its path, a work folder."""
+               env: dict | None = None, args: tuple = (), shape: mo.Mesh | None = None, mv: str | None = None,
+               views: dict[str, bool] | None = None) -> tuple[subprocess.CompletedProcess, Path]:
+    """The engine as the bridge starts it: its own script, a job folder with a space in its path, a work folder.
+    mv: how a fake multi-view generator behaves (none is set up without it); views: extra pictures by label, clear
+    PNGs (True) or opaque JPEGs (False), passed with --views."""
     job = tmp_path / "figurine job"
     (job / "work").mkdir(parents=True, exist_ok=True)
     source = lying_snowman(tmp_path / "source.stl", shape)
     image = picture(job / ("input.png" if clear else "input.jpg"), clear)
     settings = {k: v for k, v in os.environ.items() if not k.startswith("GKOD_FIGURINE_")}
     settings["GKOD_FIGURINE_GENERATOR"] = shlex.join([sys.executable, str(FAKE), how, str(source)]) + " {image} {mesh}"
+    if mv:
+        settings["GKOD_FIGURINE_GENERATOR_MV"] = shlex.join([sys.executable, str(FAKE), mv, str(source)]) + " {image} {mesh} {views}"
+    if views:
+        words = []
+        for label, clear_view in views.items():
+            view = picture(job / (f"view-{label}.png" if clear_view else f"view-{label}.jpg"), clear_view)
+            words.append(f"{label}={view}")
+        args = ("--views", *words, *args)
     settings["GKOD_FIGURINE_UP"] = "y"
     settings.update(env or {})
     settings = {k: v for k, v in settings.items() if v is not None}
@@ -238,8 +249,8 @@ def test_an_opaque_picture_needs_a_cutout_tool(tmp_path):
     assert done.returncode == 2 and "GKOD_FIGURINE_CUTOUT" in done.stderr
 
 
-def test_an_opaque_picture_with_a_cutout_command(tmp_path):
-    # a stand-in cut-out tool: white becomes clear
+def white_out(tmp_path: Path) -> str:
+    """A stand-in cut-out tool, as GKOD_FIGURINE_CUTOUT: white becomes clear."""
     tool = tmp_path / "white-out.py"
     tool.write_text(
         "import sys\nfrom PIL import Image\n"
@@ -247,8 +258,11 @@ def test_an_opaque_picture_with_a_cutout_command(tmp_path):
         "im.putdata([(r, g, b, 0) if min(r, g, b) > 240 else (r, g, b, 255) for r, g, b, a in im.getdata()])\n"
         "im.save(sys.argv[2])\n"
     )
-    command = shlex.join([sys.executable, str(tool)]) + " {image} {cutout}"
-    done, out = run_engine(tmp_path, clear=False, env={"GKOD_FIGURINE_CUTOUT": command})
+    return shlex.join([sys.executable, str(tool)]) + " {image} {cutout}"
+
+
+def test_an_opaque_picture_with_a_cutout_command(tmp_path):
+    done, out = run_engine(tmp_path, clear=False, env={"GKOD_FIGURINE_CUTOUT": white_out(tmp_path)})
     assert done.returncode == 0, done.stderr
     report = json.loads(out.with_suffix(".json").read_text())
     assert report["cutout"]["how"] == "cut out by GKOD_FIGURINE_CUTOUT"
@@ -277,3 +291,112 @@ def test_progress_estimate_stops_short_and_gives_way(capsys):
     p.line("STEP shape 95")
     p.tick()
     assert capsys.readouterr().out.splitlines() == ["STEP shape 95"]
+
+
+# Extra views: real pictures of the same subject from its left, back or right, for a multi-view generator
+
+
+def test_extra_views_are_cut_out_and_go_to_the_multi_view_generator(tmp_path):
+    # the single-picture generator fails if it is used: with views only the multi-view one runs
+    done, out = run_engine(tmp_path, how="fail", mv="bars", views={"right": True, "back": False},
+                           env={"GKOD_FIGURINE_CUTOUT": white_out(tmp_path)})
+    assert done.returncode == 0, done.stderr
+    report = json.loads(out.with_suffix(".json").read_text())
+    assert report["views"]["used"] == ["front", "back", "right"]
+    assert report["views"]["generator"] == "GKOD_FIGURINE_GENERATOR_MV"
+    # each view is cut out the way the main picture is: kept when already clear, else by the cut-out tool
+    assert report["cutout"]["how"].startswith("kept")
+    assert report["views"]["cutouts"]["right"]["how"].startswith("kept")
+    assert report["views"]["cutouts"]["back"]["how"] == "cut out by GKOD_FIGURINE_CUTOUT"
+    work = out.parent / "work"
+    for label in ("back", "right"):
+        with Image.open(work / f"cutout-{label}.png") as cut:
+            assert cut.mode == "RGBA" and cut.width == cut.height and cutout.has_cutout(cut)
+    # the generator got the front cut-out, the mesh path and one label=cut-out word per view, in left/back/right order
+    call = json.loads((work / "generated.call.json").read_text())
+    assert call["argv"] == [str(work / "cutout.png"), str(work / "generated.stl"),
+                            f"back={work / 'cutout-back.png'}", f"right={work / 'cutout-right.png'}"]
+    # the cut-out step moves on once per picture; the rest as with one picture
+    lines = done.stdout.splitlines()
+    assert lines[:4] == ["STEP cutout 0", "STEP cutout 33", "STEP cutout 66", "STEP cutout 100"]
+    assert all(line.startswith("STEP ") for line in lines)
+    assert bridge_job(tmp_path, lines).pct == 100
+    assert mo.is_closed(mo.weld(mo.read_triangles(out)))
+
+
+def test_without_views_the_single_picture_generator_runs_as_before(tmp_path):
+    # a multi-view generator is set up too, but it fails if it is used: one picture never goes to it. The bridge
+    # passes "--views" with nothing after it when a job has no views
+    for args in ((), ("--views",)):
+        done, out = run_engine(tmp_path, mv="fail", args=args)
+        assert done.returncode == 0, done.stderr
+        report = json.loads(out.with_suffix(".json").read_text())
+        assert report["views"] == {"used": ["front"], "generator": "GKOD_FIGURINE_GENERATOR"}
+        work = out.parent / "work"
+        call = json.loads((work / "generated.call.json").read_text())
+        assert call["argv"] == [str(work / "cutout.png"), str(work / "generated.stl")]
+        assert done.stdout.splitlines()[:3] == ["STEP cutout 0", "STEP cutout 100", "STEP shape 0"]
+        assert not list(work.glob("cutout-*.png"))
+
+
+def test_bad_views_are_refused_before_anything_runs(tmp_path):
+    view = picture(tmp_path / "view.png")
+    for words, message in (
+        ([f"top={view}"], "Unknown view 'top'"),
+        ([f"front={view}"], "Unknown view 'front'"),
+        ([f"left={view}", f"left={view}"], "The left view was given twice"),
+        ([f"left={view}", f"back={view}", f"right={view}", f"top={view}"], "At most 3 extra views"),
+        (["back"], "label=picture"),
+        (["back="], "label=picture"),
+        ([f"back={tmp_path / 'missing.png'}"], "The back view's picture was not found"),
+    ):
+        done, out = run_engine(tmp_path, mv="bars", args=("--views", *words))
+        assert done.returncode == 2, words
+        assert message in done.stderr and done.stdout == "", (words, done.stderr)
+        assert not out.exists()
+
+
+def test_views_need_a_multi_view_generator_that_takes_them(tmp_path):
+    args = ("--views", f"back={picture(tmp_path / 'view.png')}")
+    done, _ = run_engine(tmp_path, args=args)
+    assert done.returncode == 2 and done.stdout == ""
+    assert "no multi-view generator is set up: set GKOD_FIGURINE_GENERATOR_MV" in done.stderr
+    fake = shlex.join([sys.executable, str(FAKE), "bars", str(tmp_path / "source.stl")])
+    done, _ = run_engine(tmp_path, args=args, env={"GKOD_FIGURINE_GENERATOR_MV": fake + " {image} {mesh}"})
+    assert done.returncode == 2 and "GKOD_FIGURINE_GENERATOR_MV must contain {views}" in done.stderr
+    done, _ = run_engine(tmp_path, args=args, env={"GKOD_FIGURINE_GENERATOR_MV": fake + " {image} {mesh} --views={views}"})
+    assert done.returncode == 2 and "must be a word on its own" in done.stderr
+
+
+def test_a_view_the_cutout_cannot_use_fails_the_job_naming_the_view(tmp_path):
+    # an all-white back view: the cut-out tool clears all of it, so nothing is left of the subject
+    job = tmp_path / "figurine job"
+    job.mkdir()
+    Image.new("RGB", (120, 120), (255, 255, 255)).save(job / "white.jpg")
+    done, out = run_engine(tmp_path, mv="bars", args=("--views", f"back={job / 'white.jpg'}"),
+                           env={"GKOD_FIGURINE_CUTOUT": white_out(tmp_path)})
+    assert done.returncode == 1 and "The back view: " in done.stderr and "no clear background" in done.stderr
+    assert not out.exists()
+    job_seen = bridge_job(tmp_path, done.stdout.splitlines())
+    assert job_seen.step == "cutout" and job_seen.pct < 100
+
+
+def test_the_multi_view_command_gets_one_word_per_view():
+    values = {"image": "/a b/cutout.png", "mesh": "/a b/generated.stl", "workdir": "/a b"}
+    views = {"back": Path("/a b/cutout-back.png"), "right": Path("/a b/{mesh} x.png")}
+    words = ["gen", "--front", "{image}", "--out={mesh}", "{views}", "--work", "{workdir}"]
+    # a path with spaces or braces stays one word and is never filled in again
+    assert fill_generator(words, values, views) == [
+        "gen", "--front", "/a b/cutout.png", "--out=/a b/generated.stl", "back=/a b/cutout-back.png",
+        "right=/a b/{mesh} x.png", "--work", "/a b"]
+    # one picture: the single-picture command is filled as it always was
+    assert fill_generator(["gen", "{image}", "{mesh}"], values) == ["gen", "/a b/cutout.png", "/a b/generated.stl"]
+
+
+def test_views_come_back_in_left_back_right_order(tmp_path):
+    view = picture(tmp_path / "view.png")
+    assert list(parse_views([f"right={view}", f"left={view}", f"back={view}"])) == ["left", "back", "right"]
+    assert parse_views([]) == {} and parse_views(None) == {}
+    with pytest.raises(StepFailed) as refused:
+        parse_views([f"Left={view}"])
+    assert refused.value.code == 2

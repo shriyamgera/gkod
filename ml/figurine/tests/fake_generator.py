@@ -1,13 +1,16 @@
 """A stand-in for an image-to-3D generator, started as:
 
-  fake_generator.py <how> <source mesh> {image} {mesh}
+  fake_generator.py <how> <source mesh> {image} {mesh}             (one picture)
+  fake_generator.py <how> <source mesh> {image} {mesh} {views}     (multi-view: label=picture words after the mesh)
 
-It checks the picture is a clear-background PNG, prints progress the way the chosen generator would, and copies the
-source mesh (a small closed figure the test made) to {mesh}. No model is run. Standard library only.
+It checks the picture (and each view) is a clear-background PNG, writes how it was started to <mesh>.call.json,
+prints progress the way the chosen generator would, and copies the source mesh (a small closed figure the test made)
+to {mesh}. No model is run. Standard library only.
 
 how: bars (tqdm bars ending in carriage returns, as Hunyuan3D-2's gen.py prints them), own (STEP lines),
 silent (no progress, as the TRELLIS.2 wrapper), fail (an error and exit code 3), nomesh (exit 0, no mesh)."""
 
+import json
 import shutil
 import sys
 import time
@@ -30,9 +33,13 @@ def bar(desc: str, n: int, total: int) -> str:
 
 def main() -> int:
     how, source, image, mesh = sys.argv[1:5]
-    if not png_has_alpha(image):
-        print(f"not an RGBA PNG: {image}", file=sys.stderr)
-        return 5
+    views = dict(word.split("=", 1) for word in sys.argv[5:])
+    for path in (image, *views.values()):
+        if not png_has_alpha(path):
+            print(f"not an RGBA PNG: {path}", file=sys.stderr)
+            return 5
+    with open(mesh.rsplit(".", 1)[0] + ".call.json", "w") as file:
+        json.dump({"argv": sys.argv[3:], "views": list(views)}, file)
     print("[start] system free memory 60%", flush=True)
     if how == "bars":
         for n in range(0, 6):

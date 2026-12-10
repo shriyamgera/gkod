@@ -1,19 +1,23 @@
-"""The figurine engine: one picture in, one print-ready mesh out. It is the command the GKod bridge runs for a
-figurine job (FIGURINE_COMMAND, see docs/figurine-bridge.md):
+"""The figurine engine: one picture in (plus up to three real views of the same subject from its left, back and
+right), one print-ready mesh out. It is the command the GKod bridge runs for a figurine job (FIGURINE_COMMAND, see
+docs/figurine-bridge.md):
 
-  <ml python> ml/figurine/engine.py --input {input} --output {output} --workdir {workdir}
+  <ml python> ml/figurine/engine.py --input {input} --output {output} --workdir {workdir} --views {views}
 
 The steps, each announced on standard output as `STEP <name> <pct>` for the bridge:
 
-  cutout   the subject on a clear background, cropped and centred (a picture that is already clear is kept)
-  shape    the owner's image-to-3D generator (GKOD_FIGURINE_GENERATOR); its progress bars become STEP lines
+  cutout   the subject on a clear background, cropped and centred (a picture that is already clear is kept); every
+           extra view the same way
+  shape    the owner's image-to-3D generator (GKOD_FIGURINE_GENERATOR for one picture, GKOD_FIGURINE_GENERATOR_MV when
+           extra views came with it); its progress bars become STEP lines
   surface  the generator's surface extraction (its decoding), then its mesh is read
   cleanup  the print-ready layer (cli.prep): largest piece, about 300,000 faces, scaled and stood upright on an oval
            plinth the way the picture shows it (GKOD_FIGURINE_UP says which way is up, GKOD_FIGURINE_FRONT which side
            faces the front view), or laid in its best print pose
   check    GKod's own checks: closed, fits the bed, sits flat, overhangs
 
-The mesh goes to --output (STL, or GLB by the extension) and a JSON report beside it (the same name, .json).
+The mesh goes to --output (STL, or GLB by the extension) and a JSON report beside it (the same name, .json; its
+"views" says which pictures were used and by which generator).
 Nothing but STEP lines goes to standard output. The generator's own output is read here; its last lines go to
 standard error when it fails. The settings come from GKOD_FIGURINE_* environment variables (below), so no path of
 the owner's is written in the repository.
@@ -55,6 +59,9 @@ from . import printprep as pp
 
 ENV = {
     "generator": "GKOD_FIGURINE_GENERATOR",  # the image-to-3D command, with {image} and {mesh} ({workdir} optional)
+    # the multi-view command, used only when extra views came: {image} (the front), {mesh} and {views}, a word on its
+    # own that becomes one word per view, label=cut-out ({workdir} optional)
+    "generator_mv": "GKOD_FIGURINE_GENERATOR_MV",
     "mesh_ext": "GKOD_FIGURINE_MESH_EXT",  # the file type the generator writes: stl (default), obj or 3mf
     "cutout": "GKOD_FIGURINE_CUTOUT",  # a cut-out command with {image} and {cutout}, when rembg is not here
     "mode": "GKOD_FIGURINE_MODE",  # plinth (default: upright on an oval plinth, for display) or flat
@@ -69,6 +76,11 @@ DEFAULTS = {"mesh_ext": "stl", "mode": "plinth", "orient": "auto", "up": "auto",
             "expect_s": 150.0, "faces": pp.FACE_TARGET}
 MESH_TYPES = ("stl", "obj", "3mf")
 GENERATOR_FIELDS = re.compile(r"\{(image|mesh|workdir)\}")
+GENERATOR_MV_FIELDS = re.compile(r"\{(image|mesh|workdir|views)\}")
+VIEWS_WORD = "{views}"
+# the extra views a job may carry, in the order they are handed on (the main picture is the front). "left" shows the
+# subject's own left side, so it faces image-left; "right" faces image-right (Hunyuan3D-2mv's convention)
+VIEW_LABELS = ("left", "back", "right")
 CUTOUT_FIELDS = re.compile(r"\{(image|cutout)\}")
 
 # progress the generator may print itself, in the bridge's own words
@@ -127,10 +139,11 @@ def setting(name: str, given=None):
     return text
 
 
-def command_words(template: str | None, variable: str, fields: re.Pattern, needed: tuple[str, ...]) -> list[str]:
+def command_words(template: str | None, variable: str, fields: re.Pattern, needed: tuple[str, ...],
+                  missing: str = "No image-to-3D generator is set up") -> list[str]:
     """A command line as words, placeholders not filled in yet; checked the way the bridge checks FIGURINE_COMMAND."""
     if not template or not template.strip():
-        raise StepFailed(f"No image-to-3D generator is set up: set {variable} (see docs/figurine-bridge.md).", 2)
+        raise StepFailed(f"{missing}: set {variable} (see docs/figurine-bridge.md).", 2)
     try:
         words = shlex.split(template)
     except ValueError:
@@ -150,6 +163,50 @@ def fill(words: list[str], fields: re.Pattern, values: dict[str, str]) -> list[s
     return [fields.sub(lambda found: values[found.group(1)], word) for word in words]
 
 
+def multi_view_words(template: str | None) -> list[str]:
+    """GKOD_FIGURINE_GENERATOR_MV as words, checked: {image}, {mesh} and {views}, which must be a word on its own."""
+    variable = ENV["generator_mv"]
+    words = command_words(template, variable, GENERATOR_MV_FIELDS, ("image", "mesh", "views"),
+                          missing="Extra views came with the picture, but no multi-view generator is set up")
+    if any(VIEWS_WORD in word and word != VIEWS_WORD for word in words):
+        raise StepFailed(f"{variable}'s {VIEWS_WORD} must be a word on its own: it becomes one word per view.", 2)
+    return words
+
+
+def fill_generator(words: list[str], values: dict[str, str], views: dict[str, Path] | None = None) -> list[str]:
+    """The generator's command: the {views} word becomes one word per extra view, label=cut-out, in VIEW_LABELS
+    order (none at all without views); the other placeholders are filled in inside each word, in one pass."""
+    filled: list[str] = []
+    for word in words:
+        if word == VIEWS_WORD and views is not None:
+            filled += [f"{label}={path}" for label, path in views.items()]
+        else:
+            filled += fill([word], GENERATOR_FIELDS, values)
+    return filled
+
+
+def parse_views(items: list[str] | None) -> dict[str, Path]:
+    """--views label=picture ... as {label: picture} in VIEW_LABELS order. Raises StepFailed (code 2) for an unknown
+    or repeated label, more than three views or a picture that is not there."""
+    items = items or []
+    if len(items) > len(VIEW_LABELS):
+        raise StepFailed(f"At most {len(VIEW_LABELS)} extra views ({', '.join(VIEW_LABELS)}), not {len(items)}.", 2)
+    given: dict[str, Path] = {}
+    for item in items:
+        label, sep, path = item.partition("=")
+        if not sep or not path:
+            raise StepFailed(f"A view must be label=picture, not {item!r}.", 2)
+        if label not in VIEW_LABELS:
+            raise StepFailed(f"Unknown view {label!r}: use {', '.join(VIEW_LABELS)} (the main picture is the front).", 2)
+        if label in given:
+            raise StepFailed(f"The {label} view was given twice.", 2)
+        given[label] = Path(path)
+    for label, path in given.items():
+        if not path.is_file():
+            raise StepFailed(f"The {label} view's picture was not found: {path}", 2)
+    return {label: given[label] for label in VIEW_LABELS if label in given}
+
+
 def _tail(lines) -> str:
     return "\n".join(f"    {line}" for line in list(lines)[-TAIL_LINES:])
 
@@ -157,8 +214,8 @@ def _tail(lines) -> str:
 # ---------------------------------------------------------------- cutout
 
 
-def make_cutout(picture: Path, workdir: Path, command: str | None) -> tuple[Path, dict]:
-    """The subject on a clear square, as workdir/cutout.png: kept when the picture is already clear, else cut out
+def make_cutout(picture: Path, workdir: Path, command: str | None, name: str = "cutout") -> tuple[Path, dict]:
+    """The subject on a clear square, as workdir/<name>.png: kept when the picture is already clear, else cut out
     by GKOD_FIGURINE_CUTOUT or, when that is not set, by rembg in this Python."""
     try:
         image = cutout.open_picture(picture)
@@ -169,7 +226,7 @@ def make_cutout(picture: Path, workdir: Path, command: str | None) -> tuple[Path
         info["how"] = "kept: the picture already has a clear background"
     elif command:
         words = command_words(command, ENV["cutout"], CUTOUT_FIELDS, ("image", "cutout"))
-        raw = workdir / "cutout-raw.png"
+        raw = workdir / f"{name}-raw.png"
         done = subprocess.run(fill(words, CUTOUT_FIELDS, {"image": str(picture), "cutout": str(raw)}), cwd=workdir,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
         if done.returncode != 0 or not raw.is_file():
@@ -195,7 +252,7 @@ def make_cutout(picture: Path, workdir: Path, command: str | None) -> tuple[Path
         square = cutout.centre(image)
     except ValueError as e:
         raise StepFailed(str(e)) from None
-    out = workdir / "cutout.png"
+    out = workdir / f"{name}.png"
     square.save(out, format="PNG")
     info["cutout_size"] = list(square.size)
     return out, info
@@ -248,10 +305,12 @@ class Progress:
             self.send("shape", min(ESTIMATE_CAP, 100 * took / self.expect_s))
 
 
-def run_generator(words: list[str], image: Path, mesh: Path, workdir: Path, expect_s: float) -> dict:
+def run_generator(words: list[str], image: Path, mesh: Path, workdir: Path, expect_s: float,
+                  views: dict[str, Path] | None = None) -> dict:
     """Runs the generator in this process group (so the bridge's stop reaches it too), reading its output for
-    progress. Raises StepFailed when it fails or writes no mesh."""
-    command = fill(words, GENERATOR_FIELDS, {"image": str(image), "mesh": str(mesh), "workdir": str(workdir)})
+    progress. views (label: cut-out) fill the multi-view generator's {views}. Raises StepFailed when it fails or
+    writes no mesh."""
+    command = fill_generator(words, {"image": str(image), "mesh": str(mesh), "workdir": str(workdir)}, views)
     progress = Progress(expect_s)
     progress.send("shape", 0)
     try:
@@ -361,6 +420,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--height", type=float, default=None, help=f"mm; default: {ENV['height']}, else 95")
     p.add_argument("--faces", type=int, default=None,
                    help=f"about how many faces to keep (0: all); default: {ENV['faces']}, else {pp.FACE_TARGET}")
+    p.add_argument("--views", nargs="*", default=[], metavar="LABEL=PICTURE",
+                   help=f"up to 3 real pictures of the same subject from its {', '.join(VIEW_LABELS)} (the input is "
+                        f"the front); they go to {ENV['generator_mv']}. None given: one picture, as before")
     return p
 
 
@@ -393,22 +455,37 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
         raise StepFailed(f"{ENV['front']} ({front}) must be square to {ENV['up']} ({up}).", 2)
     if mesh_ext not in MESH_TYPES:
         raise StepFailed(f"{ENV['mesh_ext']} must be one of {', '.join(MESH_TYPES)}, not {mesh_ext!r}.", 2)
-    # checked before the slow steps start
-    generator = command_words(os.environ.get(ENV["generator"]), ENV["generator"], GENERATOR_FIELDS, ("image", "mesh"))
+    # checked before the slow steps start. One picture goes to the single-picture generator, as it always has; only
+    # real extra views switch to the multi-view one (renders of a first guess were tried and made it worse)
+    views = parse_views(args.views)
+    if views:
+        generator = multi_view_words(os.environ.get(ENV["generator_mv"]))
+    else:
+        generator = command_words(os.environ.get(ENV["generator"]), ENV["generator"], GENERATOR_FIELDS, ("image", "mesh"))
     times: dict[str, float] = {}
     settings = {"mode": mode, "orient": orient if mode == "flat" else "upright", "up": up, "front": front,
                 "height_mm": height, "faces": faces, "mesh_type": mesh_ext}
-    report: dict = {"engine": "GKod figurine engine", "settings": settings}
+    report: dict = {"engine": "GKod figurine engine", "settings": settings,
+                    "views": {"used": ["front", *views], "generator": ENV["generator_mv" if views else "generator"]}}
 
     began = time.monotonic()
     emit("cutout", 0)
-    image, report["cutout"] = make_cutout(args.input, workdir, os.environ.get(ENV["cutout"], "").strip() or None)
+    cutout_command = os.environ.get(ENV["cutout"], "").strip() or None
+    image, report["cutout"] = make_cutout(args.input, workdir, cutout_command)
+    view_cutouts: dict[str, Path] = {}
+    for done, (label, picture) in enumerate(views.items(), 1):
+        emit("cutout", 100 * done / (len(views) + 1))
+        try:
+            view_cutouts[label], info = make_cutout(picture, workdir, cutout_command, f"cutout-{label}")
+        except StepFailed as e:
+            raise StepFailed(f"The {label} view: {e}", e.code) from None
+        report["views"].setdefault("cutouts", {})[label] = info
     emit("cutout", 100)
     times["cutout"] = time.monotonic() - began
 
     began = time.monotonic()
     raw = workdir / f"generated.{mesh_ext}"
-    report["generator"] = run_generator(generator, image, raw, workdir, expect_s)
+    report["generator"] = run_generator(generator, image, raw, workdir, expect_s, view_cutouts or None)
     times["generator"] = time.monotonic() - began
 
     began = time.monotonic()
