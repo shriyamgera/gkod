@@ -261,7 +261,8 @@ def fit_camera(mesh: Mesh, alpha: np.ndarray, up: np.ndarray, front: np.ndarray)
     r = float(np.linalg.norm(v - c, axis=1).max())
     R0 = np.stack([np.cross(up, front), up, front])
     norm = Mesh((v - c) / r, mesh.faces)
-    tiny = _decimated(norm, 3000)
+    # one light copy for every outline render: a 3,000-face copy of a million-face mesh loses thin parts (a sled's
+    # runners) and sent the search to the wrong side
     coarse = _decimated(norm, 12000)
     pic = Image.fromarray((alpha * 255).astype(np.uint8))
     targets = {res: np.asarray(pic.resize((res, res), Image.BOX)) > 127 for res in (64, 128, 256)}
@@ -287,11 +288,11 @@ def fit_camera(mesh: Mesh, alpha: np.ndarray, up: np.ndarray, front: np.ndarray)
     for yaw in np.arange(-45, 45.1, 7.5):
         for pitch in np.arange(-30, 30.1, 7.5):
             R = _rot(0, pitch) @ _rot(1, yaw) @ R0
-            cands.append((moment(R, 64, tiny)[2], R))
+            cands.append((moment(R, 64, coarse)[2], R))
     cands.sort(key=lambda x: -x[0])
     if cands[0][0] < GIVE_UP_IOU:  # nothing like the picture from any side near the front: not worth polishing
         R = cands[0][1]
-        s, t, score = moment(R, 64, tiny)
+        s, t, score = moment(R, 64, coarse)
         return Camera(R, s / 64, t / 64, c, r), {"iou": round(score, 4), "coarse_only": True,
                                                   "seconds": round(time.monotonic() - began, 1)}
     picked = []
