@@ -1,8 +1,9 @@
 """Print-ready figurines from the command line.
 
-  python -m ml.figurine.cli prep in.stl --height 95 --mode plinth --out out.stl [--split auto | --split 60]
+  python -m ml.figurine.cli prep in.stl --height 95 --mode plinth --out out.stl [--split auto | --split 60] [--faces N]
 
-Writes out.stl and out.3mf (with --split: both parts side by side, plus out-lower.stl and out-upper.stl) and prints a
+First brings the mesh down to about 300,000 faces (--faces; 0 keeps every face), so every later step and check runs
+on the mesh that is delivered. Writes out.stl and out.3mf (with --split: both parts side by side, plus out-lower.stl and out-upper.stl) and prints a
 JSON report: what was cleaned, how it was stood up, stability, overhangs by height and whether it fits the bed.
 Exit codes: 0 done, 1 written but a check failed (not closed, does not fit, would tip), 2 wrong options or no result."""
 
@@ -28,6 +29,8 @@ def _parser() -> argparse.ArgumentParser:
     prep.add_argument("--height", type=float, required=True, help="total height in mm, the plinth included")
     prep.add_argument("--mode", choices=["flat", "tilt", "plinth"], default="flat")
     prep.add_argument("--up", choices=["auto", *pp.AXES], default="auto", help="which axis of the input points up")
+    prep.add_argument("--faces", type=int, default=pp.FACE_TARGET,
+                      help=f"first reduce it to about this many faces, the shape kept (default {pp.FACE_TARGET}; 0 keeps every face)")
     prep.add_argument("--base", type=float, default=None, help="how deep to cut the bottom flat, mm (default: found)")
     prep.add_argument("--plinth", type=float, default=3.0, help="plinth thickness, mm")
     prep.add_argument("--plinth-shape", choices=["oval", "round"], default="oval")
@@ -88,9 +91,13 @@ def decompose_job(args: argparse.Namespace, figure: mo.Mesh, report: dict, stem:
 
 
 def prep(args: argparse.Namespace) -> tuple[int, dict]:
+    if args.faces < 0:
+        return 2, {"error": "--faces must be 0 (keep every face) or more"}
     mesh, cleaned = pp.load_and_clean(args.input)
     if not (cleaned["watertight"] and cleaned["winding_consistent"]):
         return 2, {"error": "the input is not a closed surface, so it cannot be cut and capped", "input": cleaned}
+    # before anything else, so the stand-up, the checks and the files all use the mesh that is delivered
+    mesh, reduced = pp.reduce_faces(mesh, args.faces)
     # With a split, the plinth goes on the lower part after the cut, so no cut plane has to pass through it.
     plinth_later = args.split is not None and args.mode == "plinth"
     trim = 0.3
@@ -99,7 +106,7 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
                            plinth_mm=args.plinth, max_tilt_deg=args.max_tilt, plinth_shape=args.plinth_shape,
                            plinth_margin_mm=args.plinth_margin)
     figure = standing.mesh
-    report: dict = {"input": cleaned, "stand_up": standing.info}
+    report: dict = {"input": cleaned, "reduce": reduced, "stand_up": standing.info}
     if args.orient == "auto":
         if args.mode == "plinth":
             return 2, {"error": "--orient auto lays the figure in its best print pose; a plinth needs it upright"}

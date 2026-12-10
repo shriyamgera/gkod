@@ -74,3 +74,31 @@ def test_prep_refuses_an_open_surface(tmp_path, capsys):
     src = tmp_path / "open.stl"
     mo.write_stl(open_box, src)
     assert main(["prep", str(src), "--height", "30", "--out", str(tmp_path / "o.stl")]) == 2
+
+
+def test_prep_brings_a_heavy_mesh_down_to_the_face_count_first(tmp_path, capsys):
+    pytest.importorskip("fast_simplification")
+    from .test_printprep import fine_sphere
+
+    src = tmp_path / "ball.stl"
+    mo.write_stl(fine_sphere(), src)
+    out = tmp_path / "ball-out.stl"
+    assert main(["prep", str(src), "--height", "40", "--mode", "plinth", "--up", "z", "--faces", "4000",
+                 "--out", str(out)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["reduce"]["reduced"] and report["reduce"]["faces_after"] == pytest.approx(4000, abs=40)
+    back = mo.weld(mo.read_triangles(out))
+    # what is delivered is the light mesh (plus the base cap and the plinth), still closed and exactly 40 mm tall
+    assert mo.is_closed(back) and len(back.faces) < 4000 + 600
+    assert back.extents[2] == pytest.approx(40, abs=1e-3)
+
+
+def test_prep_faces_0_keeps_every_face_and_a_negative_count_is_refused(tmp_path, capsys):
+    from .test_printprep import fine_sphere
+
+    src = tmp_path / "ball.stl"
+    mo.write_stl(fine_sphere(), src)
+    assert main(["prep", str(src), "--height", "40", "--up", "z", "--faces", "0", "--out", str(tmp_path / "a.stl")]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert not report["reduce"]["reduced"] and report["reduce"]["faces_after"] == report["input"]["faces"]
+    assert main(["prep", str(src), "--height", "40", "--faces", "-1", "--out", str(tmp_path / "b.stl")]) == 2

@@ -1,6 +1,7 @@
 """The figurine steps on small made-up solids (capsules, boxes, a snowman, a mushroom): fast, no files, no GPU."""
 
 import math
+import sys
 
 import numpy as np
 import pytest
@@ -253,3 +254,47 @@ def test_best_orientation_turns_a_mushroom_onto_its_cap(use_gkod):
     assert pp.stability(printed.mesh)["stable"] and pp.steep_area(printed.mesh) < 0.05 * pp.steep_area(standing)
     footprint = float(np.prod(printed.mesh.extents[:2]))
     assert bed_area(printed.mesh) >= max(20, 0.01 * footprint)  # GKod's flat-base rule
+
+
+def fine_sphere() -> mo.Mesh:
+    """A smooth closed sphere of about 37,000 faces, 40 mm across."""
+    return mo.sphere(20, segments=192, rings=96)
+
+
+def test_reduce_faces_keeps_the_shape_closed():
+    pytest.importorskip("fast_simplification")
+    m = fine_sphere()
+    out, info = pp.reduce_faces(m, 5000)
+    assert info["reduced"] and info["faces_before"] == len(m.faces) and "warning" not in info
+    assert abs(len(out.faces) - 5000) <= 50 and info["faces_after"] == len(out.faces)
+    assert mo.is_closed(out) and len(mo.split_pieces(out)) == 1
+    assert abs(out.volume - m.volume) < 0.01 * m.volume and abs(info["volume_change"]) < 0.01
+    assert out.extents == pytest.approx(m.extents, rel=0.01)
+
+
+def test_reduce_faces_leaves_a_light_mesh_or_target_0_alone():
+    m = fine_sphere()
+    for target in (0, len(m.faces), len(m.faces) + 1):
+        out, info = pp.reduce_faces(m, target)
+        assert out is m and not info["reduced"] and "warning" not in info
+
+
+def test_reduce_faces_without_the_library_keeps_every_face(monkeypatch):
+    monkeypatch.setitem(sys.modules, "fast_simplification", None)  # import fails as if it were not installed
+    m = fine_sphere()
+    out, info = pp.reduce_faces(m, 5000)
+    assert out is m and not info["reduced"] and "not installed" in info["warning"]
+
+
+def test_reduce_faces_is_undone_when_it_opens_the_mesh(monkeypatch):
+    lib = pytest.importorskip("fast_simplification")
+    real = lib.simplify
+
+    def leaky(points, triangles, **kw):
+        p, f = real(points, triangles, **kw)
+        return p, f[:-1]  # one face lost: a hole
+
+    monkeypatch.setattr(lib, "simplify", leaky)
+    m = fine_sphere()
+    out, info = pp.reduce_faces(m, 5000)
+    assert out is m and not info["reduced"] and "not closed" in info["warning"]

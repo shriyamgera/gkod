@@ -1,5 +1,5 @@
-# For the benchmark, training, classic-ML and figurine tests: the harness pins, pytest, scikit-learn and Pillow, and what
-# they pull in.
+# For the benchmark, training, classic-ML and figurine tests: the harness pins, pytest, scikit-learn, Pillow and
+# fast-simplification, and what they pull in.
 -r requirements-bench.txt
 iniconfig==2.3.1
 packaging==26.4
@@ -11,4 +11,6 @@ scikit-learn==1.7.2
 scipy==1.18.1
 # the figurine engine's cut-out step; the same pin as ml/requirements.txt
 pillow==13.0.0
+# the figurine layer's face reduction (MIT, quadric edge collapse); the same pin as ml/requirements.txt
+fast-simplification==0.2.0
 threadpoolctl==3.8.0
