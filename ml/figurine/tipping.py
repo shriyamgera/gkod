@@ -1,9 +1,10 @@
 """Does the figure stand on its plinth, or would a nudge tip it over?
 
   check   the centre of mass of the solid (figure and plinth, uniform material) against the footprint (the faces that
-          rest on the bed, as in GKod's bedFaces): how far inside its nearest edge it lies, the margin it needs (3 mm,
-          or 10 % of the footprint's narrowest width when that is more), and the tipping angle, how far the figure can
-          lean before its centre of mass passes that edge
+          rest on the bed, as in GKod's bedFaces): how far inside its nearest edge it lies, and the tipping angle, how
+          far the figure can lean before its centre of mass passes that edge. It stands when the margin is at least
+          3 mm (or 10 % of the footprint's narrowest width, when that is more) and the tipping angle at least 10
+          degrees, so a bump on a shelf does not knock a tall figure over
   steady  when the check fails on a figure that stands on the print-ready layer's oval plinth, the plinth is rebuilt
           shifted under the centre of mass and grown as much as needed (at most GROW_CAP times its old length and
           width, and never past the bed); the figure itself is not touched. The report says what changed, and
@@ -24,6 +25,7 @@ from .meshops import Mesh, chain_loops, compact, flat_faces, is_closed
 
 MARGIN_MM = 3.0
 MARGIN_SHARE = 0.10  # of the footprint's narrowest width
+MIN_ANGLE_DEG = 10.0  # the least tipping angle: a centre of mass h mm up needs h * tan(10 degrees) of margin
 GROW_CAP = 1.6  # the oval may grow to this many times its old length and width
 BED_CLEAR_MM = 5.0  # kept clear of the bed's edges
 RING = 128  # points round the oval, as the print-ready layer makes it
@@ -53,8 +55,10 @@ def _footprint(mesh: Mesh) -> np.ndarray:
     return pts
 
 
-def needed_margin(width: float) -> float:
-    return max(MARGIN_MM, MARGIN_SHARE * width)
+def needed_margin(width: float, height: float = 0.0) -> float:
+    """The margin a footprint width mm across needs under a centre of mass height mm up: 3 mm, 10 % of the width,
+    and enough for a 10-degree tipping angle, whichever is most."""
+    return max(MARGIN_MM, MARGIN_SHARE * width, height * math.tan(math.radians(MIN_ANGLE_DEG)))
 
 
 def check(mesh: Mesh) -> dict:
@@ -65,13 +69,14 @@ def check(mesh: Mesh) -> dict:
     hull = pp._hull2d(pts)
     margin = pp._margin(com[:2], hull, pts)
     width = _min_width(hull)
-    need = needed_margin(width)
     height = float(com[2] - mesh.vertices[:, 2].min())
+    need = needed_margin(width, height)
     return {
         "stands": bool(margin >= need),
         "margin_mm": round(margin, 2),
         "needed_mm": round(need, 2),
         "tipping_angle_deg": round(math.degrees(math.atan2(margin, max(height, 1e-9))), 1),
+        "needed_angle_deg": MIN_ANGLE_DEG,
         "centre_of_mass_mm": [round(float(x), 2) for x in com],
         "footprint_mm2": round(float(ConvexHull(hull).volume), 1) if hull is not None else 0.0,
         "footprint_width_mm": round(width, 1),
@@ -163,7 +168,7 @@ def steady(mesh: Mesh, thickness: float = 3.0, margin_mm: float = 5.0, bed=pp.KO
         v_new = _ring_area(a, b) * thickness
         com = (fig_v * fig_c + v_new * np.array([*centre, zmin + thickness / 2])) / (fig_v + v_new)
         ring = pp._ring(centre[0], centre[1], a, b, 0.0, RING, ang)[:, :2]
-        return pp._margin(com[:2], ring) - needed_margin(2 * min(a, b)), com
+        return pp._margin(com[:2], ring) - needed_margin(2 * min(a, b), com[2] - zmin), com
 
     def fits(a, b):
         return max(a, b) * 2 <= cap_len + 1e-9 and min(a, b) * 2 <= cap_wid + 1e-9

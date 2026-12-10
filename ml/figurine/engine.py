@@ -538,7 +538,8 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
             check = {k: found[0][k] for k in ("closed", "fits", "flat", "overhang_ok", "sag_area_mm2") if k in found[0]}
     tipping = prep.get("tipping")
     if tipping:  # plinth mode: does it stand on its plinth, and how far can it lean before it tips
-        check["tipping"] = {k: tipping[k] for k in ("stands", "margin_mm", "needed_mm", "tipping_angle_deg")}
+        check["tipping"] = {k: tipping[k] for k in ("stands", "margin_mm", "needed_mm", "tipping_angle_deg",
+                                                    "needed_angle_deg")}
     inked = prep.get("ink")
     if inked:
         report["ink"] = {k: inked[k] for k in ("applied", "skipped", "ink_area_mm2", "pupil_holes_mm", "faces_in",
@@ -562,8 +563,9 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
         (not tipping.get("changed") or not tipping.get("stands"),
          f"the plinth was rebuilt under the centre of mass so the figure does not tip: {new.get('length')} x "
          f"{new.get('width')} mm, moved {tipping.get('moved_mm')} mm (it was {old.get('length')} x {old.get('width')} mm)"),
-        (tipping.get("stands", True), f"it may tip over on its plinth: its centre of mass is {tipping.get('margin_mm')} mm "
-         f"inside the plinth's edge, and it needs {tipping.get('needed_mm')} mm"),
+        (tipping.get("stands", True), f"it may tip over on its plinth: it tips at {tipping.get('tipping_angle_deg')} "
+         f"degrees (its centre of mass {tipping.get('margin_mm')} mm inside the plinth's edge), and it needs "
+         f"{tipping.get('needed_angle_deg')} degrees and {tipping.get('needed_mm')} mm"),
         (check.get("fits", True), "it does not fit the bed"),
         (check.get("flat", True), "it does not sit flat"),
         (check.get("overhang_ok", True), "some faces would sag without supports"),

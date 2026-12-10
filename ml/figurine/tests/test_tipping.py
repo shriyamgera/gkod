@@ -1,5 +1,6 @@
 """The tipping check: a figure leaning past its plinth gets the plinth moved under its centre of mass and widened;
-a figure that stands is left exactly as it was; the numbers match a box worked out by hand."""
+a tall one that would tip at under 10 degrees gets a wider plinth too (or a warning at the cap); a figure that stands
+is left exactly as it was; the numbers match a box worked out by hand."""
 
 import json
 import math
@@ -27,8 +28,11 @@ def test_check_on_a_box_worked_out_by_hand():
     box = mo.box((20, 30, 40), center=(0, 0, 20))
     found = tipping.check(box)
     assert found["stands"] and found["margin_mm"] == pytest.approx(10, abs=1e-6)
-    assert found["footprint_width_mm"] == pytest.approx(20) and found["needed_mm"] == pytest.approx(3.0)
+    assert found["footprint_width_mm"] == pytest.approx(20)
+    # 3 mm, 10 % of 20 mm and 20 mm x tan(10 degrees): the last is most
+    assert found["needed_mm"] == pytest.approx(20 * math.tan(math.radians(10)), abs=0.01)
     assert found["tipping_angle_deg"] == pytest.approx(math.degrees(math.atan2(10, 20)), abs=0.05)
+    assert found["needed_angle_deg"] == 10.0
     wide = mo.box((60, 80, 10), center=(0, 0, 5))  # 10 % of 60 mm is more than 3 mm
     assert tipping.check(wide)["needed_mm"] == pytest.approx(6.0)
 
@@ -68,6 +72,28 @@ def test_a_plinth_too_small_by_far_grows_only_up_to_the_cap():
     assert report["changed"] and report["plinth_mm"]["length"] <= 35.0 + 0.1
     assert mo.is_closed(out)
     assert report["at_cap"] == (not report["stands"])
+
+
+def test_a_tall_figure_that_tips_under_10_degrees_gets_a_wider_plinth():
+    # 3 mm round the contact and the centre of mass passes the margin rule, but a 90 mm capsule tips at 8 degrees
+    tall = pp.stand_up(mo.capsule(5, 70), 90, mode="plinth", up="z", plinth_margin_mm=3.0).mesh
+    before = tipping.check(tall)
+    assert before["margin_mm"] >= 3.0 and before["tipping_angle_deg"] < 10 and not before["stands"]
+    out, report = tipping.steady(tall, 3.0, margin_mm=3.0)
+    assert report["changed"] and report["stands"] and not report["at_cap"]
+    assert report["tipping_angle_deg"] >= 10 and report["margin_mm"] >= report["needed_mm"]
+    assert report["plinth_mm"]["width"] > report["old_plinth_mm"]["width"]
+    assert mo.is_closed(out) and out.extents[2] == pytest.approx(90, abs=1e-6)
+
+
+def test_a_figure_the_cap_stops_short_of_10_degrees_is_flagged():
+    # with 1 mm round the contact the plinth may only grow to 1.6 times its 8 mm (the capsule's shadow is smaller)
+    tall = pp.stand_up(mo.capsule(5, 70), 90, mode="plinth", up="z", plinth_margin_mm=1.0).mesh
+    out, report = tipping.steady(tall, 3.0, margin_mm=1.0)
+    assert report["changed"] and report["at_cap"] and not report["stands"]
+    assert report["before"]["tipping_angle_deg"] < report["tipping_angle_deg"] < 10
+    assert report["plinth_mm"]["length"] <= 1.6 * report["old_plinth_mm"]["length"] + 0.1
+    assert mo.is_closed(out)
 
 
 def test_a_bottom_that_is_not_a_plinth_is_left_alone():
