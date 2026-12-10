@@ -1,10 +1,15 @@
 """Print-ready figurines from the command line.
 
   python -m ml.figurine.cli prep in.stl --height 95 --mode plinth --out out.stl [--split auto | --split 60] [--faces N]
+  python -m ml.figurine.cli prep in.stl --height 95 --mode parts --up z --out plate.stl
 
 First brings the mesh down to about 300,000 faces (--faces; 0 keeps every face), so every later step and check runs
 on the mesh that is delivered. Writes out.stl and out.3mf (with --split: both parts side by side, plus out-lower.stl and out-upper.stl) and prints a
 JSON report: what was cleaned, how it was stood up, stability, overhangs by height and whether it fits the bed.
+--mode parts cuts the upright figure into pieces that each print with no supports (parts.py): out.stl is the plate
+with every piece on it, out.3mf the same pieces by name, out-<piece>.stl each piece as printed, out-assembled.stl and
+out-exploded.stl the figure put together (the second with its cuts opened, to see the seams); the report lists the
+pieces, their joints and GKod's check on each, and what still sags.
 Exit codes: 0 done, 1 written but a check failed (not closed, does not fit, would tip), 2 wrong options or no result."""
 
 from __future__ import annotations
@@ -27,7 +32,8 @@ def _parser() -> argparse.ArgumentParser:
     prep = sub.add_parser("prep", help="clean, stand up, check and optionally split a figurine")
     prep.add_argument("input", type=Path, help="STL, OBJ or 3MF")
     prep.add_argument("--height", type=float, required=True, help="total height in mm, the plinth included")
-    prep.add_argument("--mode", choices=["flat", "tilt", "plinth"], default="flat")
+    prep.add_argument("--mode", choices=["flat", "tilt", "plinth", "parts"], default="flat",
+                      help="parts: cut into pieces that each print with no supports, all on one plate")
     prep.add_argument("--up", choices=["auto", *pp.AXES], default="auto", help="which axis of the input points up")
     prep.add_argument("--front", choices=list(pp.AXES), default=None,
                       help="which axis of the input faces the picture's camera; turned to face the front view (-y)")
@@ -47,8 +53,43 @@ def _parser() -> argparse.ArgumentParser:
                       help="split into at most N parts that print without supports, joined by pegs or filament pins")
     prep.add_argument("--columns", action="store_true",
                       help="with --decompose: printed breakaway columns under whatever still sags")
+    prep.add_argument("--parts-step", type=float, default=0.25, help="parts mode: fine grid, mm")
+    prep.add_argument("--parts-pieces", type=int, default=4, help="parts mode: most slabs the body is cut into")
+    prep.add_argument("--parts-budget", type=float, default=1800.0,
+                      help="parts mode: seconds for building and re-building pieces")
     prep.add_argument("--out", type=Path, required=True, help="output STL; a 3MF is written next to it")
     return p
+
+
+def parts_job(args: argparse.Namespace, figure: mo.Mesh, report: dict, stem: Path) -> tuple[int, dict]:
+    from . import parts
+
+    s = parts.Settings(step=args.parts_step, max_pieces=args.parts_pieces, budget_s=args.parts_budget,
+                       use_gkod=gkodcheck.available())
+    pieces, made = parts.make_parts(figure, s, log=lambda line: print(f"parts: {line}", file=sys.stderr, flush=True))
+    for entry, piece in zip(made["parts"], pieces):
+        path = Path(f"{stem}-{piece.name}.stl")
+        mo.write_stl(piece.mesh, path)
+        entry["file"] = str(path)
+    plates, names = parts.layout(pieces, s)
+    made["plates"] = []
+    for k, (plate, row) in enumerate(zip(plates, names), start=1):
+        whole = mo.concatenate(plate)
+        path = args.out if k == 1 else Path(f"{stem}-plate{k}.stl")
+        mo.write_stl(whole, path)
+        mo.write_3mf(plate, path.with_suffix(".3mf"), row)
+        made["plates"].append({"stl": str(path), "3mf": str(path.with_suffix(".3mf")), "pieces": row,
+                               "size_mm": [round(float(x), 1) for x in whole.extents], "fits_kobra_2_neo": pp.fits(whole)})
+    together = [p.assembled for p in pieces if p.assembled is not None]
+    mo.write_stl(mo.concatenate(together), Path(f"{stem}-assembled.stl"))
+    mo.write_stl(parts.exploded(pieces), Path(f"{stem}-exploded.stl"))
+    made["assembled_stl"], made["exploded_stl"] = f"{stem}-assembled.stl", f"{stem}-exploded.stl"
+    report["parts_mode"] = made
+    first = made["plates"][0]
+    report["out"] = {"stl": first["stl"], "3mf": first["3mf"], "size_mm": first["size_mm"],
+                     "fits_kobra_2_neo": first["fits_kobra_2_neo"], "plates": len(plates)}
+    report["ok"] = bool(made["all_pass"] and len(plates) == 1 and first["fits_kobra_2_neo"])
+    return (0 if report["ok"] else 1), report
 
 
 def decompose_job(args: argparse.Namespace, figure: mo.Mesh, report: dict, stem: Path) -> tuple[int, dict]:
@@ -100,11 +141,13 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
         return 2, {"error": "the input is not a closed surface, so it cannot be cut and capped", "input": cleaned}
     # before anything else, so the stand-up, the checks and the files all use the mesh that is delivered
     mesh, reduced = pp.reduce_faces(mesh, args.faces)
+    if args.mode == "parts" and (args.split is not None or args.decompose or args.orient == "auto"):
+        return 2, {"error": "--mode parts makes its own cuts and poses; use it without --split, --decompose or --orient auto"}
     # With a split, the plinth goes on the lower part after the cut, so no cut plane has to pass through it.
     plinth_later = args.split is not None and args.mode == "plinth"
     trim = 0.3
     standing = pp.stand_up(mesh, args.height - (args.plinth - trim if plinth_later else 0.0),
-                           mode="flat" if plinth_later else args.mode, up=args.up, base_mm=args.base,
+                           mode="flat" if plinth_later or args.mode == "parts" else args.mode, up=args.up, base_mm=args.base,
                            plinth_mm=args.plinth, max_tilt_deg=args.max_tilt, plinth_shape=args.plinth_shape,
                            plinth_margin_mm=args.plinth_margin, front=args.front)
     figure = standing.mesh
@@ -125,6 +168,8 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
     report["overhangs"] = over
     args.out.parent.mkdir(parents=True, exist_ok=True)
     stem = args.out.with_suffix("")
+    if args.mode == "parts":
+        return parts_job(args, figure, report, stem)
     if args.decompose:
         if args.mode == "plinth" or args.split is not None or args.orient == "auto":
             return 2, {"error": "--decompose picks each part's own pose and cuts; use it with --mode flat or tilt alone"}
