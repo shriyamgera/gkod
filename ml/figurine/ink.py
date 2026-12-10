@@ -18,8 +18,9 @@ faces near the ink are split, so the mesh stays one closed solid.
              the mesh's lid and not beside it; ink on a surface just behind a nearer one (a lash, a lid rim) is dropped
   5. carve   faces near ink are split to edges of 0.12 mm (no T-junctions; new points on the smooth surface), each
              visible vertex facing the camera takes its ink weight from the picture, and moves in by 0.4 mm x weight,
-             smoothed, never leaving less than a 1.6 mm wall, never within 0.6 mm of the lowest point, and halved where
-             a face would fold or cross another until none does
+             smoothed, never leaving less than a 1.6 mm wall, never within 0.6 mm of the lowest point; corners of a
+             face that would fold slide sideways first (raw meshes have slivers), and the depth is halved only where a
+             face still folds or crosses another, until none does
 
 The method is the lab's paint_relief.py (--mode engrave --pupil-hole 1.0 --region head), ported to numpy, scipy and
 Pillow only: a numpy rasteriser instead of numba, distance-transform and filter-sequence morphology instead of
