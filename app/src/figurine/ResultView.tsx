@@ -23,7 +23,7 @@ import { jobPictures } from './startJob';
 import { makeMode, type SavedJob } from './store';
 import './figurine.css';
 
-// a dragged height is checked again once it has rested this long
+// a dragged height is scaled and checked again once it has rested this long
 const SETTLE_MS = 350;
 
 type Props = { saved: SavedJob; stl: ArrayBuffer; tookMs: number };
@@ -33,7 +33,9 @@ export function ResultView({ saved, stl, tookMs }: Props) {
   const bounds = useMemo(() => stlBounds(stl), [stl]);
   const madeHeight = Math.round(bounds.size[2]);
   const [height, setHeight] = useState(() => clampHeight(madeHeight) ?? madeHeight);
-  const scaled = useMemo(() => scaleStl(stl, height / bounds.size[2], bounds), [stl, bounds, height]);
+  // the mesh is scaled once a dragged height rests: a real figurine has some 300,000 triangles
+  const [scaledHeight, setScaledHeight] = useState(height);
+  const scaled = useMemo(() => scaleStl(stl, scaledHeight / bounds.size[2], bounds), [stl, bounds, scaledHeight]);
   const [checked, setChecked] = useState<{ report: Report | null; height: number } | null>(null);
   // a figurine almost always has overhangs, so it is sliced with supports unless the visitor says otherwise
   const [supports, setSupports] = useState(true);
@@ -43,15 +45,18 @@ export function ResultView({ saved, stl, tookMs }: Props) {
   const report = usePrinterReport(checked?.report ?? null, printer);
 
   useEffect(() => {
+    if (height === scaledHeight) return;
+    const timer = setTimeout(() => setScaledHeight(height), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [height, scaledHeight]);
+
+  useEffect(() => {
     let alive = true;
-    const timer = setTimeout(() => {
-      void figurineChecker.check(scaled.slice(0), printer.printable).then((result) => {
-        if (alive) setChecked({ report: result, height });
-      });
-    }, checked ? SETTLE_MS : 0);
+    void figurineChecker.check(scaled.slice(0), printer.printable).then((result) => {
+      if (alive) setChecked({ report: result, height: scaledHeight });
+    });
     return () => {
       alive = false;
-      clearTimeout(timer);
     };
     // the printer only changes the fits-bed check, which usePrinterReport redoes without a new check
   }, [scaled]);
@@ -65,7 +70,7 @@ export function ResultView({ saved, stl, tookMs }: Props) {
   const engine = FIGURINE_ENGINES[saved.settings.engine];
   const model = modelName(saved.settings.engine, saved.views.length);
   const picture = jobPictures.get(saved.jobId) ?? saved.thumb;
-  const fileName = `${slug(saved.title) || 'figurine'}_${height}mm.stl`;
+  const fileName = `${slug(saved.title) || 'figurine'}_${scaledHeight}mm.stl`;
   const views = saved.views.length;
 
   function changeHeight(next: number) {
