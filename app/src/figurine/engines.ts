@@ -117,10 +117,14 @@ export function stepHelp(name: StepName, settings: FigurineSettings, views: numb
   }
 }
 
-/** The engines this Mac's bridge offers, in menu order: TRELLIS.2 always, Hunyuan only when the bridge has it. */
+/**
+ * The engines this Mac's bridge offers, in menu order: those it has set up, TRELLIS.2 first; Hunyuan only when the
+ * bridge has it. A bridge that names no engines runs one, shown as TRELLIS.2.
+ */
 export function offeredEngines(bridgeEngines: { name: string }[] | null): FigurineEngineId[] {
   const names = new Set((bridgeEngines ?? []).map((engine) => engine.name));
-  return names.has('hunyuan') ? ['trellis', 'hunyuan'] : ['trellis'];
+  const offered = (['trellis', 'hunyuan'] as const).filter((id) => names.has(id));
+  return offered.length > 0 ? offered : ['trellis'];
 }
 
 /** Whether the chosen engine on this bridge reads extra views. */

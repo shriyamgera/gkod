@@ -26,7 +26,8 @@ export async function startJob(
   if (!picture) return { ok: false, problem: 'bad-request', message: PICTURE_FIRST };
   const engines = health.figurine.engines;
   // an engine this bridge does not offer is never asked for
-  const settings = engines && offeredEngines(engines).includes(draft.settings.engine) ? draft.settings : { ...draft.settings, engine: 'trellis' as const };
+  const offered = offeredEngines(engines);
+  const settings = offered.includes(draft.settings.engine) ? draft.settings : { ...draft.settings, engine: offered[0]! };
   const views = viewsToSend({ ...draft, settings }, health);
   const started = await client.start({
     picture,

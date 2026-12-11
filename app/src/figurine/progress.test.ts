@@ -27,6 +27,10 @@ describe('the engines', () => {
     expect(offeredEngines(null)).toEqual(['trellis']);
     expect(offeredEngines([{ name: 'trellis' }])).toEqual(['trellis']);
     expect(offeredEngines([{ name: 'trellis' }, { name: 'hunyuan' }])).toEqual(['trellis', 'hunyuan']);
+    expect(offeredEngines([{ name: 'hunyuan' }, { name: 'trellis' }])).toEqual(['trellis', 'hunyuan']);
+    // only the owner-only engine set up: that is what runs
+    expect(offeredEngines([{ name: 'hunyuan' }])).toEqual(['hunyuan']);
+    expect(offeredEngines([])).toEqual(['trellis']);
     const engines = [
       { name: 'trellis', views: false },
       { name: 'hunyuan', views: true },

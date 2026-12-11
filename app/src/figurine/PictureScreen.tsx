@@ -33,7 +33,7 @@ export function PictureScreen() {
   const health = bridge.status === 'found' ? bridge.health : null;
   const engines = health?.figurine.engines ?? null;
   const offered = offeredEngines(engines);
-  const settings = offered.includes(draft.settings.engine) ? draft.settings : { ...draft.settings, engine: 'trellis' as const };
+  const settings = offered.includes(draft.settings.engine) ? draft.settings : { ...draft.settings, engine: offered[0]! };
   const readsViews = engines ? takesViews(settings.engine, engines) : Boolean(health?.figurine.views);
   const views = readsViews ? VIEW_LABELS.filter((label) => draft.views[label]).length : 0;
   const [starting, setStarting] = useState(false);
