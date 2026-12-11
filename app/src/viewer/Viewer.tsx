@@ -35,9 +35,11 @@ type Props = {
   busyText?: string;
   // faces to pick out on the part, with a label at one point, e.g. where it would sag
   mark?: ViewerMark | null;
+  // ink lines along sharp bends; off for scanned-looking shapes, where they show as specks
+  outline?: boolean;
 };
 
-export function Viewer({ stl, busy = false, note, live, busyText = 'Updating', mark }: Props) {
+export function Viewer({ stl, busy = false, note, live, busyText = 'Updating', mark, outline = true }: Props) {
   const { mesh, error } = useMemo(() => load(stl), [stl]);
   const view = useRef<ViewHandle | null>(null);
   const markLabel = useRef<HTMLDivElement | null>(null);
@@ -72,7 +74,7 @@ export function Viewer({ stl, busy = false, note, live, busyText = 'Updating', m
           {mesh && (
             <ViewFailure>
               <Suspense fallback={<p className="viewer-note">Loading the 3D view</p>}>
-                <View3D mesh={mesh} spin={spin} handle={view} mark={mark} markLabel={markLabel} />
+                <View3D mesh={mesh} spin={spin} handle={view} mark={mark} markLabel={markLabel} outline={outline} />
               </Suspense>
             </ViewFailure>
           )}

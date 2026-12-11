@@ -109,7 +109,7 @@ export function ResultView({ saved, known, stl, tookMs }: Props) {
 
       <div className="part-columns">
         <section className="part-view" aria-label="Your figurine">
-          <Viewer stl={scaled} busy={checking} busyText="Checking" mark={viewerMark(report, supports)} />
+          <Viewer stl={scaled} busy={checking} busyText="Checking" mark={viewerMark(report, supports)} outline={false} />
           <div className="made-from">
             {picture && <img src={picture} alt="" />}
             <p>

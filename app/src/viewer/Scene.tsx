@@ -29,9 +29,11 @@ type Props = {
   mark?: ViewerMark | null;
   // the label element outside the canvas, moved here to follow the marked point
   markLabel?: RefObject<HTMLElement | null>;
+  // draw ink lines along sharp bends (the default)
+  outline?: boolean;
 };
 
-export function Scene({ mesh, spin, handle, mark, markLabel }: Props) {
+export function Scene({ mesh, spin, handle, mark, markLabel, outline = true }: Props) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
   const canvas = useThree((state) => state.gl.domElement);
   const invalidate = useThree((state) => state.invalidate);
@@ -43,14 +45,14 @@ export function Scene({ mesh, spin, handle, mark, markLabel }: Props) {
   const spinning = useRef(false);
 
   const part = useMemo(() => partGeometry(mesh), [mesh]);
-  const edges = useMemo(() => edgeGeometry(part), [part]);
+  const edges = useMemo(() => (outline ? edgeGeometry(part) : null), [part, outline]);
   const bed = useMemo(() => bedGeometry(mesh), [mesh]);
   const triangles = mark?.triangles;
   const at = mark?.at;
   const marked = useMemo(() => (triangles ? markGeometry(mesh, triangles) : null), [mesh, triangles]);
 
   useEffect(() => () => part.dispose(), [part]);
-  useEffect(() => () => edges.dispose(), [edges]);
+  useEffect(() => () => edges?.dispose(), [edges]);
   useEffect(() => () => marked?.dispose(), [marked]);
   useEffect(() => invalidate(), [marked, at, invalidate]);
   useEffect(
@@ -179,9 +181,11 @@ export function Scene({ mesh, spin, handle, mark, markLabel }: Props) {
           </mesh>
         </>
       )}
-      <lineSegments geometry={edges}>
-        <lineBasicMaterial color={INK} />
-      </lineSegments>
+      {edges && (
+        <lineSegments geometry={edges}>
+          <lineBasicMaterial color={INK} />
+        </lineSegments>
+      )}
     </>
   );
 }
