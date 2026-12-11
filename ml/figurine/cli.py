@@ -163,6 +163,11 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
     mesh, cleaned = pp.load_and_clean(args.input)
     if not (cleaned["watertight"] and cleaned["winding_consistent"]):
         return 2, {"error": "the input is not a closed surface, so it cannot be cut and capped", "input": cleaned}
+    if args.mode == "parts" and (args.split is not None or args.decompose or args.orient == "auto"):
+        return 2, {"error": "--mode parts makes its own cuts and poses; use it without --split, --decompose or --orient auto"}
+    if args.face_box is not None and args.mode != "parts":
+        return 2, {"error": "--face-box is for --mode parts"}
+    face_box(args.face_box)  # a bad box is refused before the slow steps (the ink, the reduction, the parts)
     inked = None
     if args.ink != "off":  # on the mesh as generated, before the face reduction, the plinth and the parts
         if args.ink_picture is None:
@@ -175,11 +180,6 @@ def prep(args: argparse.Namespace) -> tuple[int, dict]:
                                   ink_map=Path(f"{args.out.with_suffix('')}-ink.png"))
     # before anything else, so the stand-up, the checks and the files all use the mesh that is delivered
     mesh, reduced = pp.reduce_faces(mesh, args.faces)
-    if args.mode == "parts" and (args.split is not None or args.decompose or args.orient == "auto"):
-        return 2, {"error": "--mode parts makes its own cuts and poses; use it without --split, --decompose or --orient auto"}
-    if args.face_box is not None and args.mode != "parts":
-        return 2, {"error": "--face-box is for --mode parts"}
-    face_box(args.face_box)  # a bad box is refused before the slow steps
     # With a split, the plinth goes on the lower part after the cut, so no cut plane has to pass through it.
     plinth_later = args.split is not None and args.mode == "plinth"
     trim = 0.3
