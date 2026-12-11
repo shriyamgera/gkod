@@ -513,8 +513,7 @@
   padding: 12px 16px;
 }
 
-.made-from img,
-.made-thumb-empty {
+.made-from img {
   flex: none;
   width: 72px;
   height: 61px;

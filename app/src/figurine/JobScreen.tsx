@@ -21,7 +21,9 @@ const CHECK = (
 
 /** One figurine job on the bridge: making it, then the result, or why it stopped. */
 export function JobScreen({ jobId }: { jobId: string }) {
-  const saved: SavedJob = jobMemory.get(jobId) ?? {
+  const remembered = jobMemory.get(jobId);
+  // a job started in another browser: the bridge knows it, this page does not know how it was made
+  const saved: SavedJob = remembered ?? {
     jobId,
     title: 'Your figurine',
     fromPicture: true,
@@ -36,7 +38,7 @@ export function JobScreen({ jobId }: { jobId: string }) {
   const { status, problem } = view;
 
   if (status?.state === 'done' && view.mesh) {
-    return <ResultView saved={saved} stl={view.mesh} tookMs={status.ms} />;
+    return <ResultView saved={saved} known={remembered !== undefined} stl={view.mesh} tookMs={status.ms} />;
   }
 
   return (

@@ -26,10 +26,11 @@ import './figurine.css';
 // a dragged height is scaled and checked again once it has rested this long
 const SETTLE_MS = 350;
 
-type Props = { saved: SavedJob; stl: ArrayBuffer; tookMs: number };
+// known: false for a job this browser did not start, whose engine and settings the page cannot tell
+type Props = { saved: SavedJob; known: boolean; stl: ArrayBuffer; tookMs: number };
 
 /** The finished figurine: the site's own viewer, print checks and slicer on the mesh the bridge sent. */
-export function ResultView({ saved, stl, tookMs }: Props) {
+export function ResultView({ saved, known, stl, tookMs }: Props) {
   const bounds = useMemo(() => stlBounds(stl), [stl]);
   const madeHeight = Math.round(bounds.size[2]);
   const [height, setHeight] = useState(() => clampHeight(madeHeight) ?? madeHeight);
@@ -110,14 +111,20 @@ export function ResultView({ saved, stl, tookMs }: Props) {
         <section className="part-view" aria-label="Your figurine">
           <Viewer stl={scaled} busy={checking} busyText="Checking" mark={viewerMark(report, supports)} />
           <div className="made-from">
-            {picture ? <img src={picture} alt="" /> : <span className="made-thumb-empty" aria-hidden="true" />}
+            {picture && <img src={picture} alt="" />}
             <p>
-              <strong>Made from this picture</strong>
+              <strong>{picture ? 'Made from this picture' : 'Made from your picture'}</strong>
               <br />
               <span className="muted">
-                {saved.fromPicture || !saved.pictureName ? 'Your picture' : `Your picture (${saved.pictureName})`}
-                {views > 0 ? ` and ${views} extra view${views > 1 ? 's' : ''}` : ''}, then {model} on the owner's Mac in{' '}
-                {formatDuration(tookMs / 1000)}
+                {known ? (
+                  <>
+                    {saved.fromPicture || !saved.pictureName ? 'Your picture' : `Your picture (${saved.pictureName})`}
+                    {views > 0 ? ` and ${views} extra view${views > 1 ? 's' : ''}` : ''}, then {model} on the owner's Mac in{' '}
+                    {formatDuration(tookMs / 1000)}
+                  </>
+                ) : (
+                  `On the owner's Mac in ${formatDuration(tookMs / 1000)}. It was started in another browser, so how it was made is not known here.`
+                )}
               </span>
             </p>
             <a className="eu-quiet" href={links.figurine}>
@@ -164,7 +171,7 @@ export function ResultView({ saved, stl, tookMs }: Props) {
           <PrintPanel
             stl={scaled}
             blocked={pageBlock(report, false)}
-            title={`${saved.title} figurine`}
+            title={saved.title}
             supports={supports}
             onSupportsChange={setSupports}
             checksOk={checking ? null : checksAllowSlicing(report, supports)}
@@ -179,18 +186,26 @@ export function ResultView({ saved, stl, tookMs }: Props) {
                 <li>
                   <b>Made by open models, not by GKod's own model.</b> Picture: your own. Cut-out: rembg with U2-Net (MIT,
                   Apache-2.0). 3D shape:{' '}
-                  {saved.settings.engine === 'trellis'
+                  {!known
+                    ? "the engine on the owner's Mac: TRELLIS.2 by Microsoft (MIT), or Hunyuan3D-2 by Tencent for the owner's own prints"
+                    : saved.settings.engine === 'trellis'
                     ? "TRELLIS.2 by Microsoft (MIT), with Meta's DINOv3 image model (its licence bans military use)"
                     : `${model} by Tencent, for the owner's own prints only`}
-                  . Clean-up, {saved.settings.mode === 'flat' ? 'the pose' : 'plinth'}
-                  {saved.settings.carve ? ', the carved lines' : ''} and checks: GKod's own code.
+                  . Clean-up
+                  {known ? `, ${saved.settings.mode === 'flat' ? 'the pose' : 'plinth'}${saved.settings.carve ? ', the carved lines' : ''}` : ''}{' '}
+                  and checks: GKod's own code.
                 </li>
                 <li>
                   <b>Runs on the owner's Mac.</b> The 3D step needs it switched on, so figurines are sometimes not
                   available. Parts never need it.
                 </li>
                 <li>
-                  {engine.ownerOnly ? (
+                  {!known ? (
+                    <>
+                      <b>Licence.</b> It depends on the engine that made it: see the <a href={links.notices}>notices</a>.
+                      Your pictures and figurines are never used to train GKod's models.
+                    </>
+                  ) : engine.ownerOnly ? (
                     <>
                       <b>Licence.</b> Hunyuan's licence covers the owner's own prints only, so this choice never appears on
                       the public site. Its figurines never train any model.
