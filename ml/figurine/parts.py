@@ -495,8 +495,9 @@ class Piece:
 
 
 # GKod's check (Node) needs about 1 GB per million faces; a piece the reduction could not bring under this is reported
-# unchecked rather than run past the memory the Mac can spare
-CHECK_MAX_FACES = 1_500_000
+# unchecked rather than run past the memory the Mac can spare (a piece whose thin fill skins crowd an edge at every
+# reduction stays heavy: the crayon's body at 1.76 million faces)
+CHECK_MAX_FACES = 2_500_000
 
 
 def _check(m: Mesh, use_gkod: bool) -> dict | None:
@@ -937,8 +938,9 @@ def touch_up(m: Mesh, check: dict | None, use_gkod: bool, rounds: int = 3, most_
 
 def _reduce(m: Mesh, target: int) -> Mesh:
     """About target faces (quadric edge collapse, fast-simplification), still one closed solid of the same volume.
-    The mesher's faces are many and small, and a collapse sometimes crowds an edge where two thin walls nearly touch,
-    so a few nearby targets and strengths are tried before every face is kept."""
+    The mesher's faces are many and small, and a collapse sometimes crowds an edge where two thin walls nearly touch
+    or pinches off a speck (then the main solid is kept if it holds all but 1% of the volume), so a few nearby targets
+    and strengths are tried before every face is kept."""
     if not target or len(m.faces) <= target:
         return m
     try:
@@ -953,10 +955,65 @@ def _reduce(m: Mesh, target: int) -> Mesh:
         pts, tris = fast_simplification.simplify(m.vertices, m.faces.astype(np.int32),
                                                  target_count=int(target * scale), agg=agg)
         out = fd.merge_close(Mesh(np.asarray(pts, np.float64), np.asarray(tris, np.int64)))
-        if (len(out.faces) and is_closed(out) and abs(out.volume - vol) <= 0.01 * vol
-                and face_components(out).max() == 0):
+        if len(out.faces) and face_components(out).max() > 0:
+            # the collapse pinched off a speck (the tip of a keel, a claw): keep the main solid when it is nearly all
+            out, _ = _one_piece(out)
+        if len(out.faces) and not is_closed(out):
+            # corners at one spot joined first (GKod's check joins them too), then sheets sharing an edge split apart
+            out = unpinch(fd.merge_close(out, require_closed=False))
+        if len(out.faces) and is_closed(out) and abs(out.volume - vol) <= 0.01 * vol:
             return out
     return m
+
+
+def unpinch(m: Mesh, eps: float = 0.005) -> Mesh:
+    """Where a collapse made two sheets of the surface share an edge (four faces on it), each sheet round the corners
+    of that edge gets its own copy of the corner, moved eps mm into its own solid, so the surface is closed again
+    (GKod's check joins corners only within 0.0001 mm). Kept as it was if that does not close it."""
+    V, F = m.vertices, m.faces
+    n = np.int64(len(V))
+    e = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    key = np.minimum(e[:, 0], e[:, 1]) * n + np.maximum(e[:, 0], e[:, 1])
+    uniq, counts = np.unique(key, return_counts=True)
+    crowded = uniq[counts > 2]
+    if not len(crowded) or len(crowded) > 500:
+        return m
+    used = dict(zip(uniq.tolist(), counts.tolist()))
+    fn, _ = m.face_normals()
+    faces = F.copy()
+    extra = []
+    for v in np.unique(np.concatenate([crowded // n, crowded % n])):
+        around = np.flatnonzero((F == v).any(1))
+        parent = {int(f): int(f) for f in around}
+
+        def find(a):
+            while parent[a] != a:
+                parent[a] = parent[parent[a]]
+                a = parent[a]
+            return a
+
+        by_corner: dict = {}
+        for f in around:
+            for w in F[f]:
+                if w != v and used[int(min(v, w) * n + max(v, w))] == 2:
+                    by_corner.setdefault(int(w), []).append(int(f))
+        for pair in by_corner.values():
+            if len(pair) == 2:
+                parent[find(pair[0])] = find(pair[1])
+        groups: dict = {}
+        for f in around:
+            groups.setdefault(find(int(f)), []).append(int(f))
+        for g in list(groups.values())[1:]:
+            normal = fn[g].sum(0)
+            normal /= max(np.linalg.norm(normal), 1e-12)
+            extra.append(V[v] - eps * normal)
+            idx = len(V) + len(extra) - 1
+            for f in g:
+                faces[f][faces[f] == v] = idx
+    if not extra:
+        return m
+    out = Mesh(np.concatenate([V, np.asarray(extra)]), faces)
+    return out if is_closed(out) else m
 
 
 def _split(m: Mesh, min_mm3: float = 1.0) -> list[Mesh]:

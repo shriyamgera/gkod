@@ -331,10 +331,10 @@ def closed_surface(m: Mesh) -> bool:
     return bool((forward[0::2] != forward[1::2]).all())
 
 
-def merge_close(m: Mesh, tol: float = 2e-4) -> Mesh:
+def merge_close(m: Mesh, tol: float = 2e-4, require_closed: bool = True) -> Mesh:
     """Corners closer than tol become one and the faces that shrink to nothing go. GKod's checks weld corners within
     1e-4 mm when they read an STL, so two corners that close would otherwise crowd an edge there. Kept as it was if
-    merging would open the surface."""
+    merging would open the surface (unless require_closed is False)."""
     if len(m.vertices) < 2:
         return m
     pairs = cKDTree(m.vertices).query_pairs(tol, output_type="ndarray")
@@ -359,4 +359,4 @@ def merge_close(m: Mesh, tol: float = 2e-4) -> Mesh:
     first = np.zeros(label.max() + 1, np.int64)
     first[label[::-1]] = np.arange(n)[::-1]
     out = Mesh(m.vertices[first[used]], remap[faces])
-    return out if len(out.faces) and closed_surface(out) else m
+    return out if len(out.faces) and (closed_surface(out) or not require_closed) else m

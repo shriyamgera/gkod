@@ -327,3 +327,13 @@ def test_a_tilted_plan_never_loses_to_the_best_level_one():
         p = pa.plan(shape, CUTS)
         assert p.info["clean"]
         assert p.info["shown"] <= p.info["best_level_shown"] + 0.1  # (rounded to 0.1 in the report)
+
+
+def test_two_sheets_sharing_an_edge_are_split_apart():
+    # two cubes touching along one edge: welded, that edge has four faces (the way a hard reduction can leave a mesh)
+    a, b = mo.box((10, 10, 10), (0, 0, 5)), mo.box((10, 10, 10), (10, 10, 5))
+    touching = mo.weld(mo.concatenate([a, b]).triangles())
+    assert not mo.is_closed(touching)
+    split = pa.unpinch(touching)
+    assert mo.is_closed(split) and mo.is_closed(mo.weld(split.triangles(), tol=1e-4))
+    assert split.volume == pytest.approx(2000, rel=1e-3)
