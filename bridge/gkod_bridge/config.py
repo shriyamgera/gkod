@@ -24,8 +24,16 @@ TIMEOUT_S = 300
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 # a 4 MB picture is about 5.6 MB as base64, plus the code and words
 MAX_BODY_BYTES = 8 * 1024 * 1024
+# POST /figurine may carry the main picture and up to 3 extra views, each up to 4 MB
+FIGURINE_BODY_BYTES = 24 * 1024 * 1024
 # job folders and their sessions are kept this long, so an edit can continue the session that made the part
 KEEP_DAYS = 7
+
+# Figurine jobs, picture to mesh (docs/figurine-bridge.md): the time limit and the memory guard, both settable
+FIGURINE_TIMEOUT_S = 900
+FIGURINE_MAX_MB = 10240
+# a finished figurine job's folder is kept this long (or until the next job starts)
+FIGURINE_KEEP_S = 3600
 
 MCP_SERVER_NAME = "gkod"
 MCP_TOOLS = ("list_examples", "compile_part", "check_part", "render_part", "preview_example")
@@ -62,6 +70,20 @@ def default_mcp_python() -> Path:
     return here
 
 
+def env_number(name: str, default: float) -> float:
+    """A positive number from the environment, or default when it is not set."""
+    text = os.environ.get(name, "").strip()
+    if not text:
+        return default
+    try:
+        value = float(text)
+    except ValueError:
+        raise ValueError(f"{name} must be a number, not {text!r}.") from None
+    if value <= 0:
+        raise ValueError(f"{name} must be more than 0.")
+    return value
+
+
 def default_pairing_file() -> Path:
     chosen = os.environ.get("GKOD_BRIDGE_PAIRING_FILE")
     return Path(chosen).expanduser() if chosen else BRIDGE_DIR / ".pairing"
@@ -95,3 +117,11 @@ class Settings:
     kill_grace_s: float = 3
     # one line per finished job in the terminal
     log: bool = False
+    # the figurine engine's command line, with {input}, {output} and {workdir} filled in for each job
+    figurine_command: str | None = field(default_factory=lambda: os.environ.get("FIGURINE_COMMAND") or None)
+    figurine_timeout_s: float = field(default_factory=lambda: env_number("GKOD_FIGURINE_TIMEOUT", FIGURINE_TIMEOUT_S))
+    # the most memory, in MB, the engine's whole process group may hold
+    figurine_max_mb: float = field(default_factory=lambda: env_number("GKOD_FIGURINE_MAX_MB", FIGURINE_MAX_MB))
+    # seconds between memory readings of a running figurine job
+    figurine_poll_s: float = 1
+    figurine_keep_s: float = FIGURINE_KEEP_S

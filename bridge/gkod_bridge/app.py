@@ -1,4 +1,5 @@
-"""The HTTP side: /health, /run (Server-Sent Events) and /stop, for the GKod site only, on this Mac only."""
+"""The HTTP side: /health, /run (Server-Sent Events), /stop and the figurine jobs, for the GKod site only, on this Mac
+only."""
 
 import base64
 import binascii
@@ -9,13 +10,14 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import __version__, pairing
 from .claude import MODEL, ClaudeInfo
-from .config import MAX_BODY_BYTES, MAX_IMAGE_BYTES, PAIRING_HEADER, Settings
+from .config import FIGURINE_BODY_BYTES, MAX_BODY_BYTES, MAX_IMAGE_BYTES, PAIRING_HEADER, Settings
+from .figurine import MEDIA_TYPES, VIEW_LABELS, FigurineRunner, NotConfigured, ViewsNotTaken, check_picture
 from .jobs import Busy, JobRequest, Runner
 
 OPEN_PATHS = {"/health"}
@@ -71,12 +73,14 @@ class Guard:
 
         # the connection is closed after a 413, so the rest of a big body is not even taken in
         too_big = _plain(413, "too-big", "The request is too big.", {**cors, "Connection": "close"})
+        # a figurine job may carry four pictures; everything else keeps the smaller cap
+        limit = FIGURINE_BODY_BYTES if scope["path"] == "/figurine" else MAX_BODY_BYTES
         length = headers.get("content-length")
-        if length and (not length.isdigit() or int(length) > MAX_BODY_BYTES):
+        if length and (not length.isdigit() or int(length) > limit):
             await too_big(scope, receive, send)
             return
         # The body is read here, counting bytes, so the cap also holds for a chunked body with no Content-Length.
-        body = await _read_body(receive, MAX_BODY_BYTES)
+        body = await _read_body(receive, limit)
         if body is None:
             await too_big(scope, receive, send)
             return
@@ -148,6 +152,28 @@ class RunBody(BaseModel):
     model: str | None = Field(None, max_length=80)
 
 
+class ViewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # left, back or right (checked in figurine_views, for a plain message)
+    label: str = Field(..., max_length=40)
+    # base64 JPEG or PNG, or a data: URL of one
+    image: str = Field(..., max_length=MAX_BODY_BYTES)
+
+
+class FigurineBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # base64 JPEG or PNG, or a data: URL of one: the subject from the front
+    image: str = Field(..., max_length=MAX_BODY_BYTES)
+    format: Literal["stl", "glb"] = "stl"
+    # optional: up to 3 real pictures of the same subject from its left, back or right
+    views: list[ViewBody] | None = None
+
+
+NO_JOB = "There is no such figurine job. It may have been cleaned up: start a new one."
+
+
 def decode_image(value: str) -> tuple[bytes, str]:
     """The picture's bytes and type. Raises ValueError with a plain message."""
     data = re.sub(r"^data:image/[a-z+]+;base64,", "", value.strip())
@@ -162,6 +188,28 @@ def decode_image(value: str) -> tuple[bytes, str]:
     if raw.startswith(b"\x89PNG\r\n\x1a\n"):
         return raw, "image/png"
     raise ValueError("The picture must be a JPEG or PNG.")
+
+
+def figurine_views(views: list[ViewBody] | None) -> dict[str, tuple[bytes, str]]:
+    """The extra views as {label: (bytes, type)}, each checked like the main picture. Raises ValueError with a plain
+    message."""
+    views = views or []
+    if len(views) > len(VIEW_LABELS):
+        raise ValueError(f"At most {len(VIEW_LABELS)} extra views: one each for {', '.join(VIEW_LABELS)}.")
+    checked: dict[str, tuple[bytes, str]] = {}
+    for view in views:
+        if view.label not in VIEW_LABELS:
+            raise ValueError(f"Unknown view {view.label!r}: use {', '.join(VIEW_LABELS)} (the main picture is the front).")
+        if view.label in checked:
+            raise ValueError(f"There are two {view.label} views: send one of each at most.")
+        try:
+            raw, media_type = decode_image(view.image)
+            check_picture(raw, media_type)
+        except ValueError as problem:
+            message = str(problem)
+            raise ValueError(f"The {view.label} view: {message[0].lower()}{message[1:]}") from None
+        checked[view.label] = (raw, media_type)
+    return checked
 
 
 def to_job(body: RunBody) -> JobRequest:
@@ -198,17 +246,21 @@ def sse(item: dict[str, Any] | None) -> bytes:
 
 def create_app(settings: Settings) -> FastAPI:
     runner = Runner(settings)
+    figurines = FigurineRunner(settings)
     info = ClaudeInfo(settings.claude_path)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         settings.work_root.mkdir(parents=True, exist_ok=True, mode=0o700)
         runner.sessions.clean()
+        figurines.clean_folders()
         yield
         await runner.shutdown()
+        await figurines.shutdown()
 
     app = FastAPI(title="GKod bridge", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.runner = runner
+    app.state.figurines = figurines
 
     @app.exception_handler(RequestValidationError)
     async def invalid(_: Request, exc: RequestValidationError) -> JSONResponse:
@@ -222,7 +274,16 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/health")
     async def health() -> dict[str, Any]:
         tools_found = settings.mcp_python.is_file()
-        return {"ok": True, "bridge": __version__, **(await info.get()), "tools_found": tools_found, "busy": runner.busy}
+        return {
+            "ok": True,
+            "bridge": __version__,
+            **(await info.get()),
+            "tools_found": tools_found,
+            "busy": runner.busy,
+            "figurine_ready": figurines.ready(),
+            "figurine_views": figurines.views_ready(),
+            "figurine_busy": figurines.busy,
+        }
 
     @app.post("/run", response_model=None)
     async def run(body: RunBody) -> StreamingResponse | JSONResponse:
@@ -249,6 +310,61 @@ def create_app(settings: Settings) -> FastAPI:
     @app.post("/stop")
     async def stop() -> dict[str, bool]:
         return {"stopped": runner.stop()}
+
+    @app.post("/figurine", response_model=None)
+    async def figurine_start(body: FigurineBody) -> JSONResponse:
+        try:
+            raw, media_type = decode_image(body.image)
+            check_picture(raw, media_type)
+            views = figurine_views(body.views)
+        except ValueError as problem:
+            status = 413 if "over 4 MB" in str(problem) else 400
+            return _plain(status, "bad-request", str(problem))
+        try:
+            job = figurines.start(raw, media_type, body.format, views)
+        except Busy:
+            return _plain(409, "busy", "The figurine engine is already working on another picture. Wait for it, or cancel it.")
+        except NotConfigured as problem:
+            return _plain(503, "not-configured", str(problem))
+        except ViewsNotTaken:
+            return _plain(
+                503, "no-views", "The figurine engine on this Mac takes one picture only. Send the picture without views, or set {views} in FIGURINE_COMMAND (see docs/figurine-bridge.md)."
+            )
+        return JSONResponse(
+            {"job_id": job.id, "state": job.state, "status_url": f"/figurine/{job.id}", "result_url": f"/figurine/{job.id}/result"},
+            status_code=202,
+        )
+
+    @app.get("/figurine/{job_id}", response_model=None)
+    async def figurine_status(job_id: str) -> dict[str, Any] | JSONResponse:
+        job = figurines.get(job_id)
+        if not job:
+            return _plain(404, "no-job", NO_JOB)
+        return job.status()
+
+    @app.get("/figurine/{job_id}/result", response_model=None)
+    async def figurine_result(job_id: str) -> FileResponse | JSONResponse:
+        job = figurines.get(job_id)
+        if not job:
+            return _plain(404, "no-job", NO_JOB)
+        if job.state != "done":
+            return _plain(409, "not-ready", "The figurine is not done." if job.state == "running" else "This figurine job did not make a mesh.")
+        path = job.result_path()
+        if not path:
+            return _plain(404, "no-job", NO_JOB)
+        return FileResponse(
+            path,
+            media_type=MEDIA_TYPES[job.format],
+            filename=f"figurine-{job.id[:8]}.{job.format}",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/figurine/{job_id}/cancel", response_model=None)
+    async def figurine_cancel(job_id: str) -> dict[str, bool] | JSONResponse:
+        job = figurines.get(job_id)
+        if not job:
+            return _plain(404, "no-job", NO_JOB)
+        return {"cancelled": await figurines.cancel(job)}
 
     app.add_middleware(Guard, settings=settings)
     return app

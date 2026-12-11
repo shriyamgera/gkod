@@ -193,6 +193,8 @@ def bridge(tmp_path: Path):
         attach_timeout_s=5,
         heartbeat_s=0.5,
         kill_grace_s=0.5,
+        # no figurine engine unless a test sets one, whatever FIGURINE_COMMAND says
+        figurine_command=None,
     )
     app = create_app(settings)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="on"))

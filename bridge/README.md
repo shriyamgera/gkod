@@ -26,6 +26,9 @@ Settings, all optional:
 | `GKOD_MCP_PYTHON` | The MCP server's Python. Default: `mcp/.venv/bin/python` in this checkout, or, in a linked git worktree without one, in the main checkout. |
 | `GKOD_BRIDGE_WORK` | Where job folders go. Default: `gkod-bridge` in the system temp folder. A folder inside the repository is refused. |
 | `GKOD_BRIDGE_PAIRING_FILE` | Where the pairing code is kept. Default: `bridge/.pairing` (git-ignored). |
+| `FIGURINE_COMMAND` | The figurine engine's command line, with `{input}`, `{output}` and `{workdir}`, and `{views}` (a word on its own) if it takes extra views (see [Figurine jobs](#figurine-jobs-picture-to-mesh)). Without it, figurine jobs are refused. |
+| `GKOD_FIGURINE_TIMEOUT` | A figurine job's time limit in seconds. Default: 900. |
+| `GKOD_FIGURINE_MAX_MB` | The most memory, in MB, the figurine engine's processes may hold together. Default: 10240. |
 
 `--new-code` makes a new pairing code; pages that remembered the old one must pair again.
 
@@ -67,7 +70,19 @@ The answer is a stream of Server-Sent Events:
 
 A job never runs without GKod's tools, since Claude Code would then answer without compiling, checking or looking at the part. If the MCP server's Python is missing, the job is refused at once (`tools-missing`). If Claude Code's first line says the `gkod` server did not connect (`failed`, `needs-auth`, or not listed), the job is stopped there (`tools-failed`).
 
-`GET /health` answers `{"ok", "bridge", "claude_found", "claude_version", "logged_in", "tools_found", "busy"}`; `tools_found` says whether the MCP server's Python is there. Only the logged-in flag is read from `claude auth status`; nothing about the account is passed on.
+`GET /health` answers `{"ok", "bridge", "claude_found", "claude_version", "logged_in", "tools_found", "busy", "figurine_ready", "figurine_views", "figurine_busy"}`; `tools_found` says whether the MCP server's Python is there. Only the logged-in flag is read from `claude auth status`; nothing about the account is passed on.
+
+## Figurine jobs (picture to mesh)
+
+The back end of a future Figurine mode; the design is in [docs/figurine-bridge.md](../docs/figurine-bridge.md). The bridge has no model of its own: it runs the owner's engine command (`FIGURINE_COMMAND`, for example a Hunyuan3D-2mini or TRELLIS.2 script), without a shell, in the job's own folder in the work folder. GKod's own engine is [ml/figurine/engine.py](../ml/figurine/engine.py), which wraps the owner's image-to-3D model with the cut-out, the print-ready layer and GKod's checks; how to turn it on is in [the design note](../docs/figurine-bridge.md#how-to-turn-on-the-figurine-engine-on-the-owners-mac).
+
+- `POST /figurine` with `{"image", "format"}` (a JPEG or PNG of at most 4 MB and 64 to 4096 px a side; `stl` or `glb`) answers 202 `{"job_id", ...}` at once. 409 while another figurine job runs (Claude Code jobs have their own slot), 503 without a usable engine.
+- Optional `"views": [{"label", "image"}, ...]`: up to 3 real pictures of the same subject, labelled `left`, `back` or `right` (one each), checked like the main picture (the body may then be up to 24 MB). The bridge saves them in the job folder and puts one `label=path` word per view where `FIGURINE_COMMAND` has `{views}` (no word at all without views). `GET /health` says `figurine_views: true` when the engine's command has `{views}`; otherwise a job with views gets 503 `no-views`.
+- `GET /figurine/{job_id}` gives the state (`running`, `done`, `failed`, `cancelled`), the step and the progress. The engine reports progress with lines such as `STEP shape 40` on its standard output, for the steps `cutout`, `shape`, `surface`, `cleanup` and `check`.
+- `GET /figurine/{job_id}/result` gives the mesh (binary, `model/stl` or `model/gltf-binary`), only once it is done and only as a plain file in the job's folder.
+- `POST /figurine/{job_id}/cancel` stops it.
+
+The page does not have to stay open while a job runs. A job is stopped (its whole process group) at the time limit, when its processes hold more than `GKOD_FIGURINE_MAX_MB`, on cancel and when the bridge stops. The page never names a file: job ids are 32 random hex characters and every path is the bridge's own. What the engine prints, other than the `STEP` lines, stays out of the answers; when a job fails, the end of its error output is printed in the bridge's terminal. A failed or cancelled job's folder is deleted at once, a finished one when the next job starts, an hour after it ended, or when the bridge starts or stops.
 
 ## Privacy and training
 
@@ -81,6 +96,8 @@ bridge/.venv/bin/python -m pytest bridge
 ```
 
 The tests start the bridge on a free port with a fake `claude` ([tests/fake_claude.py](tests/fake_claude.py)) that prints hand-written stream-json lines, records how it was started and calls no model. They cover pairing, CORS and the preflight, the Host check, bad requests and length limits, the body cap (also for a chunked body), progress steps, the code and Assumptions line, sessions (and that only the bridge's own are continued), each job's own `GKOD_OUT`, pictures, 409 when busy, stop, the time limit (killing a process that ignores SIGTERM, and its child), the page going away, missing or failed GKod tools, and each error message.
+
+The figurine tests use a fake engine ([tests/fake_figurine.py](tests/fake_figurine.py)) that prints `STEP` lines and writes a small STL or GLB. They cover a job from start to mesh, progress, 409 when busy, bad pictures, extra views (passed one word each, left out when there are none, bad labels, too many, bad pictures, an engine without `{views}`, the 24 MB body), cancel, the time limit, the memory guard, engine failures, a missing engine, pairing and origins, and paths outside the job folder (malformed ids, an engine that leaves a link to another file). [tests/test_figurine_engine.py](tests/test_figurine_engine.py) runs a job through the real engine with a fake image-to-3D generator; it needs the ml virtualenv (`GKOD_ML_PYTHON`, or `ml/.venv` here or in the main checkout) and is skipped without it.
 
 One test uses the real `claude`, the real GKod tools and the owner's plan, so it only runs when asked. It also checks that the tools' files end up in the job's own folder:
 
