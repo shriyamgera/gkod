@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { findExample } from './examples';
 import { modelStore } from './models/store';
+import { jobMemory } from './figurine/store';
+import { FigurineJobPage, FigurinePage } from './pages/FigurinePage';
 import { ModelPage } from './pages/ModelPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { NoticesPage } from './pages/NoticesPage';
@@ -19,6 +21,10 @@ function Page({ route }: { route: Route }) {
       return <PartPage key={route.exampleId} exampleId={route.exampleId} />;
     case 'model':
       return <ModelPage key={route.modelId} modelId={route.modelId} />;
+    case 'figurine':
+      return <FigurinePage />;
+    case 'figurineJob':
+      return <FigurineJobPage key={route.jobId} jobId={route.jobId} />;
     case 'notices':
       return <NoticesPage />;
     case 'notFound':
@@ -34,6 +40,10 @@ function pageTitle(route: Route): string {
       return `${findExample(route.exampleId)?.name ?? 'Page not found'} · GKod`;
     case 'model':
       return `${modelStore.get(route.modelId)?.title ?? 'Part not found'} · GKod`;
+    case 'figurine':
+      return 'Figurine · GKod';
+    case 'figurineJob':
+      return `${jobMemory.get(route.jobId)?.title ?? 'Figurine'} · GKod`;
     case 'notices':
       return 'Notices · GKod';
     case 'notFound':
