@@ -1,6 +1,6 @@
 # Figurine jobs through the bridge (design note)
 
-The back end of a future "Figurine" mode: the site sends a picture to the [bridge](../bridge/README.md) on the owner's Mac, the bridge runs an image-to-3D engine there, and the site fetches the mesh. This note covers only the bridge side. The website screen comes later, after a mockup is approved.
+The back end of a future "Figurine" mode: the site sends a picture to the [bridge](../bridge/README.md) on the owner's Mac, the bridge runs an image-to-3D engine there, and the site fetches the mesh. This note covers the bridge side; the website's Figurine screen (`app/src/figurine/`, mockup approved 12 Dec 2026) uses it.
 
 ## Endpoints
 
@@ -12,7 +12,7 @@ All four need the pairing code, like `/run` and `/stop`. `GET /health` stays ope
 | `GET /figurine/{job_id}` | The job's state and progress, polled by the page | 200 status (below) |
 | `GET /figurine/{job_id}/result` | The mesh, once the job is done | 200 binary STL (`model/stl`) or GLB (`model/gltf-binary`) |
 | `POST /figurine/{job_id}/cancel` | Stops a running job | 200 `{"cancelled": true}`, or `false` if it had already ended |
-| `GET /health` | As now, plus `figurine_ready` (an engine is set up and found), `figurine_views` (it also takes extra views) and `figurine_busy` | 200 |
+| `GET /health` | As now, plus `figurine_ready` (an engine is set up and found), `figurine_views` (the public engine also takes extra views), `figurine_busy` and `figurine_engines` (each engine set up and found: `[{"name": "trellis", "views": false}, {"name": "hunyuan", "views": true}]`) | 200 |
 
 Request body for `POST /figurine` (JSON, nothing else allowed):
 
@@ -21,6 +21,18 @@ Request body for `POST /figurine` (JSON, nothing else allowed):
 ```
 
 `format` is `stl` (default) or `glb`.
+
+### Engine and settings (optional)
+
+The figurine screen sends three more fields; a job without them runs exactly as before, with the engine's own settings:
+
+```json
+{ "image": "<...>", "format": "stl", "engine": "trellis", "mode": "plinth", "ink": "off" }
+```
+
+- `engine`: `trellis` (default) runs `FIGURINE_COMMAND`, the public engine (TRELLIS.2); `hunyuan` runs `FIGURINE_COMMAND_HUNYUAN`, the owner-only engine (Hunyuan3D-2, whose licence covers the owner's own prints only), a command of the same kind. Asking for an engine that is not set up gets 503 `not-configured`. `GET /health` lists the engines that are set up and found in `figurine_engines`, so the page offers Hunyuan only on the owner's Mac, when it is there.
+- `mode`: `plinth`, `flat` or `parts`, and `ink`: `off` or `engrave`. The bridge hands them to the engine as `GKOD_FIGURINE_MODE` and `GKOD_FIGURINE_INK` in its environment, over the bridge's own; left out, the engine keeps whatever the bridge's shell set. (An engine command that itself has `--mode` overrides the variable, so leave `--mode` out of `FIGURINE_COMMAND`.)
+- Anything else in these fields gets 400 `bad-request`.
 
 ### Extra views (optional)
 
@@ -257,6 +269,7 @@ None of the owner's paths are in the repository: everything comes from these env
 | Variable | What it is | Default |
 |---|---|---|
 | `FIGURINE_COMMAND` | The bridge's engine command (below) | none: figurine jobs are off |
+| `FIGURINE_COMMAND_HUNYUAN` | The owner-only engine's command, the same kind as `FIGURINE_COMMAND` (for jobs that ask for `"engine": "hunyuan"`). Its generator settings differ from TRELLIS.2's, so give them in the command, for example `env GKOD_FIGURINE_GENERATOR=... GKOD_FIGURINE_UP=y GKOD_FIGURINE_FRONT=z '$GKOD/ml/.venv/bin/python' '$GKOD/ml/figurine/engine.py' --input {input} --output {output} --workdir {workdir} --views {views}` (the bridge runs `env` without a shell) | none: only `FIGURINE_COMMAND` runs |
 | `GKOD_FIGURINE_GENERATOR` | The image-to-3D command, with `{image}` (the cut-out PNG) and `{mesh}` (where it writes the mesh); `{workdir}` may be used too. Used for every job with one picture | none: the engine exits with 2 |
 | `GKOD_FIGURINE_GENERATOR_MV` | The multi-view command, used only for a job with extra views: `{image}` (the front cut-out), `{mesh}` and `{views}`, a word on its own that becomes one `label=cut-out` word per view (left, back, right order); `{workdir}` may be used too. It must write the same axes as `GKOD_FIGURINE_GENERATOR` (`GKOD_FIGURINE_UP` and `GKOD_FIGURINE_FRONT` apply to both) | none: a job with views exits with 2; jobs with one picture are not affected |
 | `GKOD_FIGURINE_MESH_EXT` | The file type the generator writes: `stl`, `obj` or `3mf` | `stl` |
@@ -380,7 +393,6 @@ Then start the bridge from the same shell (`bridge/.venv/bin/python -m gkod_brid
 
 ## Not in this step
 
-- The website screen (needs an approved mockup first), including any way to add extra views there.
 - Separate axes for the multi-view generator: `GKOD_FIGURINE_UP` and `GKOD_FIGURINE_FRONT` apply to both generators, so pair Hunyuan3D-2mv with Hunyuan3D-2mini (same axes), not with TRELLIS.2.
 - A Server-Sent Events stream of the progress, in the shape `/run` uses; polling is enough for a job of minutes.
 - Engine-specific error codes (such as "no subject found in the picture").

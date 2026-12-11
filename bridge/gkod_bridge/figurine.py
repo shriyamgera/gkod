@@ -36,6 +36,11 @@ VIEWS_WORD = "{views}"
 # the extra views a job may carry besides its main picture (the front), in the order they are handed on. "left" shows
 # the subject's own left side, so it faces image-left; "right" faces image-right
 VIEW_LABELS = ("left", "back", "right")
+# the engines a job may ask for by name: FIGURINE_COMMAND (the public engine, TRELLIS.2) and FIGURINE_COMMAND_HUNYUAN
+# (owner-only)
+ENGINES = ("trellis", "hunyuan")
+# settings a job may bring, handed to the engine as these environment variables (ml/figurine/engine.py reads them)
+JOB_SETTINGS = {"mode": "GKOD_FIGURINE_MODE", "ink": "GKOD_FIGURINE_INK"}
 
 MIN_SIDE = 64
 MAX_SIDE = 4096
@@ -53,6 +58,7 @@ MESSAGES = {
     "no-output": "The figurine engine finished without making a mesh. Try again, or try another picture.",
     "bad-output": "The figurine engine's file is not a usable STL or GLB mesh, so it was not used.",
     "cancelled": "Stopped.",
+    "no-hunyuan": "Hunyuan is not set up on this Mac. Start the bridge with FIGURINE_COMMAND_HUNYUAN set, or use TRELLIS.2.",
 }
 
 
@@ -216,10 +222,12 @@ def _extension(media_type: str) -> str:
 
 class FigurineJob:
     def __init__(self, runner: "FigurineRunner", words: list[str], picture: bytes, media_type: str, fmt: str,
-                 views: dict[str, tuple[bytes, str]] | None = None) -> None:
+                 views: dict[str, tuple[bytes, str]] | None = None, env: dict[str, str] | None = None) -> None:
         self.runner = runner
         self.settings: Settings = runner.settings
         self.words = words
+        # the job's own settings for the engine, on top of the bridge's environment (none: exactly as before)
+        self.env = dict(env or {})
         self.picture = picture
         self.format = fmt
         self.id = uuid.uuid4().hex
@@ -329,6 +337,7 @@ class FigurineJob:
                 stderr=asyncio.subprocess.PIPE,
                 start_new_session=True,
                 limit=LINE_LIMIT,
+                env={**os.environ, **self.env} if self.env else None,
             )
         except OSError:
             self.fail("engine-missing")
@@ -426,31 +435,46 @@ class FigurineRunner:
     def busy(self) -> bool:
         return self.current is not None
 
+    def command(self, engine: str = "trellis") -> str | None:
+        return self.settings.figurine_command_hunyuan if engine == "hunyuan" else self.settings.figurine_command
+
     def ready(self) -> bool:
-        try:
-            engine_words(self.settings.figurine_command)
-        except NotConfigured:
-            return False
-        return True
+        """True when the public engine is set up and found (or, on the owner's Mac, only the owner-only one)."""
+        return bool(self.engines())
 
     def views_ready(self) -> bool:
-        """True when the engine is ready and its command takes extra views."""
+        """True when the public engine is ready and its command takes extra views."""
         try:
-            return takes_views(engine_words(self.settings.figurine_command))
+            return takes_views(engine_words(self.command()))
         except NotConfigured:
             return False
 
-    def start(self, picture: bytes, media_type: str, fmt: str, views: dict[str, tuple[bytes, str]] | None = None) -> FigurineJob:
-        """Raises Busy while a job runs, NotConfigured without a usable engine, ViewsNotTaken for extra views the
-        engine has no place for."""
+    def engines(self) -> list[dict[str, Any]]:
+        """The engines set up and found, by name, each with whether it takes extra views."""
+        found = []
+        for name in ENGINES:
+            try:
+                words = engine_words(self.command(name))
+            except NotConfigured:
+                continue
+            found.append({"name": name, "views": takes_views(words)})
+        return found
+
+    def start(self, picture: bytes, media_type: str, fmt: str, views: dict[str, tuple[bytes, str]] | None = None,
+              engine: str = "trellis", env: dict[str, str] | None = None) -> FigurineJob:
+        """Raises Busy while a job runs, NotConfigured without a usable engine of that name, ViewsNotTaken for extra
+        views the engine has no place for."""
         if self.current is not None:
             raise Busy
-        words = engine_words(self.settings.figurine_command)
+        command = self.command(engine)
+        if engine == "hunyuan" and not (command or "").strip():
+            raise NotConfigured(MESSAGES["no-hunyuan"])
+        words = engine_words(command)
         if views and not takes_views(words):
             raise ViewsNotTaken
         # one result is kept at a time: the earlier jobs' folders go now
         self.prune(everything=True)
-        job = FigurineJob(self, words, picture, media_type, fmt, views)
+        job = FigurineJob(self, words, picture, media_type, fmt, views, env)
         job.prepare()
         self.jobs[job.id] = job
         self.current = job

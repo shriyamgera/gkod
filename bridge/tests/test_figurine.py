@@ -547,3 +547,49 @@ def test_the_views_placeholder_is_a_word_on_its_own():
     for template in (f"{sys.executable} {{input}} {{output}} --views={{views}}", "{views} {input} {output}"):
         with pytest.raises(NotConfigured):
             engine_words(template)
+
+
+def test_a_job_may_name_its_engine_and_bring_its_settings(bridge, monkeypatch):
+    record = engine(bridge, views=False)
+    # the owner-only engine: the same fake, run through env so the record says which command ran
+    hunyuan = shlex.join(["env", "FAKE_ENGINE_NAME=hunyuan"]) + " " + bridge.settings.figurine_command + " {views}"
+    monkeypatch.setenv("GKOD_FIGURINE_MODE", "plinth")
+    monkeypatch.delenv("GKOD_FIGURINE_INK", raising=False)
+    with bridge.client(**PAIRED) as client:
+        assert client.get("/health").json()["figurine_engines"] == [{"name": "trellis", "views": False}]
+        refused = start(client, engine="hunyuan")
+        assert refused.status_code == 503 and "FIGURINE_COMMAND_HUNYUAN" in refused.json()["message"]
+
+        bridge.settings.figurine_command_hunyuan = hunyuan
+        health = client.get("/health").json()
+        assert health["figurine_engines"] == [{"name": "trellis", "views": False}, {"name": "hunyuan", "views": True}]
+        assert health["figurine_ready"] is True and health["figurine_views"] is False
+
+        job_id = start(client, mode="flat", ink="engrave").json()["job_id"]
+        assert wait_state(client, job_id, "done")["state"] == "done"
+        job_id = start(client, engine="hunyuan", views=[view("back")], ink="off").json()["job_id"]
+        assert wait_state(client, job_id, "done")["state"] == "done"
+        # without settings the engine keeps the bridge's own environment
+        job_id = start(client).json()["job_id"]
+        assert wait_state(client, job_id, "done")["state"] == "done"
+
+        for bad in ({"engine": "meshy"}, {"mode": "sideways"}, {"ink": "paint"}):
+            refused = start(client, **bad)
+            assert refused.status_code == 400 and refused.json()["error"] == "bad-request"
+    first, second, third = calls(record)
+    assert first["engine_name"] is None and first["settings"] == {"GKOD_FIGURINE_MODE": "flat", "GKOD_FIGURINE_INK": "engrave"}
+    assert second["engine_name"] == "hunyuan" and second["settings"] == {"GKOD_FIGURINE_MODE": "plinth", "GKOD_FIGURINE_INK": "off"}
+    assert len(second["argv"]) == 4 and second["argv"][3].startswith("back=")
+    assert third["engine_name"] is None and third["settings"] == {"GKOD_FIGURINE_MODE": "plinth", "GKOD_FIGURINE_INK": None}
+
+
+def test_only_the_owner_only_engine_set_up_still_counts_as_ready(bridge):
+    engine(bridge)
+    bridge.settings.figurine_command_hunyuan, bridge.settings.figurine_command = bridge.settings.figurine_command, None
+    with bridge.client(**PAIRED) as client:
+        health = client.get("/health").json()
+        assert health["figurine_ready"] is True and health["figurine_engines"] == [{"name": "hunyuan", "views": False}]
+        refused = start(client)
+        assert refused.status_code == 503 and refused.json()["error"] == "not-configured"
+        job_id = start(client, engine="hunyuan").json()["job_id"]
+        assert wait_state(client, job_id, "done")["state"] == "done"

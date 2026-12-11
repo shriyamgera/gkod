@@ -17,7 +17,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from . import __version__, pairing
 from .claude import MODEL, ClaudeInfo
 from .config import FIGURINE_BODY_BYTES, MAX_BODY_BYTES, MAX_IMAGE_BYTES, PAIRING_HEADER, Settings
-from .figurine import MEDIA_TYPES, VIEW_LABELS, FigurineRunner, NotConfigured, ViewsNotTaken, check_picture
+from .figurine import JOB_SETTINGS, MEDIA_TYPES, VIEW_LABELS, FigurineRunner, NotConfigured, ViewsNotTaken, check_picture
 from .jobs import Busy, JobRequest, Runner
 
 OPEN_PATHS = {"/health"}
@@ -169,6 +169,11 @@ class FigurineBody(BaseModel):
     format: Literal["stl", "glb"] = "stl"
     # optional: up to 3 real pictures of the same subject from its left, back or right
     views: list[ViewBody] | None = None
+    # optional: which engine (FIGURINE_COMMAND is TRELLIS.2, FIGURINE_COMMAND_HUNYUAN the owner-only one), how the
+    # figurine stands and whether its painted lines are carved; left out, the engine's own settings apply
+    engine: Literal["trellis", "hunyuan"] = "trellis"
+    mode: Literal["plinth", "flat", "parts"] | None = None
+    ink: Literal["off", "engrave"] | None = None
 
 
 NO_JOB = "There is no such figurine job. It may have been cleaned up: start a new one."
@@ -283,6 +288,7 @@ def create_app(settings: Settings) -> FastAPI:
             "figurine_ready": figurines.ready(),
             "figurine_views": figurines.views_ready(),
             "figurine_busy": figurines.busy,
+            "figurine_engines": figurines.engines(),
         }
 
     @app.post("/run", response_model=None)
@@ -321,7 +327,8 @@ def create_app(settings: Settings) -> FastAPI:
             status = 413 if "over 4 MB" in str(problem) else 400
             return _plain(status, "bad-request", str(problem))
         try:
-            job = figurines.start(raw, media_type, body.format, views)
+            env = {JOB_SETTINGS[name]: value for name, value in (("mode", body.mode), ("ink", body.ink)) if value}
+            job = figurines.start(raw, media_type, body.format, views, engine=body.engine, env=env)
         except Busy:
             return _plain(409, "busy", "The figurine engine is already working on another picture. Wait for it, or cancel it.")
         except NotConfigured as problem:

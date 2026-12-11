@@ -56,6 +56,9 @@ def main() -> int:
             "input_sha": hashlib.sha256(picture).hexdigest(),
             "workdir_is_dir": os.path.isdir(workdir),
             "views": views,
+            # the job's settings, as the bridge hands them on (unset: the engine's own)
+            "settings": {name: os.environ.get(name) for name in ("GKOD_FIGURINE_MODE", "GKOD_FIGURINE_INK")},
+            "engine_name": os.environ.get("FAKE_ENGINE_NAME"),
         },
     )
     if scenario.get("ignore_term"):
