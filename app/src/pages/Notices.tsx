@@ -156,6 +156,37 @@ const profiles: Item[] = [
   },
 ];
 
+// The figurine's 3D step runs on the owner's Mac, through the GKod bridge. None of these ship with the site.
+const TRELLIS_REPO = 'https://github.com/microsoft/TRELLIS.2';
+const DINOV3_LICENCE = 'https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md';
+
+const figurineModels: Item[] = [
+  {
+    name: 'TRELLIS.2',
+    licence: 'MIT',
+    href: TRELLIS_REPO,
+    note: "Microsoft's image-to-3D model: code and weights. The public engine. It runs on the owner's Mac through mlx-spatial, an MLX port for Apple chips (also MIT).",
+  },
+  {
+    name: 'DINOv3 ViT-L/16',
+    licence: 'DINOv3 License',
+    href: DINOV3_LICENCE,
+    note: "Meta's image model, which TRELLIS.2 needs to read the picture. Its terms are below.",
+  },
+  {
+    name: 'rembg with U2-Net',
+    licence: 'MIT and Apache-2.0',
+    href: 'https://github.com/danielgatis/rembg',
+    note: 'Cuts the subject out of the picture before the 3D step.',
+  },
+  {
+    name: 'Hunyuan3D-2mini and Hunyuan3D-2mv',
+    licence: 'Tencent Hunyuan 3D 2.0 Community License',
+    href: 'https://github.com/Tencent/Hunyuan3D-2/blob/main/LICENSE',
+    note: "Owner's Mac only, for the owner's own prints. Not licensed in the European Union, the United Kingdom or South Korea, and what it makes must not be used to train or improve any AI model. It is never offered on the public site.",
+  },
+];
+
 const fonts: Item[] = [
   { name: 'Archivo', licence: 'SIL Open Font License 1.1', href: 'https://github.com/Omnibus-Type/Archivo' },
   { name: 'IBM Plex Mono', licence: 'SIL Open Font License 1.1', href: 'https://github.com/IBM/plex' },
@@ -327,6 +358,37 @@ export function Notices() {
           offered.
         </p>
         <ItemList items={profiles} label="Printer profiles" />
+      </section>
+
+      <section style={section} aria-labelledby="notices-figurine">
+        <h2 id="notices-figurine" style={heading}>
+          Figurine engine
+        </h2>
+        <p style={text}>
+          A figurine's 3D shape is made by open models that run only on the owner's Mac, through the GKod bridge there.
+          The site does not ship them or send your picture anywhere else; it gets back a mesh and checks it with GKod's own
+          code. Your pictures and figurines never train GKod's models.
+        </p>
+        <ItemList items={figurineModels} label="Models of the figurine engine" />
+
+        <h3 style={{ fontSize: 16, fontWeight: 600, marginTop: 8 }}>DINOv3 License terms, in short</h3>
+        <ul style={{ ...text, paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <li>Free to use, copy, change and share, worldwide and royalty-free, under Meta's DINOv3 License (last updated 19 August 2025).</li>
+          <li>Anyone who passes on DINOv3 or a work made from it must do so under the same terms and include a copy of the licence.</li>
+          <li>
+            Use must follow the law, including trade controls and privacy law. You must not be the target of trade
+            controls (sanctions), and it must not be used for anything under the International Traffic in Arms
+            Regulations or for military or warfare purposes, nuclear industries, espionage, or guns or illegal weapons.
+          </li>
+          <li>No reverse engineering of DINOv3. Research published with it must say it used DINOv3.</li>
+          <li>It comes as it is, with no warranty, and Meta may change the terms.</li>
+        </ul>
+        <p className="muted" style={{ ...text, fontSize: 15 }}>
+          This is a summary, not the licence. <a href={DINOV3_LICENCE}>The full DINOv3 License</a>
+          {' · '}
+          <a href={`${TRELLIS_REPO}/blob/main/LICENSE`}>The TRELLIS.2 licence</a>. The TRELLIS.2 bundle on the owner's Mac
+          also holds BRIA's RMBG-2.0, which is for non-commercial use only; GKod never runs it.
+        </p>
       </section>
 
       <section style={section} aria-labelledby="notices-packages">
