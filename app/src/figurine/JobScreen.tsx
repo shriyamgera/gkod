@@ -5,7 +5,7 @@ import { WarningIcon } from '../part/LiveStatus';
 import '../part/part.css';
 import { links } from '../router';
 import { type Failure, figurineClient } from './api';
-import { DEFAULT_SETTINGS, FIGURINE_ENGINES, modelName } from './engines';
+import { DEFAULT_SETTINGS, modelName } from './engines';
 import { clock, formatDuration, leftText, secondsLeft, stepRows } from './progress';
 import { ResultView } from './ResultView';
 import { jobPictures, startJob } from './startJob';
@@ -254,10 +254,7 @@ function Making({ saved, view, onStop, onRetry }: MakingProps) {
       )}
 
       {running && (
-        <p className="muted fig-small">
-          Step times are estimates from real runs on the owner's Mac. {FIGURINE_ENGINES[saved.settings.engine].short} reports how far it
-          has got only now and then.
-        </p>
+        <p className="muted fig-small">The times still to come are estimates from real runs on the owner's Mac.</p>
       )}
     </>
   );

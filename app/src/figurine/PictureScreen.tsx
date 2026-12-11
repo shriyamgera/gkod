@@ -174,7 +174,7 @@ export function PictureScreen() {
 
             <fieldset className="print-field">
               <legend>How it stands</legend>
-              <div className="print-choices">
+              <div className="print-choices one">
                 <label className="print-choice">
                   <input type="radio" name={`${id}-stand`} value="plinth" checked={settings.mode === 'plinth'} onChange={() => setMode('plinth')} />
                   <span>

@@ -168,7 +168,7 @@ export function ResultView({ saved, stl, tookMs }: Props) {
           />
 
           <div className="part-details">
-            <CheckList report={report} />
+            <CheckList report={report} defaultOpen />
             <Disclosure title="How this was made" defaultOpen>
               <ul className="notes">
                 <li>

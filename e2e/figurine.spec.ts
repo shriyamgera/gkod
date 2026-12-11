@@ -207,7 +207,8 @@ test('makes a figurine on the bridge, shows its progress, then checks, scales an
   await print.getByRole('button', { name: 'Slice for my printer' }).click();
   await expect(print.getByRole('button', { name: 'Download G-code' })).toBeVisible({ timeout: 90_000 });
 
-  await page.getByRole('button', { name: 'What we checked' }).click();
+  // the checks are open, as in the mockup
+  await expect(page.getByRole('button', { name: 'What we checked' })).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('Solid, no holes')).toBeVisible();
 
   expect(sent).toHaveLength(1);

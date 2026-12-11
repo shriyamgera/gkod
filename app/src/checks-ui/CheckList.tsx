@@ -4,10 +4,10 @@ import { CheckIcon, CrossIcon } from './icons';
 import './checks-ui.css';
 
 /** "What we checked": every check with a word and an icon, so the result never rests on colour. */
-export function CheckList({ report }: { report: Report | null }) {
+export function CheckList({ report, defaultOpen = false }: { report: Report | null; defaultOpen?: boolean }) {
   if (!report) return null;
   return (
-    <Disclosure title="What we checked">
+    <Disclosure title="What we checked" defaultOpen={defaultOpen}>
       <ul className="checks">
         {report.results.map((result) => (
           <li key={result.id} className={result.ok ? 'check' : 'check check-problem'}>
