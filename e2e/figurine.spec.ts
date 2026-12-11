@@ -1,0 +1,296 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { crc32, deflateSync } from 'node:zlib';
+import { type BrowserContext, expect, type Page, type Route, test } from '@playwright/test';
+
+// The figurine screen in the built site, with the GKod bridge on this Mac played by the test (the answers of
+// bridge/gkod_bridge/figurine.py: POST /figurine, GET /figurine/<id>, its /result and /cancel). The mesh it sends is a
+// stand-in made by our own OpenSCAD code (fixtures/figurine-stand-in.scad), never a model's output; the viewer, the
+// print checks and the slicer that run on it are the site's own.
+const BRIDGE = 'http://127.0.0.1:8765';
+const ORIGIN = 'http://127.0.0.1:4318';
+const JOB = '9f1c0d6e2b8a4f37a1d5c3e7b9f20a64';
+const CODE = 'ABCD-EFGH-JKMN';
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const CORS = {
+  'Access-Control-Allow-Origin': ORIGIN,
+  'Access-Control-Allow-Methods': 'GET, POST',
+  'Access-Control-Allow-Headers': 'Content-Type, X-GKod-Pairing',
+  'Access-Control-Allow-Private-Network': 'true',
+};
+const STEPS = ['cutout', 'shape', 'surface', 'cleanup', 'check'] as const;
+const LABELS = ['Cutting out the picture', 'Making the 3D shape', 'Adding the surface', 'Cleaning up the mesh', 'Checking it will print'];
+
+// A small PNG of an orange disc on white, made here.
+function picture(side = 160): Buffer {
+  const rows: number[] = [];
+  for (let y = 0; y < side; y++) {
+    rows.push(0);
+    for (let x = 0; x < side; x++) {
+      const inside = (x - side / 2) ** 2 + (y - side / 2) ** 2 < (side / 3) ** 2;
+      rows.push(...(inside ? [240, 74, 0] : [255, 255, 255]));
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), 8 + data.length);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(side, 0);
+  header.writeUInt32BE(side, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.from(rows))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+// The stand-in figurine, compiled with the site's own OpenSCAD build by the gkod command.
+function standIn(out: string): Buffer {
+  const stl = join(out, 'stand-in.stl');
+  execFileSync(process.execPath, [join(ROOT, 'tools/bin/gkod.mjs'), 'compile', join(ROOT, 'e2e/fixtures/figurine-stand-in.scad'), '-o', stl]);
+  return readFileSync(stl);
+}
+
+type Job = { polls: number; finishAfter: number; cancelled: boolean };
+
+// What the bridge says at each poll: the step running and how far it is, one step on at a time.
+const TIMELINE: [step: (typeof STEPS)[number], pct: number][] = [
+  ['cutout', 50],
+  ['shape', 30],
+  ['shape', 60],
+  ['shape', 90],
+  ['surface', 50],
+  ['cleanup', 50],
+  ['check', 50],
+];
+
+function status(job: Job) {
+  const done = !job.cancelled && job.polls >= job.finishAfter;
+  const [step, pct] = TIMELINE[Math.min(job.polls, TIMELINE.length) - 1] ?? TIMELINE[0]!;
+  const index = STEPS.indexOf(step);
+  const steps = STEPS.map((name, i) => ({ name, label: LABELS[i], pct: done || i < index ? 100 : i === index ? pct : 0 }));
+  return {
+    job_id: JOB,
+    state: done ? 'done' : job.cancelled ? 'cancelled' : 'running',
+    step,
+    pct: done ? 100 : index * 15 + pct / 10,
+    steps,
+    ms: job.polls * 61_000,
+    result: done ? { format: 'stl', bytes: 0 } : null,
+    error: job.cancelled ? { problem: 'cancelled', message: 'Stopped.' } : null,
+  };
+}
+
+async function playBridge(page: Page, stl: Buffer, job: Job, engines = [{ name: 'trellis', views: false }]) {
+  const sent: Record<string, unknown>[] = [];
+  const calls: string[] = [];
+  await page.route(`${BRIDGE}/**`, async (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    calls.push(`${request.method()} ${path}`);
+    if (path === '/health') {
+      return route.fulfill({
+        headers: CORS,
+        json: {
+          ok: true,
+          bridge: '0.1.0',
+          claude_found: true,
+          claude_version: '2.1.276',
+          logged_in: true,
+          busy: false,
+          figurine_ready: true,
+          figurine_views: false,
+          figurine_busy: false,
+          figurine_engines: engines,
+        },
+      });
+    }
+    if (request.headers()['x-gkod-pairing'] !== CODE) {
+      return route.fulfill({ status: 401, headers: CORS, json: { error: 'pairing', message: 'Wrong pairing code.' } });
+    }
+    if (path === '/figurine' && request.method() === 'POST') {
+      sent.push(request.postDataJSON());
+      return route.fulfill({ status: 202, headers: CORS, json: { job_id: JOB, state: 'running' } });
+    }
+    if (path === `/figurine/${JOB}`) {
+      job.polls += 1;
+      return route.fulfill({ headers: CORS, json: status(job) });
+    }
+    if (path === `/figurine/${JOB}/result`) return route.fulfill({ headers: { ...CORS, 'content-type': 'model/stl' }, body: stl });
+    if (path === `/figurine/${JOB}/cancel`) {
+      job.cancelled = true;
+      return route.fulfill({ headers: CORS, json: { cancelled: true } });
+    }
+    return route.fulfill({ status: 404, headers: CORS, json: { error: 'no-job' } });
+  });
+  return { sent, calls };
+}
+
+async function toPictureScreen(page: Page, words: string) {
+  await page.goto('');
+  await page.getByRole('radio', { name: /A figurine/ }).check();
+  await expect(page.getByText(/The 3D step runs on the owner's Mac\. It is on now, with nobody waiting\./)).toBeVisible();
+  await page.getByLabel('Describe the figurine you want to print').fill(words);
+  await page.locator('.prompt-bar input[type=file]').setInputFiles({ name: 'disc.png', mimeType: 'image/png', buffer: picture() });
+  await expect(page.getByRole('img', { name: 'Your picture' })).toBeVisible();
+  await page.getByRole('button', { name: 'Make it' }).click();
+  await expect(page.getByText('Step 1 of 2: picture and settings')).toBeVisible();
+}
+
+async function pair(page: Page) {
+  await page.getByRole('button', { name: 'Make the figurine' }).click();
+  await page.getByRole('textbox', { name: 'Pairing code' }).fill(CODE);
+  await page.getByRole('button', { name: 'Use code' }).click();
+}
+
+test('makes a figurine on the bridge, shows its progress, then checks, scales and slices it', async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const stl = standIn(info.outputPath());
+  const job: Job = { polls: 0, finishAfter: 8, cancelled: false };
+  const { sent } = await playBridge(page, stl, job);
+
+  await toPictureScreen(page, 'a round clay bird riding a wooden sled');
+  await expect(page.getByRole('heading', { name: 'Round clay bird riding a wooden sled' })).toBeVisible();
+  // the public engine only: this bridge has no Hunyuan
+  await expect(page.getByLabel(/GKod figurine \(TRELLIS\.2, free to use\)/)).toBeChecked();
+  await expect(page.getByLabel(/Hunyuan/)).toHaveCount(0);
+  await expect(page.getByText('The free engine reads the main picture only, for now.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add a back view' })).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByLabel(/Split into parts/)).toBeDisabled();
+  await expect(page.getByText('About 15 minutes', { exact: true })).toBeVisible();
+  await page.getByLabel(/Carve painted lines/).check();
+  await expect(page.getByText('About 16 minutes', { exact: true })).toBeVisible();
+
+  await pair(page);
+  await expect(page).toHaveURL(new RegExp(`#/figurine/${JOB}$`));
+  await expect(page.getByText('Step 2 of 2: making the figurine')).toBeVisible();
+  const steps = page.getByRole('list', { name: 'Steps' });
+  await expect(steps.getByRole('listitem')).toHaveCount(5);
+  await expect(steps.getByRole('listitem').filter({ hasText: 'Making the 3D shape, running' })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Figurine progress' })).toBeVisible();
+  await expect(page.getByText(/^Time so far \d+:\d\d$/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(page.getByText('You can close this tab and come back; it keeps going.')).toBeVisible();
+
+  // then the result, checked here
+  await expect(page.getByRole('heading', { name: 'Needs supports' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('Figurine · Version 1')).toBeVisible();
+  await expect(page.getByText(/^60 x 37\.2 x 51 mm, 2,598 triangles\. Steep overhang at/)).toBeVisible();
+  await expect(page.getByText(/then TRELLIS\.2 on the owner's Mac in/)).toBeVisible();
+  const print = page.getByRole('region', { name: 'Print', exact: true });
+  await expect(print.getByLabel('Print with supports')).toBeChecked();
+  await expect(print.getByRole('button', { name: 'Slice for my printer' })).not.toHaveAttribute('aria-disabled', 'true');
+
+  // twice as tall: scaled here and checked again
+  await page.getByRole('spinbutton', { name: 'Height in millimetres' }).fill('102');
+  await page.getByRole('spinbutton', { name: 'Height in millimetres' }).press('Enter');
+  await expect(page.getByText(/^120(\.\d)? x 74\.4 x 102 mm, 2,598 triangles\. Steep overhang at 63\.\d mm height$/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/Footprint 120 × 74 mm\./)).toBeVisible();
+
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download STL' }).click()]);
+  expect(file.suggestedFilename()).toBe('round_clay_bird_riding_a_wooden_sled_102mm.stl');
+  const saved = await readFile(await file.path());
+  expect(saved.length).toBe(stl.length);
+
+  await print.getByRole('button', { name: 'Slice for my printer' }).click();
+  await expect(print.getByRole('button', { name: 'Download G-code' })).toBeVisible({ timeout: 90_000 });
+
+  await page.getByRole('button', { name: 'What we checked' }).click();
+  await expect(page.getByText('Solid, no holes')).toBeVisible();
+
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ format: 'stl', engine: 'trellis', mode: 'plinth', ink: 'engrave' });
+  expect(sent[0]).not.toHaveProperty('views');
+  expect(Buffer.from(String(sent[0]!.image), 'base64').subarray(1, 4).toString()).toBe('PNG');
+  expect(errors).toEqual([]);
+});
+
+test('stops a figurine that is still being made', async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const job: Job = { polls: 0, finishAfter: 1_000, cancelled: false };
+  const { calls } = await playBridge(page, standIn(info.outputPath()), job, [
+    { name: 'trellis', views: false },
+    { name: 'hunyuan', views: true },
+  ]);
+
+  await toPictureScreen(page, 'an owl wearing reading glasses');
+  // on the owner's Mac, with Hunyuan set up in the bridge, it is offered as owner-only, with extra views
+  await page.getByLabel(/Hunyuan \(owner only\)/).check();
+  await expect(page.getByText('About 6 minutes', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add a back view' })).not.toHaveAttribute('aria-disabled', 'true');
+  await page.getByLabel(/GKod figurine/).check();
+  await pair(page);
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByText('Stopped. Nothing is kept.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start again' })).toBeVisible();
+  expect(calls).toContain(`POST /figurine/${JOB}/cancel`);
+  expect(errors).toEqual([]);
+});
+
+test('says figurines need the local engine when no bridge answers on this computer', async ({ page }) => {
+  await page.route(`${BRIDGE}/**`, (route) => route.abort());
+  await page.goto('');
+  await page.getByRole('radio', { name: /A figurine/ }).check();
+  await expect(page.getByRole('heading', { name: 'Figurines need the local engine' })).toBeVisible();
+  await expect(page.getByText(/No GKod bridge answered on this computer\./)).toBeVisible();
+  await page.locator('.prompt-bar input[type=file]').setInputFiles({ name: 'disc.png', mimeType: 'image/png', buffer: picture() });
+  await page.getByRole('button', { name: 'Make it' }).click();
+  await expect(page.getByText('Figurines need the local engine on the owner’s Mac, so they cannot be made from this page.')).toBeVisible();
+  // parts still work
+  await page.getByRole('radio', { name: /A part/ }).check();
+  await expect(page.getByLabel('Describe the part you want to print')).toBeVisible();
+});
+
+// The public site, served from the build under its real address: the page never calls this computer on its own.
+const SITE = 'https://shriyamgera.github.io/gkod/';
+const DIST = join(ROOT, 'app/dist');
+
+async function servePublicSite(context: BrowserContext) {
+  const bridgeCalls: string[] = [];
+  await context.route(`${SITE}**`, (route) => {
+    const path = new URL(route.request().url()).pathname.replace(/^\/gkod\//, '') || 'index.html';
+    return route.fulfill({ path: join(DIST, extname(path) ? path : 'index.html') });
+  });
+  await context.route(`${BRIDGE}/**`, (route) => {
+    bridgeCalls.push(route.request().url());
+    return route.abort();
+  });
+  return bridgeCalls;
+}
+
+test('on the public site a visitor is told plainly that figurines need the local engine', async ({ browser }) => {
+  const context = await browser.newContext();
+  const bridgeCalls = await servePublicSite(context);
+  const page = await context.newPage();
+  await page.goto(SITE);
+  await page.getByRole('radio', { name: /A figurine/ }).check();
+  await expect(page.getByRole('heading', { name: 'Figurines need the local engine' })).toBeVisible();
+  await expect(page.getByText(/so figurines cannot be made from this page\. Parts still work\./)).toBeVisible();
+  // only the owner gets a button to look for the bridge
+  await expect(page.getByRole('button', { name: /Look for the figurine engine/ })).toHaveCount(0);
+  expect(bridgeCalls).toEqual([]);
+
+  // the owner opens the site with ?bridge
+  await page.goto(`${SITE}?bridge`);
+  await page.getByRole('radio', { name: /A figurine/ }).check();
+  await expect(page.getByText('Your browser may ask to let this page reach apps on this device.')).toBeVisible();
+  expect(bridgeCalls).toEqual([]);
+  await page.getByRole('button', { name: 'Look for the figurine engine on this Mac' }).click();
+  await expect(page.getByText(/No GKod bridge answered on this computer\./)).toBeVisible();
+  expect(bridgeCalls).toEqual([`${BRIDGE}/health`]);
+  await context.close();
+});
