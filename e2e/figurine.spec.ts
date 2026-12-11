@@ -105,9 +105,6 @@ async function playBridge(page: Page, stl: Buffer, job: Job, engines = [{ name: 
         json: {
           ok: true,
           bridge: '0.1.0',
-          claude_found: true,
-          claude_version: '2.1.276',
-          logged_in: true,
           busy: false,
           figurine_ready: true,
           figurine_views: false,

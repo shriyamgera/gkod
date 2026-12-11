@@ -3,10 +3,10 @@ import { type BridgeState, bridgeStatus, useBridgeStatus } from '../engine';
 import { WarningIcon } from '../part/LiveStatus';
 import { aboutMinutes, type FigurineSettings, totalSeconds } from './engines';
 
-// The figurine's 3D step runs only on the owner's Mac, through the GKod bridge (127.0.0.1). As for Claude Code, the
-// public site never looks for the bridge on its own: in Chrome a public page that calls this computer's address
-// first asks the visitor for permission. So visitors of the public site see plainly that figurines need the local
-// engine; the owner gets a button to look (on this computer's own pages it looks at once).
+// The figurine's 3D step runs only on the owner's Mac, through the GKod bridge (127.0.0.1). As for the bridge's code
+// engine, the public site never looks for the bridge on its own: in Chrome a public page that calls this computer's
+// address first asks the visitor for permission. So visitors of the public site see plainly that figurines need the
+// local engine; the owner gets a button to look (on this computer's own pages it looks at once).
 
 export type LocalEngine =
   | { kind: 'ready'; busy: boolean }
