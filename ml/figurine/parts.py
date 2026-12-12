@@ -411,6 +411,10 @@ def joint_spots(F, axes, level: float, kind: str, s: Settings, region: np.ndarra
     return {"kind": "glue", "level": level}
 
 
+# the grid a dowel is meshed on, in mm
+DOWEL_STEP = 0.25
+
+
 def dowel(r: float, length: float, step: float = 0.1) -> Mesh:
     """A round dowel standing on its end, its top edge chamfered 0.4 mm at 45 degrees."""
     axes = fd.grid((-r - 0.5, -r - 0.5, -0.05 + 0.013), (r + 0.5, r + 0.5, length + 0.5), step)
@@ -1210,7 +1214,9 @@ def _build(figure: Mesh, p: Plan, s: Settings, say, began: float) -> tuple[list[
             if j["kind"] != "dowels":
                 continue
             for d in range(len(j["spots"])):
-                m = dowel(j["r"], j["length"])
+                # on the 0.1 mm grid a 4 mm dowel has some 87,000 faces, which the collapse cannot bring down; on a
+                # 0.25 mm grid it has 12,660, the same size and within 2% of the volume
+                m = dowel(j["r"], j["length"], step=DOWEL_STEP)
                 check = _check(m, s.use_gkod)
                 pieces.append(Piece(f"dowel{sum(pc.kind == 'dowel' for pc in pieces) + 1}", "dowel", m, None,
                                     {"pose": "standing on its end", "check": _public(check), "closed": is_closed(m),

@@ -337,3 +337,13 @@ def test_two_sheets_sharing_an_edge_are_split_apart():
     split = pa.unpinch(touching)
     assert mo.is_closed(split) and mo.is_closed(mo.weld(split.triangles(), tol=1e-4))
     assert split.volume == pytest.approx(2000, rel=1e-3)
+
+
+def test_a_dowel_is_light_closed_and_true_to_size():
+    # on the 0.1 mm grid a 4 mm dowel was 87,000 faces (4 MB in every plate), which the face reduction cannot lower
+    for r, length in ((2.0, 7.8), (1.0, 3.8)):
+        m = pa.dowel(r, length, step=pa.DOWEL_STEP)
+        assert mo.is_closed(m) and len(m.faces) < 15_000
+        assert np.allclose(m.extents, [2 * r, 2 * r, length], atol=0.02)
+        fine = pa.dowel(r, length, step=0.1)  # the 0.1 mm grid it was made on before, chamfer and all
+        assert abs(m.volume - fine.volume) < 0.03 * fine.volume
