@@ -3,7 +3,7 @@
 // it set up, because its licence covers the owner's own prints and nothing more.
 
 export type FigurineEngineId = 'trellis' | 'hunyuan';
-export type StandMode = 'plinth' | 'flat';
+export type StandMode = 'plinth' | 'flat' | 'parts';
 export type StepName = 'cutout' | 'shape' | 'surface' | 'cleanup' | 'check';
 
 export const STEP_NAMES: StepName[] = ['cutout', 'shape', 'surface', 'cleanup', 'check'];
@@ -67,10 +67,14 @@ export const FIGURINE_ENGINES: Record<FigurineEngineId, FigurineEngine> = {
 
 // Carving the painted lines adds about a minute and a half to the clean-up.
 export const CARVE_SECONDS = 90;
+// Cutting it into pieces adds 6 to 13 minutes after the generator (real runs on the owner's Mac, 11 Dec 2026).
+export const PARTS_SECONDS = 570;
 
-export type FigurineSettings = { engine: FigurineEngineId; mode: StandMode; carve: boolean };
+// height: mm, the plinth included; chosen before making only for parts, whose pegs must not be rescaled afterwards
+export type FigurineSettings = { engine: FigurineEngineId; mode: StandMode; carve: boolean; height: number };
 
-export const DEFAULT_SETTINGS: FigurineSettings = { engine: 'trellis', mode: 'plinth', carve: false };
+export const DEFAULT_HEIGHT = 95;
+export const DEFAULT_SETTINGS: FigurineSettings = { engine: 'trellis', mode: 'plinth', carve: false, height: DEFAULT_HEIGHT };
 
 /** The model that really runs: Hunyuan3D-2mv when Hunyuan gets extra views. */
 export function modelName(engine: FigurineEngineId, views: number): string {
@@ -82,7 +86,10 @@ export function modelName(engine: FigurineEngineId, views: number): string {
 export function stepSeconds(settings: FigurineSettings, views: number): Record<StepName, number> {
   const info = FIGURINE_ENGINES[settings.engine];
   const base = views > 0 && info.viewsSeconds ? info.viewsSeconds : info.seconds;
-  return { ...base, cleanup: base.cleanup + (settings.carve ? CARVE_SECONDS : 0) };
+  return {
+    ...base,
+    cleanup: base.cleanup + (settings.carve ? CARVE_SECONDS : 0) + (settings.mode === 'parts' ? PARTS_SECONDS : 0),
+  };
 }
 
 export function totalSeconds(settings: FigurineSettings, views: number): number {
@@ -109,6 +116,9 @@ export function stepHelp(name: StepName, settings: FigurineSettings, views: numb
     case 'surface':
       return info.surfaceHelp;
     case 'cleanup': {
+      if (settings.mode === 'parts') {
+        return `Cuts it into pieces that each print with no supports, joined by pegs${settings.carve ? ', after carving the painted lines' : ''}`;
+      }
       const pose = settings.mode === 'flat' ? 'lays it in the pose with the least overhang' : 'stands it on an oval plinth';
       return `Keeps the main piece at 300,000 triangles, ${pose}${settings.carve ? ', carves the painted lines' : ''}`;
     }

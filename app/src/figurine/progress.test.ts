@@ -14,6 +14,8 @@ describe('the engines', () => {
     // carving adds a minute and a half to the clean-up
     expect(stepSeconds({ ...DEFAULT_SETTINGS, carve: true }, 0).cleanup - stepSeconds(DEFAULT_SETTINGS, 0).cleanup).toBe(90);
     expect(aboutMinutes(20)).toBe('about 1 minute');
+    // cutting it into pieces adds 6 to 13 minutes
+    expect(aboutMinutes(totalSeconds({ ...DEFAULT_SETTINGS, mode: 'parts' }, 0))).toBe('about 24 minutes');
   });
 
   it('names the model that really runs', () => {

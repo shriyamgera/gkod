@@ -31,7 +31,36 @@ export type JobStatus = {
   ms: number;
   bytes: number | null;
   error: { problem: string; message: string } | null;
+  // a parts job's pieces and joints, once it is done
+  parts: PartsSummary | null;
 };
+
+// A parts job's pieces, as the bridge passes on the engine's summary (docs/figurine-bridge.md, "Parts jobs").
+export type PartPiece = {
+  name: string;
+  kind: 'slab' | 'loose' | 'dowel' | null;
+  pose: string | null;
+  sizeMm: [number, number, number] | null;
+  passes: boolean;
+  sagMm2: number | null;
+  plate: number | null;
+};
+
+export type PartJoint =
+  | { cut: number | null; kind: 'peg'; pieces: string[]; carrier: string | null; pegMm: number | null; key: boolean }
+  | { cut: number | null; kind: 'dowels'; pieces: string[]; count: number | null; dowelMm: number | null }
+  | { cut: number | null; kind: 'glue'; pieces: string[] };
+
+export type PartsSummary = {
+  allPass: boolean;
+  pieces: PartPiece[];
+  joints: PartJoint[];
+  plates: number | null;
+  stillSagging: { name: string; sagMm2: number | null }[];
+};
+
+// The views a parts job has besides its plate.
+export type PartsView = 'assembled' | 'exploded';
 
 export type BridgeProblem =
   | 'no-pairing'
@@ -89,6 +118,7 @@ export function readStatus(data: unknown): JobStatus | null {
   }
   const step = typeof body.step === 'string' && (STEP_NAMES as string[]).includes(body.step) ? (body.step as StepName) : null;
   const result = body.result as { bytes?: unknown } | null | undefined;
+  const parts = readParts(body.parts);
   const error = body.error as { problem?: unknown; message?: unknown } | null | undefined;
   return {
     jobId,
@@ -99,6 +129,52 @@ export function readStatus(data: unknown): JobStatus | null {
     ms: typeof body.ms === 'number' && body.ms >= 0 ? body.ms : 0,
     bytes: typeof result?.bytes === 'number' ? result.bytes : null,
     error: error ? { problem: text(error.problem) ?? 'failed', message: text(error.message) ?? FIGURINE_MESSAGES.other } : null,
+    parts,
+  };
+}
+
+const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+const names = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
+const records = (value: unknown) =>
+  Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object') : [];
+
+/** A parts job's summary from the status, or null when there is none. */
+export function readParts(value: unknown): PartsSummary | null {
+  if (!value || typeof value !== 'object') return null;
+  const data = value as Record<string, unknown>;
+  const pieces: PartPiece[] = records(data.pieces)
+    .filter((piece) => typeof piece.name === 'string')
+    .map((piece) => {
+      const size = Array.isArray(piece.size_mm) && piece.size_mm.length === 3 ? piece.size_mm.map(num) : null;
+      return {
+        name: piece.name as string,
+        kind: piece.kind === 'slab' || piece.kind === 'loose' || piece.kind === 'dowel' ? piece.kind : null,
+        pose: text(piece.pose) ?? null,
+        sizeMm: size && size.every((x) => x !== null) ? (size as [number, number, number]) : null,
+        passes: piece.passes === true,
+        sagMm2: num(piece.sag_area_mm2),
+        plate: num(piece.plate),
+      };
+    });
+  const joints: PartJoint[] = [];
+  for (const joint of records(data.joints)) {
+    const common = { cut: num(joint.cut), pieces: names(joint.pieces) };
+    if (joint.kind === 'peg') {
+      joints.push({ ...common, kind: 'peg', carrier: text(joint.carrier) ?? null, pegMm: num(joint.peg_mm), key: joint.key === true });
+    } else if (joint.kind === 'dowels') {
+      joints.push({ ...common, kind: 'dowels', count: num(joint.count), dowelMm: num(joint.dowel_mm) });
+    } else if (joint.kind === 'glue') {
+      joints.push({ ...common, kind: 'glue' });
+    }
+  }
+  return {
+    allPass: data.all_pass === true,
+    pieces,
+    joints,
+    plates: num(data.plates),
+    stillSagging: records(data.still_sagging)
+      .filter((item) => typeof item.name === 'string')
+      .map((item) => ({ name: item.name as string, sagMm2: num(item.sag_area_mm2) })),
   };
 }
 
@@ -114,7 +190,13 @@ export function startBody(req: StartRequest) {
     format: 'stl',
     ...(views.length > 0 ? { views } : {}),
     ...(req.sendSettings
-      ? { engine: req.settings.engine, mode: req.settings.mode, ink: req.settings.carve ? 'engrave' : 'off' }
+      ? {
+          engine: req.settings.engine,
+          mode: req.settings.mode,
+          ink: req.settings.carve ? 'engrave' : 'off',
+          // a parts job's height is chosen before making: its pegs must not be rescaled afterwards
+          ...(req.settings.mode === 'parts' ? { height: req.settings.height } : {}),
+        }
       : {}),
   };
 }
@@ -162,8 +244,9 @@ export function createFigurineClient({
       return status ? { ok: true, status } : { ok: false, problem: 'other', message: FIGURINE_MESSAGES.other };
     },
 
-    async result(jobId: string): Promise<{ ok: true; stl: ArrayBuffer } | Failure> {
-      const answer = await call(`/figurine/${jobId}/result`);
+    // the mesh: the plate for a parts job, or its assembled or exploded view
+    async result(jobId: string, view?: PartsView): Promise<{ ok: true; stl: ArrayBuffer } | Failure> {
+      const answer = await call(`/figurine/${jobId}/result${view ? `/${view}` : ''}`);
       if (!answer.ok) return answer;
       try {
         const stl = await answer.response.arrayBuffer();

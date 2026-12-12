@@ -44,8 +44,17 @@ describe('what a figurine job sends', () => {
   });
 
   it('adds the engine, the pose and the carving only for a bridge that takes them', () => {
-    const body = startBody({ picture, views: {}, settings: { engine: 'hunyuan', mode: 'flat', carve: true }, sendSettings: true });
+    const body = startBody({ picture, views: {}, settings: { ...DEFAULT_SETTINGS, engine: 'hunyuan', mode: 'flat', carve: true, height: 120 }, sendSettings: true });
     expect(body).toEqual({ image: 'AAAA', format: 'stl', engine: 'hunyuan', mode: 'flat', ink: 'engrave' });
+    // a parts job's height is chosen before making
+    expect(startBody({ picture, views: {}, settings: { ...DEFAULT_SETTINGS, mode: 'parts', height: 120 }, sendSettings: true })).toEqual({
+      image: 'AAAA',
+      format: 'stl',
+      engine: 'trellis',
+      mode: 'parts',
+      ink: 'off',
+      height: 120,
+    });
     expect(startBody({ picture, views: {}, settings: DEFAULT_SETTINGS, sendSettings: true })).toMatchObject({ ink: 'off', mode: 'plinth' });
   });
 });
@@ -75,6 +84,7 @@ describe('reading a job status', () => {
       ms: 81234,
       bytes: null,
       error: null,
+      parts: null,
     });
   });
 
@@ -92,6 +102,54 @@ describe('reading a job status', () => {
       problem: 'timeout',
       message: FIGURINE_MESSAGES.other,
     });
+  });
+});
+
+describe("a parts job's summary", () => {
+  it('reads the pieces, the joints and what still sags', () => {
+    const status = readStatus({
+      job_id: JOB,
+      state: 'done',
+      pct: 100,
+      result: { format: 'stl', bytes: 900 },
+      parts: {
+        all_pass: true,
+        plates: 1,
+        pieces: [
+          { name: 'part1-bottom', kind: 'slab', pose: 'upright on its base', size_mm: [40, 30, 20], passes: true, sag_area_mm2: 0, plate: 1 },
+          { name: 'dowel1', kind: 'dowel', pose: null, size_mm: [3, 3, 7.8], passes: true, sag_area_mm2: null, plate: 1 },
+          { kind: 'slab' },
+        ],
+        joints: [
+          { cut: 1, kind: 'peg', pieces: ['part1-bottom', 'part2-top'], carrier: 'part1-bottom', peg_mm: 4, key: true },
+          { cut: 2, kind: 'dowels', pieces: ['a', 'b'], count: 2, dowel_mm: 3 },
+          { cut: 3, kind: 'glue', pieces: ['a', 7] },
+          { cut: 4, kind: 'staple' },
+        ],
+        still_sagging: [{ name: 'part2-top', sag_area_mm2: 4.5 }, {}],
+      },
+    });
+    expect(status?.parts).toEqual({
+      allPass: true,
+      plates: 1,
+      pieces: [
+        { name: 'part1-bottom', kind: 'slab', pose: 'upright on its base', sizeMm: [40, 30, 20], passes: true, sagMm2: 0, plate: 1 },
+        { name: 'dowel1', kind: 'dowel', pose: null, sizeMm: [3, 3, 7.8], passes: true, sagMm2: null, plate: 1 },
+      ],
+      joints: [
+        { cut: 1, kind: 'peg', pieces: ['part1-bottom', 'part2-top'], carrier: 'part1-bottom', pegMm: 4, key: true },
+        { cut: 2, kind: 'dowels', pieces: ['a', 'b'], count: 2, dowelMm: 3 },
+        { cut: 3, kind: 'glue', pieces: ['a'] },
+      ],
+      stillSagging: [{ name: 'part2-top', sagMm2: 4.5 }],
+    });
+    expect(readStatus({ job_id: JOB, state: 'done' })?.parts).toBeNull();
+  });
+
+  it("fetches a parts job's views by name", async () => {
+    const { calls, client } = bridge(() => new Response(stl(2)));
+    expect((await client.result(JOB, 'assembled')).ok).toBe(true);
+    expect(calls[0]!.url).toBe(`http://bridge.test/figurine/${JOB}/result/assembled`);
   });
 });
 
