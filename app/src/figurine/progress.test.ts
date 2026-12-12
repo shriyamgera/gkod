@@ -80,6 +80,8 @@ describe('the steps on the making screen', () => {
   });
 
   it('times each step from the polls that saw it start and end', () => {
+    // waiting its turn before the first step line: no clock starts
+    expect(trackSteps({}, { state: 'running', step: null, steps: steps({}), ms: 300_000 })).toEqual({});
     let marks = trackSteps({}, { state: 'running', step: 'cutout', steps: steps({ cutout: 20 }), ms: 1000 });
     marks = trackSteps(marks, { state: 'running', step: 'shape', steps: steps({ cutout: 100, shape: 5 }), ms: 8000 });
     marks = trackSteps(marks, { state: 'running', step: 'shape', steps: steps({ cutout: 100, shape: 60 }), ms: 400000 });
@@ -96,6 +98,14 @@ describe('the steps on the making screen', () => {
     ]);
     expect(rows[1]!.help).toContain('TRELLIS.2 guesses the whole shape');
     expect(rows[3]!.help).toBe('Keeps the main piece at 300,000 triangles, stands it on an oval plinth');
+  });
+
+  it('says when the job is still waiting its turn on the owner\'s Mac', () => {
+    const waiting = { state: 'running' as const, step: null, steps: steps({}) };
+    expect(stepRows(waiting, {}, 5_000, DEFAULT_SETTINGS, 0)[0]!.label).toBe('Cutting out the picture');
+    const queued = stepRows(waiting, {}, 600_000, DEFAULT_SETTINGS, 0)[0]!;
+    expect(queued.label).toBe('Waiting for the owner’s Mac');
+    expect(queued.time).toBe('10 min 0 s');
   });
 
   it('says how long is left from the usual times, and when it is past them', () => {

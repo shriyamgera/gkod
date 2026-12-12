@@ -31,6 +31,8 @@ export function stepStates(status: Pick<JobStatus, 'state' | 'step' | 'steps'>):
 export function trackSteps(marks: StepMarks, status: Pick<JobStatus, 'state' | 'step' | 'steps' | 'ms'>): StepMarks {
   const states = stepStates(status);
   const next: StepMarks = { ...marks };
+  // before the engine's first step line it may be waiting its turn: no step's clock starts yet
+  if (status.state === 'running' && status.step === null) return next;
   for (const name of STEP_NAMES) {
     const state = states[name];
     if (state === 'wait') continue;
@@ -39,6 +41,9 @@ export function trackSteps(marks: StepMarks, status: Pick<JobStatus, 'state' | '
   }
   return next;
 }
+
+// the engine says it has started within a few seconds; longer than this with no step, it is waiting its turn
+export const QUEUED_AFTER_MS = 20_000;
 
 /** "14 s", "2 min 5 s" */
 export function formatDuration(seconds: number): string {
@@ -62,9 +67,20 @@ export function stepRows(
 ): StepRow[] {
   const states = stepStates(status);
   const expected = stepSeconds(settings, views);
+  // no step has started yet: on a busy Mac the engine waits its turn for the graphics chip first
+  const queued = status.state === 'running' && status.step === null && elapsedMs > QUEUED_AFTER_MS;
   return STEP_NAMES.map((name) => {
     const state = states[name];
     const mark = marks[name];
+    if (queued && name === 'cutout') {
+      return {
+        name,
+        label: 'Waiting for the owner’s Mac',
+        help: 'Another job is using its graphics chip. This one starts as soon as it is free.',
+        state,
+        time: formatDuration(elapsedMs / 1000),
+      };
+    }
     let time: string;
     if (state === 'done') time = mark?.end !== undefined ? formatDuration((mark.end - mark.start) / 1000) : 'Done';
     else if (state === 'now') time = formatDuration((elapsedMs - (mark?.start ?? elapsedMs)) / 1000);
