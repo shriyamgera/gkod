@@ -192,7 +192,15 @@ export function PictureScreen() {
                   </span>
                 </label>
                 <label className="print-choice">
-                  <input type="radio" name={`${id}-stand`} value="parts" checked={settings.mode === 'parts'} onChange={() => setMode('parts')} />
+                  <input
+                    type="radio"
+                    name={`${id}-stand`}
+                    value="parts"
+                    checked={settings.mode === 'parts'}
+                    // a bridge that takes no settings would make it whole, not in pieces
+                    disabled={Boolean(health) && !engines}
+                    onChange={() => setMode('parts')}
+                  />
                   <span>
                     Split into parts
                     <span className="print-help">
