@@ -4,7 +4,6 @@ import { CheckList } from '../checks-ui/CheckList';
 import { usePrinterReport } from '../checks-ui/printerReport';
 import { StatusBox } from '../checks-ui/StatusBox';
 import { viewerMark } from '../checks-ui/wording';
-import { Disclosure } from '../part/Disclosure';
 import { downloadFile } from '../part/download';
 import { SizeControl } from '../part/SizeControl';
 import '../part/part.css';
@@ -16,10 +15,8 @@ import { useChosenPrinter } from '../slicer/printerChoice';
 import { printers } from '../slicer/printers';
 import { Viewer } from '../viewer/Viewer';
 import { figurineChecker } from './checks';
-import { FIGURINE_ENGINES, modelName } from './engines';
 import { clampHeight, MAX_HEIGHT, MIN_HEIGHT, scaleStl, stlBounds, tallestThatFits } from './mesh';
-import { formatDuration } from './progress';
-import { jobPictures } from './startJob';
+import { HowMade, MadeFrom, slug } from './resultBits';
 import { makeMode, type SavedJob } from './store';
 import './figurine.css';
 
@@ -68,11 +65,7 @@ export function ResultView({ saved, known, stl, tookMs }: Props) {
   const footprint = `${Math.round(bounds.size[0] * k)} × ${Math.round(bounds.size[1] * k)} mm`;
   const tallest = tallestThatFits(bounds.size, printer.printable);
   const fits = height <= tallest;
-  const engine = FIGURINE_ENGINES[saved.settings.engine];
-  const model = modelName(saved.settings.engine, saved.views.length);
-  const picture = jobPictures.get(saved.jobId) ?? saved.thumb;
   const fileName = `${slug(saved.title) || 'figurine'}_${scaledHeight}mm.stl`;
-  const views = saved.views.length;
 
   function changeHeight(next: number) {
     const value = clampHeight(next);
@@ -110,27 +103,7 @@ export function ResultView({ saved, known, stl, tookMs }: Props) {
       <div className="part-columns">
         <section className="part-view" aria-label="Your figurine">
           <Viewer stl={scaled} busy={checking} busyText="Checking" mark={viewerMark(report, supports)} outline={false} />
-          <div className="made-from">
-            {picture && <img src={picture} alt="" />}
-            <p>
-              <strong>{picture ? 'Made from this picture' : 'Made from your picture'}</strong>
-              <br />
-              <span className="muted">
-                {known ? (
-                  <>
-                    {saved.fromPicture || !saved.pictureName ? 'Your picture' : `Your picture (${saved.pictureName})`}
-                    {views > 0 ? ` and ${views} extra view${views > 1 ? 's' : ''}` : ''}, then {model} on the owner's Mac in{' '}
-                    {formatDuration(tookMs / 1000)}
-                  </>
-                ) : (
-                  `On the owner's Mac in ${formatDuration(tookMs / 1000)}. It was started in another browser, so how it was made is not known here.`
-                )}
-              </span>
-            </p>
-            <a className="eu-quiet" href={links.figurine}>
-              Try another picture
-            </a>
-          </div>
+          <MadeFrom saved={saved} known={known} tookMs={tookMs} />
         </section>
 
         <aside className="part-side" aria-label="Print status, size, print options and notes">
@@ -181,58 +154,10 @@ export function ResultView({ saved, known, stl, tookMs }: Props) {
 
           <div className="part-details">
             <CheckList report={report} defaultOpen />
-            <Disclosure title="How this was made" defaultOpen>
-              <ul className="notes">
-                <li>
-                  <b>Made by open models, not by GKod's own model.</b> Picture: your own. Cut-out: rembg with U2-Net (MIT,
-                  Apache-2.0). 3D shape:{' '}
-                  {!known
-                    ? "the engine on the owner's Mac: TRELLIS.2 by Microsoft (MIT), or Hunyuan3D-2 by Tencent for the owner's own prints"
-                    : saved.settings.engine === 'trellis'
-                    ? "TRELLIS.2 by Microsoft (MIT), with Meta's DINOv3 image model (its licence bans military use)"
-                    : `${model} by Tencent, for the owner's own prints only`}
-                  . Clean-up
-                  {known ? `, ${saved.settings.mode === 'flat' ? 'the pose' : 'plinth'}${saved.settings.carve ? ', the carved lines' : ''}` : ''}{' '}
-                  and checks: GKod's own code.
-                </li>
-                <li>
-                  <b>Runs on the owner's Mac.</b> The 3D step needs it switched on, so figurines are sometimes not
-                  available. Parts never need it.
-                </li>
-                <li>
-                  {!known ? (
-                    <>
-                      <b>Licence.</b> It depends on the engine that made it: see the <a href={links.notices}>notices</a>.
-                      Your pictures and figurines are never used to train GKod's models.
-                    </>
-                  ) : engine.ownerOnly ? (
-                    <>
-                      <b>Licence.</b> Hunyuan's licence covers the owner's own prints only, so this choice never appears on
-                      the public site. Its figurines never train any model.
-                    </>
-                  ) : (
-                    <>
-                      <b>Licence.</b> The file is free for you to print and share. If the picture shows someone else's
-                      character, their rights still apply. Your pictures and figurines are never used to train GKod's
-                      models.
-                    </>
-                  )}
-                </li>
-              </ul>
-            </Disclosure>
+            <HowMade saved={saved} known={known} />
           </div>
         </aside>
       </div>
     </div>
   );
-}
-
-function slug(text: string): string {
-  return text
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .slice(0, 40)
-    .replace(/^_+|_+$/g, '');
 }

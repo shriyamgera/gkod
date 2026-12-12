@@ -568,3 +568,65 @@ a.eu-quiet {
     animation: none;
   }
 }
+
+.fig-height {
+  padding-top: 4px;
+}
+
+/* parts: the view switch over the viewer, and the assembly guide */
+
+.fig-parts-view {
+  position: relative;
+}
+
+.view-pick {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  display: flex;
+}
+
+.view-pick button {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.view-pick button + button {
+  border-left: none;
+}
+
+.view-pick button[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+
+@media (max-width: 600px) {
+  .view-pick {
+    position: static;
+    padding: 8px;
+  }
+
+  .view-pick button {
+    flex: 1;
+    padding: 0 6px;
+  }
+}
+
+.fig-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 22px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.fig-size a {
+  color: var(--ink);
+}

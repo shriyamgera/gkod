@@ -7,6 +7,7 @@ import { links } from '../router';
 import { type Failure, figurineClient } from './api';
 import { DEFAULT_SETTINGS, modelName } from './engines';
 import { clock, formatDuration, leftText, secondsLeft, stepRows } from './progress';
+import { PartsResultView } from './PartsResultView';
 import { ResultView } from './ResultView';
 import { jobPictures, startJob } from './startJob';
 import { figurineDraft, jobMemory, makeMode, type SavedJob } from './store';
@@ -23,7 +24,7 @@ const CHECK = (
 export function JobScreen({ jobId }: { jobId: string }) {
   const remembered = jobMemory.get(jobId);
   // a job started in another browser: the bridge knows it, this page does not know how it was made
-  const saved: SavedJob = remembered ?? {
+  const saved: SavedJob = remembered ? { ...remembered, settings: { ...DEFAULT_SETTINGS, ...remembered.settings } } : {
     jobId,
     title: 'Your figurine',
     fromPicture: true,
@@ -38,7 +39,12 @@ export function JobScreen({ jobId }: { jobId: string }) {
   const { status, problem } = view;
 
   if (status?.state === 'done' && view.mesh) {
-    return <ResultView saved={saved} known={remembered !== undefined} stl={view.mesh} tookMs={status.ms} />;
+    // the bridge says whether it is in pieces, so this holds for a job started in another browser too
+    return status.parts ? (
+      <PartsResultView saved={saved} known={remembered !== undefined} plate={view.mesh} parts={status.parts} tookMs={status.ms} />
+    ) : (
+      <ResultView saved={saved} known={remembered !== undefined} stl={view.mesh} tookMs={status.ms} />
+    );
   }
 
   return (
