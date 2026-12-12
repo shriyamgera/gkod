@@ -206,7 +206,7 @@ export function PictureScreen() {
             {settings.mode === 'parts' && (
               <div className="print-field fig-height">
                 <SizeControl
-                  param={{ name: 'height', value: settings.height, min: MIN_HEIGHT, max: MAX_HEIGHT, step: 1, caption: 'Plinth included (mm)' }}
+                  param={{ name: 'height', value: settings.height, min: MIN_HEIGHT, max: MAX_HEIGHT, step: 1, caption: 'When put together (mm)' }}
                   value={settings.height}
                   onChange={(height) => figurineDraft.update({ settings: { ...settings, height } })}
                 />

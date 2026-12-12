@@ -214,8 +214,8 @@ function PartsStatus({ report, busy, parts }: { report: Report | null; busy: boo
           </h2>
         </div>
         <p>
-          All {parts.pieces.length} pieces are solid, fit your printer, sit flat and need no supports. Print the plate,
-          then put them together.
+          {parts.pieces.length === 2 ? 'Both pieces are' : `All ${parts.pieces.length} pieces are`} solid, fit your
+          printer, sit flat and need no supports. Print the plate, then put them together.
         </p>
         <p className="visually-hidden" aria-live="polite">
           Prints with no supports
