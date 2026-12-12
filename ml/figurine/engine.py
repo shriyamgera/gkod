@@ -410,6 +410,19 @@ def write_glb(mesh: mo.Mesh, path: Path) -> None:
     path.write_bytes(b"glTF" + struct.pack("<II", 2, 12 + len(chunks)) + chunks)
 
 
+def parts_problem(made: dict, plate_faces: int) -> str | None:
+    """Why a parts plate is not delivered, plainly, or None: a piece that is still not one closed solid as GKod reads
+    it, or a plate far over its faces (a piece the rebuilds could not bring to its share), too heavy for the page."""
+    if made.get("open"):
+        return f"These pieces could not be made one closed solid: {', '.join(made['open'])}."
+    faces = int(made.get("plate_faces") or 0)
+    if faces > 1.5 * plate_faces:
+        heavy = ", ".join(made.get("over_share") or []) or "its pieces"
+        return (f"The plate came out at {faces:,} faces, too heavy for the page ({plate_faces:,} is the aim): {heavy} could "
+                f"not be brought down to their share as one closed solid.")
+    return None
+
+
 def parts_summary(made: dict) -> dict:
     """What the page shows of a parts job: each piece (how it prints, its joints, whether GKod's check passes it, its
     plate), each joint as one line of the assembly (which pieces, peg, dowels or glue), what still sags. Plain values
@@ -433,6 +446,8 @@ def parts_summary(made: dict) -> dict:
                 entry.update(count=len(j.get("spots", [])), dowel_mm=round(2 * float(j.get("r", 0)), 1))
             joints.append(entry)
     return {"all_pass": bool(made.get("all_pass")), "pieces": pieces, "joints": joints, "plates": len(plates),
+            "plate_faces": made.get("plate_faces"), "rebuilt": sorted(made.get("rebuilt", {})),
+            "over_share": list(made.get("over_share", [])),
             "still_sagging": [{"name": e.get("name"), "sag_area_mm2": e.get("sag_area_mm2")}
                               for e in made.get("still_sagging", [])]}
 
@@ -564,6 +579,9 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     report["prep"] = prep
     if mode == "parts":  # the plate is the output; the pieces, how each prints and whether GKod's check passes it
         made = prep.get("parts_mode", {})
+        problem = parts_problem(made, plate_faces)
+        if problem:
+            raise StepFailed(problem)
         report["parts"] = [{"name": e["name"], "pose": e.get("pose"), "size_mm": e.get("size_mm"),
                             "passes": bool((e.get("check") or {}).get("overhang_ok", False) and e.get("closed")),
                             "keel_mm3": e.get("keel_mm3", 0.0), "keel_flag": bool(e.get("keel_flag", False))}
