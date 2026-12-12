@@ -83,7 +83,9 @@ class Settings:
     side_cost: float = 300.0  # mm3 of fill lying on a shaved side is worth
     tippy_cost: float = 1200.0  # mm3 of fill a pose whose centre is not over what rests on the bed is worth
     tilt_cost: float = 200.0  # mm3 of fill a cut tilted square to level is worth (sine of the tilt): level first
-    min_piece_share: float = 0.02  # no piece of the body smaller than this share of it
+    # no piece of the body smaller than this share of it (2% kept a generator's thin sled, 0.7% of a bird on it, from
+    # coming off on its own, so the bird printed lying on its side on a cage of keels)
+    min_piece_share: float = 0.005
     beam: int = 3  # plans kept at each step of the search
     finalists: int = 6  # best plans worked out again on the plan's finer grid
     branch: int = 4  # ways each piece is split, per plan

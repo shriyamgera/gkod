@@ -343,6 +343,7 @@ class Body:
         self.face = face_box(occ, axes, top, s.front) if s.face_box is None else \
             {"lo": [float(x) for x in s.face_box[0]], "hi": [float(x) for x in s.face_box[1]], "from": "given"}
         self.contacts = prop_contacts(self.occ1, self.axes1, h) if s.contact_planes else []
+        self.stands = stand_levels(self.occ1, self.axes1, h) if s.contact_planes else []
         # the voxels a crease of the mesh runs through (one voxel of slack): a seam along them is hidden, even in the face
         self.crease1 = np.zeros(self.occ1.shape, bool)
         if mesh is not None and s.mesh_creases:
@@ -470,9 +471,10 @@ class Body:
                 out.append((n, "contact", c["c"]))
         return out
 
-    def seams(self, occ: np.ndarray, axes, pose: Pose, contact_c: float | None) -> list[dict | None]:
+    def seams(self, occ: np.ndarray, axes, pose: Pose, contact_c: float | None, glue: bool = False) -> list[dict | None]:
         """Each level of a piece's grid in a plane's frame (between layers b-1 and b) as a seam: None where a region it
-        crosses has no room for a joint, else its length, crease, neck, length through the face and cost."""
+        crosses has no room for a joint (unless glue: a stand's thin posts are glued to the figure), else its length,
+        crease, neck, length through the face and cost."""
         s, h = self.s, self.h
         nz = occ.shape[2]
         areas = occ.sum((0, 1)) * h * h
@@ -496,12 +498,12 @@ class Body:
             lab, n = ndi.label(sec, structure=_EIGHT)
             sizes = np.bincount(lab.ravel())[1:] * h * h
             big = np.flatnonzero(sizes > s.stray_mm2) + 1
-            if not len(big) or sizes.sum() - sizes[big - 1].sum() > s.stray_mm2:
+            if not len(big) or (sizes.sum() - sizes[big - 1].sum() > s.stray_mm2 and not glue):
                 continue
             m = np.isin(lab, big)
             room = (inner_edt(m) * h - h / 2).astype(np.float32)
             rooms = label_max(room, lab, n, m)[big - 1]
-            if rooms.min() < need - h / 2:
+            if rooms.min() < need - h / 2 and not glue:
                 continue
             rim = m & ~ndi.binary_erosion(m)
             length = float(rim.sum() * h)
@@ -611,7 +613,9 @@ class Body:
             return self._cands[(key, level_only)]
         parent = self.info(key)
         out = []
-        for _, cut, seam in self.screen(key, level_only):
+        listed = self.screen(key, level_only)
+        listed += [q for q in self._stand_cuts(key) if not any(q[1].key == r[1].key for r in listed)]
+        for _, cut, seam in listed:
             a = self.info(key + ((cut.key, 1),))
             b = self.info(key + ((cut.key, -1),))
             if a is None or b is None:
@@ -620,6 +624,26 @@ class Body:
             out.append(Candidate(float(delta), cut, a.key, b.key, seam))
         out.sort(key=lambda q: q.delta)
         self._cands[(key, level_only)] = out
+        return out
+
+    def _stand_cuts(self, key: tuple) -> list[tuple]:
+        """The level cut where a thin stand meets the figure, for a piece that holds both sides of it, with its seam."""
+        h = self.h
+        out = []
+        P = self.pts[self.points(key)]
+        if not len(P):
+            return out
+        for level in self.stands:
+            if not (P[:, 2].min() < level < P[:, 2].max()):
+                continue
+            n = np.array([0.0, 0.0, 1.0])
+            pose = Pose(tuple(n), float(P[:, 2].min()) - h / 2, "frame")
+            occ, axes = self.frame(key, pose)
+            seams = self.seams(occ, axes, pose, level, glue=True)
+            b = int(round((level - (float(P[:, 2].min()) - h / 2)) / h))
+            seam = seams[b] if 0 < b < len(seams) else None
+            if seam is not None:
+                out.append((0.0, Cut(tuple(n), float(seam["level"]), "contact"), seam))
         return out
 
     def search(self, log=None) -> tuple[Node, dict]:
@@ -777,6 +801,29 @@ def face_box(occ: np.ndarray, axes, top: float, front=(0.0, -1.0, 0.0)) -> dict:
     return {"lo": [round(float(x), 2) for x in Q.min(0) - h / 2], "hi": [round(float(x), 2) for x in Q.max(0) + h / 2],
             "from": f"front quarter of the head above the {found}", "neck_mm": round(neck, 1),
             "front": [float(x) for x in f]}
+
+
+def stand_levels(occ: np.ndarray, axes, h: float, thin: float = 4.0, jump: float = 2.0, figure: float = 5.0,
+                 least: float = 4.0) -> list[float]:
+    """Where a thin stand under the figure (a sled's runners and posts, a sheet a generator made from a side view, a
+    rod) meets the figure: the level just under the first layer from the bed that is much thicker than everything
+    below it. Layers are thin when no point is deeper than `thin` mm inside them (parts at most twice that thick); the
+    figure starts at the first layer at least `figure` mm deep and `jump` times deeper than the deepest below, and
+    the stand must be at least `least` mm tall. A cut there takes the stand off on its own, and the screen's rough
+    costs can miss it (a thin stand is cheap only lying on a side), so it is always worked out exactly."""
+    below = 0.0
+    for k in range(occ.shape[2]):
+        lay = occ[:, :, k]
+        if not lay.any():
+            continue
+        d = float(inner_edt(lay).max()) * h
+        if d >= max(figure, jump * below):
+            level = float(axes[2][k]) - h / 2
+            return [level] if below > 0 and level >= least else []
+        if d > thin:
+            return []
+        below = max(below, d)
+    return []
 
 
 def prop_contacts(occ: np.ndarray, axes, h: float, radius: float = 8.0, length: float = 35.0) -> list[dict]:

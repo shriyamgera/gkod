@@ -395,3 +395,46 @@ def test_a_piece_already_light_and_closed_is_left_as_it_is():
     ball = solid(lambda P: np.linalg.norm(P - np.array([0, 0, 10.0]), axis=-1) - 10, (-11, -11, -1), (11, 11, 21), step=0.25)
     out, how = pa.finish(ball, 10_000, pa.Settings())
     assert how["rebuilt_mm"] is None and len(out.faces) <= 12_500 and pa.gkod_closed(out)
+
+
+def ball_on_a_runner() -> mo.Mesh:
+    """A ball 40 mm across on a runner 60 x 3 x 2 mm and two posts 3 mm square: the thin stand a generator makes of a
+    sled seen from the side, under 2% of the figure (the TRELLIS.2 bird of 12 Dec: 0.66%)."""
+    def f(P):
+        runner = box(P, (0, 0, 1), (30, 1.5, 1))
+        posts = np.minimum(box(P, (-15, 0, 6.5), (1.5, 1.5, 5)), box(P, (15, 0, 6.5), (1.5, 1.5, 5)))
+        ball = np.linalg.norm(P - np.array([0, 0, 31.0]), axis=-1) - 20
+        return np.minimum.reduce([runner, posts, ball])
+    return solid(f, (-32, -21, 0.013), (32, 21, 52), step=0.3)
+
+
+def test_a_thin_stand_under_the_figure_is_always_tried_as_a_piece_of_its_own():
+    # on the TRELLIS.2 bird of 12 Dec the sled was a sheet 3 mm thick, 0.66% of the figure: under the old 2% least
+    # piece it could not come off at all, and the screen's rough costs (upright or keeping the parent's pose) missed
+    # that it is cheap lying on its side, so the bird printed on its side on a cage of keels
+    m = ball_on_a_runner()
+    s = pa.Settings(step=0.3)
+    axes = pa._coarse_axes(m, s.plan_step)
+    occ = fd.occupancy(m, axes)
+    body = cp.Body(occ, axes, s, float(m.bounds[1][2]), None)
+    assert body.stands and 10.0 <= body.stands[0] <= 13.0
+    root = body.info(())
+    stand = [c for c in body.candidates(root.key) if c.cut.kind == "contact"]
+    assert stand and stand[0].cut.c == pytest.approx(body.stands[0], abs=1.0)
+    low = body.info(stand[0].b)
+    assert low is not None and low.volume < 0.02 * root.volume  # under the old least piece
+    assert low.keel < 50 and low.fill < 100  # the stand alone prints with next to no fill
+    # the cut through the posts has no room for a peg: they are glued
+    assert stand[0].seam["room_mm"] < cp.NEED_ROOM + s.clearance + s.wall
+
+
+def test_the_stand_level_is_where_the_figure_starts():
+    h = 1.0
+    occ = np.zeros((40, 10, 30), bool)
+    occ[5:35, 4:6, 0:10] = True  # a sheet 2 mm thick, 10 mm tall
+    occ[10:30, 0:10, 10:30] = True  # the figure, 10 mm thick and more
+    axes = [np.arange(40) * h, np.arange(10) * h, h / 2 + np.arange(30) * h]
+    assert cp.stand_levels(occ, axes, h) == [10.0]
+    occ[:, :, :10] = False
+    occ[10:30, 0:10, 0:10] = True  # no stand: the figure stands on its own base
+    assert cp.stand_levels(occ, axes, h) == []
