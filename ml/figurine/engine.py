@@ -79,9 +79,12 @@ ENV = {
     # default: the front quarter of the head
     "face_box": "GKOD_FIGURINE_FACE_BOX",
     "ink": "GKOD_FIGURINE_INK",  # off (default) or engrave: carve the picture's painted lines into the mesh (ink.py)
+    # parts mode: about how many faces each piece keeps, default 60000, so a plate of many pieces stays light enough
+    # for the page's viewer and slicer (cli.py's own default, 150000 a piece, made plates over 50 MB)
+    "parts_faces": "GKOD_FIGURINE_PARTS_FACES",
 }
 DEFAULTS = {"mesh_ext": "stl", "mode": "plinth", "orient": "auto", "up": "auto", "front": "keep", "height": 95.0,
-            "expect_s": 150.0, "faces": pp.FACE_TARGET, "ink": "off"}
+            "expect_s": 150.0, "faces": pp.FACE_TARGET, "ink": "off", "parts_faces": 60000}
 MESH_TYPES = ("stl", "obj", "3mf")
 GENERATOR_FIELDS = re.compile(r"\{(image|mesh|workdir)\}")
 GENERATOR_MV_FIELDS = re.compile(r"\{(image|mesh|workdir|views)\}")
@@ -407,6 +410,33 @@ def write_glb(mesh: mo.Mesh, path: Path) -> None:
     path.write_bytes(b"glTF" + struct.pack("<II", 2, 12 + len(chunks)) + chunks)
 
 
+def parts_summary(made: dict) -> dict:
+    """What the page shows of a parts job: each piece (how it prints, its joints, whether GKod's check passes it, its
+    plate), each joint as one line of the assembly (which pieces, peg, dowels or glue), what still sags. Plain values
+    only: no paths."""
+    plates = made.get("plates", [])
+    plate_of = {name: k for k, plate in enumerate(plates, start=1) for name in plate.get("pieces", [])}
+    pieces = []
+    for e in made.get("parts", []):
+        check = e.get("check") or {}
+        pieces.append({"name": e["name"], "kind": e.get("kind"), "pose": e.get("pose"), "size_mm": e.get("size_mm"),
+                       "passes": bool(check.get("overhang_ok", False) and e.get("closed")),
+                       "sag_area_mm2": check.get("sag_area_mm2"), "joints": list(e.get("joints", [])),
+                       "plate": plate_of.get(e["name"])})
+    joints = []
+    for cut in made.get("joints", []):
+        for j in cut:
+            entry = {"cut": int(j.get("cut", 0)) + 1, "kind": j.get("kind"), "pieces": list(j.get("pieces", []))}
+            if j.get("kind") == "peg":
+                entry.update(carrier=j.get("carrier"), peg_mm=round(2 * float(j.get("r", 0)), 1), key="key" in j)
+            elif j.get("kind") == "dowels":
+                entry.update(count=len(j.get("spots", [])), dowel_mm=round(2 * float(j.get("r", 0)), 1))
+            joints.append(entry)
+    return {"all_pass": bool(made.get("all_pass")), "pieces": pieces, "joints": joints, "plates": len(plates),
+            "still_sagging": [{"name": e.get("name"), "sag_area_mm2": e.get("sag_area_mm2")}
+                              for e in made.get("still_sagging", [])]}
+
+
 def write_output(mesh: mo.Mesh, prepped: Path, output: Path) -> None:
     """The print-ready mesh at the output path, as a plain file: the STL as cli.prep wrote it, or a GLB."""
     if output.suffix.lower() == ".glb":
@@ -481,8 +511,12 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     times: dict[str, float] = {}
     settings = {"mode": mode, "orient": orient if mode == "flat" else "upright", "up": up, "front": front,
                 "height_mm": height, "faces": faces, "mesh_type": mesh_ext, "ink": ink}
+    parts_faces = setting("parts_faces")
+    if parts_faces < 1000:
+        raise StepFailed(f"{ENV['parts_faces']} must be 1000 or more.", 2)
     if mode == "parts":
         settings["face_box"] = face_box
+        settings["parts_faces"] = parts_faces
     report: dict = {"engine": "GKod figurine engine", "settings": settings,
                     "views": {"used": ["front", *views], "generator": ENV["generator_mv" if views else "generator"]}}
 
@@ -515,8 +549,10 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
         argv.append(f"--front={front}")
     if mode == "flat" and orient == "auto":
         argv += ["--orient", "auto"]
-    if mode == "parts" and face_box:
-        argv += ["--face-box", face_box]
+    if mode == "parts":
+        argv += ["--parts-faces", str(parts_faces)]
+        if face_box:
+            argv += ["--face-box", face_box]
     if ink != "off":  # the cut-out is what the generator saw, so its camera and its paint match the mesh
         argv += ["--ink", ink, "--ink-picture", str(image)]
     try:
@@ -535,6 +571,12 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
         plan = made.get("plan", {})
         report["parts_plan"] = {"cuts": plan.get("cuts", []), "seams_through_face": plan.get("seams_through_face", 0),
                                 "face": plan.get("face")}
+        report["parts_summary"] = parts_summary(made)
+        # the figure put together and with its cuts opened, beside the output, for the page's view switch
+        for view in ("assembled", "exploded"):
+            made_view = Path(made.get(f"{view}_stl", ""))
+            if made_view.is_file():
+                shutil.copyfile(made_view, output.with_name(f"{output.stem}-{view}.stl"))
     emit("cleanup", 100)
     times["cleanup"] = time.monotonic() - began
 

@@ -888,7 +888,8 @@ def plan_joints(b: _Builder) -> list[list[dict]]:
                              axis=[round(float(x), 6) for x in sign * n], level=round(float(cut.c), 3),
                              tilt_deg=cut.tilt_deg)
                     found.append(j)
-        out.append(found or [{"kind": "glue", "cut": k, "level": round(float(cut.c), 3)}])
+        out.append(found or [{"kind": "glue", "cut": k, "level": round(float(cut.c), 3),
+                              "pieces": sorted({pc.name for pc in plus + minus})}])
     return out
 
 

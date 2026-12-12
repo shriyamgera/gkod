@@ -172,6 +172,24 @@ def test_parts_mode_delivers_a_plate_of_pieces_that_need_no_support(tmp_path):
     if report["check"].get("skipped") is None:
         assert report["check"]["overhang_ok"] and report["check"]["flat"]
     assert output_problem(out, out.parent, "stl") is None
+    # the figure put together and opened up, beside the plate, for the page's view switch
+    for view in ("assembled", "exploded"):
+        extra = out.with_name(f"result-{view}.stl")
+        assert output_problem(extra, out.parent, "stl") is None
+        assert mo.is_closed(mo.weld(mo.read_triangles(extra)))
+    # what the page shows: each piece with its plate, each joint as one line of the assembly, no paths
+    summary = report["parts_summary"]
+    assert summary["all_pass"] and summary["plates"] == 1 and summary["still_sagging"] == []
+    assert [p["name"] for p in summary["pieces"]] == names
+    assert all(p["plate"] == 1 and p["passes"] for p in summary["pieces"])
+    assert summary["pieces"][0]["kind"] == "slab" and summary["pieces"][-1]["kind"] == "dowel"
+    assert summary["joints"] and all(j["cut"] == 1 for j in summary["joints"])
+    joint = summary["joints"][0]
+    assert sorted(joint["pieces"]) == ["part1-bottom", "part2-top"] and joint["kind"] in ("peg", "dowels", "glue")
+    if joint["kind"] == "dowels":
+        assert joint["count"] == len(names) - 2 and joint["dowel_mm"] > 0
+    assert "/" not in json.dumps(summary)
+    assert report["settings"]["parts_faces"] == 60000
 
 
 def test_a_heavy_mesh_is_delivered_lighter(tmp_path):
@@ -262,6 +280,9 @@ def test_settings_that_are_missing_or_wrong(tmp_path):
     for box in ("1,2,3", "0,0,0,1,1,x", "5,0,0,1,1,1"):
         done, _ = run_engine(tmp_path, env={"GKOD_FIGURINE_MODE": "parts", "GKOD_FIGURINE_FACE_BOX": box})
         assert done.returncode == 2 and "GKOD_FIGURINE_FACE_BOX" in done.stderr and done.stdout == ""
+    for faces in ("many", "500"):
+        done, _ = run_engine(tmp_path, env={"GKOD_FIGURINE_MODE": "parts", "GKOD_FIGURINE_PARTS_FACES": faces})
+        assert done.returncode == 2 and "GKOD_FIGURINE_PARTS_FACES" in done.stderr and done.stdout == ""
     done, _ = run_engine(tmp_path, output="result.obj")
     assert done.returncode == 2 and ".stl or .glb" in done.stderr
 
