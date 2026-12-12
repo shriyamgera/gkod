@@ -11,6 +11,7 @@ All four need the pairing code, like `/run` and `/stop`. `GET /health` stays ope
 | `POST /figurine` | Starts a job from a picture | 202 `{"job_id", "state": "running", "status_url", "result_url"}` |
 | `GET /figurine/{job_id}` | The job's state and progress, polled by the page | 200 status (below) |
 | `GET /figurine/{job_id}/result` | The mesh, once the job is done | 200 binary STL (`model/stl`) or GLB (`model/gltf-binary`) |
+| `GET /figurine/{job_id}/result/{view}` | A parts job's `assembled` or `exploded` view, once it is done | 200 binary STL (`model/stl`); 404 `no-view` for any other job |
 | `POST /figurine/{job_id}/cancel` | Stops a running job | 200 `{"cancelled": true}`, or `false` if it had already ended |
 | `GET /health` | As now, plus `figurine_ready` (an engine is set up and found), `figurine_views` (the public engine also takes extra views), `figurine_busy` and `figurine_engines` (each engine set up and found: `[{"name": "trellis", "views": false}, {"name": "hunyuan", "views": true}]`) | 200 |
 
@@ -32,7 +33,16 @@ The figurine screen sends three more fields; a job without them runs exactly as 
 
 - `engine`: `trellis` (default) runs `FIGURINE_COMMAND`, the public engine (TRELLIS.2); `hunyuan` runs `FIGURINE_COMMAND_HUNYUAN`, the owner-only engine (Hunyuan3D-2, whose licence covers the owner's own prints only), a command of the same kind. Asking for an engine that is not set up gets 503 `not-configured`. `GET /health` lists the engines that are set up and found in `figurine_engines`, so the page offers Hunyuan only on the owner's Mac, when it is there.
 - `mode`: `plinth`, `flat` or `parts`, and `ink`: `off` or `engrave`. The bridge hands them to the engine as `GKOD_FIGURINE_MODE` and `GKOD_FIGURINE_INK` in its environment, over the bridge's own; left out, the engine keeps whatever the bridge's shell set. (An engine command that itself has `--mode` overrides the variable, so leave `--mode` out of `FIGURINE_COMMAND`.)
+- `height`: mm, 40 to 200, handed on as `GKOD_FIGURINE_HEIGHT`. The page sends it for a parts job, whose pegs and sockets have clearances in millimetres, so its plate must not be rescaled afterwards.
 - Anything else in these fields gets 400 `bad-request`.
+
+### Parts jobs
+
+A job with `"mode": "parts"` (or a bridge whose shell sets `GKOD_FIGURINE_MODE=parts`) gets 1800 s more than `GKOD_FIGURINE_TIMEOUT`, for cutting the figure into pieces after the generator (6 to 13 minutes on the owner's Mac), so nothing needs setting for it. Once it is done:
+
+- `GET /figurine/{id}/result` is the plate, every piece laid out on the bed; `GET /figurine/{id}/result/assembled` and `.../exploded` are the figure put together and with its cuts opened (`<output>-assembled.stl` and `<output>-exploded.stl`, which the engine leaves beside the plate; checked like the result).
+- The status gains `parts`, read once from the engine's report (`result.json`, its `parts_summary`), with only known fields: each piece's `name`, `kind`, `pose` in words, `size_mm`, `passes`, `sag_area_mm2`, `joints` in words and `plate`; each joint's `cut`, `kind` (peg, dowels or glue), `pieces`, and `carrier`, `peg_mm` and `key` for a peg or `count` and `dowel_mm` for dowels; `plates`, `still_sagging` and `all_pass`. Names must be plain (letters, digits, `-`, `_`) and words plain text; anything else is left out, so no path or other part of the report reaches the page.
+- A job that is not a parts job answers exactly as before: no `parts`, no views.
 
 ### Extra views (optional)
 

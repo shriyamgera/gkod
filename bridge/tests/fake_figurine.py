@@ -57,7 +57,7 @@ def main() -> int:
             "workdir_is_dir": os.path.isdir(workdir),
             "views": views,
             # the job's settings, as the bridge hands them on (unset: the engine's own)
-            "settings": {name: os.environ.get(name) for name in ("GKOD_FIGURINE_MODE", "GKOD_FIGURINE_INK")},
+            "settings": {name: os.environ.get(name) for name in ("GKOD_FIGURINE_MODE", "GKOD_FIGURINE_INK", "GKOD_FIGURINE_HEIGHT")},
             "engine_name": os.environ.get("FAKE_ENGINE_NAME"),
         },
     )
@@ -84,6 +84,13 @@ def main() -> int:
         # a helper process left running that keeps the engine's output pipe open after the engine exits
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
         record(record_path, {"grandchild": child.pid})
+    if "report" in scenario:
+        # the engine's report beside the mesh, and for a parts job its two views
+        with open(os.path.splitext(output_path)[0] + ".json", "w") as file:
+            json.dump(scenario["report"], file)
+    for view, triangles in scenario.get("views_out", {}).items():
+        with open(f"{os.path.splitext(output_path)[0]}-{view}.stl", "wb") as file:
+            file.write(stl_bytes(triangles))
     write = scenario.get("write", "stl")
     if write == "stl":
         with open(output_path, "wb") as file:

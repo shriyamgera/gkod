@@ -21,6 +21,7 @@ from gkod_bridge.config import FIGURINE_BODY_BYTES, MAX_BODY_BYTES, Settings
 from gkod_bridge.figurine import FigurineRunner, NotConfigured, engine_words, fill, output_problem, picture_size
 
 PAIRED = {"X-GKod-Pairing": CODE}
+STEPS_DONE = ["STEP cutout 100", "STEP shape 100", "STEP surface 100", "STEP cleanup 100", "STEP check 100"]
 SITE = "https://shriyamgera.github.io"
 
 
@@ -577,10 +578,10 @@ def test_a_job_may_name_its_engine_and_bring_its_settings(bridge, monkeypatch):
             refused = start(client, **bad)
             assert refused.status_code == 400 and refused.json()["error"] == "bad-request"
     first, second, third = calls(record)
-    assert first["engine_name"] is None and first["settings"] == {"GKOD_FIGURINE_MODE": "flat", "GKOD_FIGURINE_INK": "engrave"}
-    assert second["engine_name"] == "hunyuan" and second["settings"] == {"GKOD_FIGURINE_MODE": "plinth", "GKOD_FIGURINE_INK": "off"}
+    assert first["engine_name"] is None and first["settings"] == {"GKOD_FIGURINE_MODE": "flat", "GKOD_FIGURINE_INK": "engrave", "GKOD_FIGURINE_HEIGHT": None}
+    assert second["engine_name"] == "hunyuan" and second["settings"] == {"GKOD_FIGURINE_MODE": "plinth", "GKOD_FIGURINE_INK": "off", "GKOD_FIGURINE_HEIGHT": None}
     assert len(second["argv"]) == 4 and second["argv"][3].startswith("back=")
-    assert third["engine_name"] is None and third["settings"] == {"GKOD_FIGURINE_MODE": "plinth", "GKOD_FIGURINE_INK": None}
+    assert third["engine_name"] is None and third["settings"] == {"GKOD_FIGURINE_MODE": "plinth", "GKOD_FIGURINE_INK": None, "GKOD_FIGURINE_HEIGHT": None}
 
 
 def test_only_the_owner_only_engine_set_up_still_counts_as_ready(bridge):
@@ -593,3 +594,85 @@ def test_only_the_owner_only_engine_set_up_still_counts_as_ready(bridge):
         assert refused.status_code == 503 and refused.json()["error"] == "not-configured"
         job_id = start(client, engine="hunyuan").json()["job_id"]
         assert wait_state(client, job_id, "done")["state"] == "done"
+
+
+PARTS_REPORT = {
+    "settings": {"mode": "parts"},
+    "prep": {"out": {"stl": "/private/secret/work/print/figurine.stl"}},
+    "parts_summary": {
+        "all_pass": False,
+        "plates": 1,
+        "pieces": [
+            {"name": "part1-bottom", "kind": "slab", "pose": "upright on its base", "size_mm": [40, 30, 20.25], "passes": True,
+             "sag_area_mm2": 0.0, "joints": ["peg 4 mm + key on cut 1"], "plate": 1},
+            {"name": "part2-top", "kind": "slab", "pose": "upside down on cut 1", "size_mm": [38, 28, 30], "passes": False,
+             "sag_area_mm2": 12.5, "joints": ["socket on cut 1", "/Users/owner/secret.stl"], "plate": 1},
+            {"name": "../../etc", "kind": "slab", "pose": "x", "passes": True},
+            {"name": "ring", "kind": "spaceship", "pose": "laid flat at /tmp/x", "passes": "yes", "plate": True},
+        ],
+        "joints": [
+            {"cut": 1, "kind": "peg", "pieces": ["part1-bottom", "part2-top"], "carrier": "part1-bottom", "peg_mm": 4.0, "key": True},
+            {"cut": 2, "kind": "dowels", "pieces": ["part2-top", "head"], "count": 2, "dowel_mm": 3},
+            {"cut": 3, "kind": "glue", "pieces": ["head", "/etc/passwd"]},
+            {"cut": 4, "kind": "magic"},
+        ],
+        "still_sagging": [{"name": "part2-top", "sag_area_mm2": 12.5}, {"name": "a b"}],
+    },
+}
+
+
+def test_a_parts_job_gets_its_views_its_summary_a_longer_limit_and_its_height(bridge):
+    # one second of time limit: a parts job gets the parts step's extra time on top, so it finishes
+    record = engine(bridge, {"lines": [1.5, *STEPS_DONE], "report": PARTS_REPORT, "views_out": {"assembled": 3, "exploded": 4}},
+                    figurine_timeout_s=1)
+    with bridge.client(**PAIRED) as client:
+        for bad in (10, 500, "tall"):
+            refused = start(client, mode="parts", height=bad)
+            assert refused.status_code == 400 and refused.json()["error"] == "bad-request"
+        job_id = start(client, mode="parts", height=120).json()["job_id"]
+        done = wait_state(client, job_id, "done", "failed")
+        assert done["state"] == "done", done
+        # only known fields, plain names and words: no paths, nothing else from the report
+        assert done["parts"] == {
+            "all_pass": False,
+            "plates": 1,
+            "pieces": [
+                {"name": "part1-bottom", "kind": "slab", "pose": "upright on its base", "size_mm": [40, 30, 20.25], "passes": True,
+                 "sag_area_mm2": 0.0, "joints": ["peg 4 mm + key on cut 1"], "plate": 1},
+                {"name": "part2-top", "kind": "slab", "pose": "upside down on cut 1", "size_mm": [38, 28, 30], "passes": False,
+                 "sag_area_mm2": 12.5, "joints": ["socket on cut 1"], "plate": 1},
+                {"name": "ring", "kind": None, "pose": None, "size_mm": None, "passes": False, "sag_area_mm2": None,
+                 "joints": [], "plate": None},
+            ],
+            "joints": [
+                {"cut": 1, "kind": "peg", "pieces": ["part1-bottom", "part2-top"], "carrier": "part1-bottom", "peg_mm": 4.0, "key": True},
+                {"cut": 2, "kind": "dowels", "pieces": ["part2-top", "head"], "count": 2, "dowel_mm": 3.0},
+                {"cut": 3, "kind": "glue", "pieces": ["head"]},
+            ],
+            "still_sagging": [{"name": "part2-top", "sag_area_mm2": 12.5}],
+        }
+        assert "secret" not in json.dumps(done)
+        for view, triangles in (("assembled", 3), ("exploded", 4)):
+            got = client.get(f"/figurine/{job_id}/result/{view}")
+            assert got.status_code == 200 and got.headers["content-type"] == "model/stl"
+            assert got.content == stl_bytes(triangles)
+        assert client.get(f"/figurine/{job_id}/result/plate").status_code == 404
+        assert client.get(f"/figurine/{job_id}/result").content == stl_bytes()
+
+        # the same engine without parts: no summary, no views, and the one second limit holds
+        job_id = start(client).json()["job_id"]
+        ended = wait_state(client, job_id, "failed", "done")
+        assert ended["state"] == "failed" and ended["error"]["problem"] == "timeout"
+        assert "parts" not in ended
+    (parts_call, *_) = [c for c in calls(record) if "settings" in c]
+    assert parts_call["settings"]["GKOD_FIGURINE_MODE"] == "parts" and parts_call["settings"]["GKOD_FIGURINE_HEIGHT"] == "120"
+
+
+def test_a_job_without_parts_answers_as_before_and_has_no_views(bridge):
+    engine(bridge, {"report": PARTS_REPORT, "views_out": {"assembled": 3}})
+    with bridge.client(**PAIRED) as client:
+        job_id = start(client, mode="plinth").json()["job_id"]
+        done = wait_state(client, job_id, "done")
+        assert set(done) == {"job_id", "state", "step", "pct", "steps", "ms", "result", "error"}
+        missing = client.get(f"/figurine/{job_id}/result/assembled")
+        assert missing.status_code == 404 and missing.json()["error"] == "no-view"

@@ -4,6 +4,7 @@ polls its progress and fetches the mesh (see docs/figurine-bridge.md)."""
 
 import asyncio
 import contextlib
+import json
 import os
 import re
 import shlex
@@ -40,7 +41,12 @@ VIEW_LABELS = ("left", "back", "right")
 # (owner-only)
 ENGINES = ("trellis", "hunyuan")
 # settings a job may bring, handed to the engine as these environment variables (ml/figurine/engine.py reads them)
-JOB_SETTINGS = {"mode": "GKOD_FIGURINE_MODE", "ink": "GKOD_FIGURINE_INK"}
+JOB_SETTINGS = {"mode": "GKOD_FIGURINE_MODE", "ink": "GKOD_FIGURINE_INK", "height": "GKOD_FIGURINE_HEIGHT"}
+# a parts job cuts the figure into pieces after the generator: 6 to 13 minutes more, so it gets this much longer
+PARTS_EXTRA_S = 1800
+# the views a parts job leaves beside its plate (engine.py: <output>-assembled.stl, <output>-exploded.stl)
+PARTS_VIEWS = ("assembled", "exploded")
+MAX_REPORT_BYTES = 2 * 1024 * 1024
 
 MIN_SIDE = 64
 MAX_SIDE = 4096
@@ -216,6 +222,73 @@ def _memory(mb: float) -> str:
     return f"{mb / 1024:g} GB" if mb >= 1024 else f"{mb:g} MB"
 
 
+_NAME = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+# words the engine writes about a piece or a joint: letters, digits and a little punctuation, never a path
+_WORDS = re.compile(r"^[A-Za-z0-9 .,;:()+=x-]{1,120}$")
+
+
+def _name(value: Any) -> str | None:
+    return value if isinstance(value, str) and _NAME.match(value) else None
+
+
+def _words(value: Any) -> str | None:
+    return value if isinstance(value, str) and _WORDS.match(value) else None
+
+
+def _number(value: Any) -> float | None:
+    return round(float(value), 2) if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value else None
+
+
+def parts_summary(report: Any) -> dict[str, Any] | None:
+    """The page's share of a parts job's report (engine.py's parts_summary): only known fields, plain names and words,
+    so nothing else the engine wrote (paths, its settings) reaches the page. None when there is no summary."""
+    data = report.get("parts_summary") if isinstance(report, dict) else None
+    if not isinstance(data, dict):
+        return None
+    pieces = []
+    for e in data.get("pieces", [])[:64] if isinstance(data.get("pieces"), list) else []:
+        if not isinstance(e, dict) or not _name(e.get("name")):
+            continue
+        size = e.get("size_mm")
+        pieces.append({
+            "name": e["name"],
+            "kind": e.get("kind") if e.get("kind") in ("slab", "loose", "dowel") else None,
+            "pose": _words(e.get("pose")),
+            "size_mm": [_number(x) for x in size] if isinstance(size, list) and len(size) == 3 else None,
+            "passes": e.get("passes") is True,
+            "sag_area_mm2": _number(e.get("sag_area_mm2")),
+            "joints": [w for w in map(_words, e.get("joints", [])[:8] if isinstance(e.get("joints"), list) else []) if w],
+            "plate": e.get("plate") if isinstance(e.get("plate"), int) and not isinstance(e.get("plate"), bool) else None,
+        })
+    joints = []
+    for j in data.get("joints", [])[:64] if isinstance(data.get("joints"), list) else []:
+        if not isinstance(j, dict) or j.get("kind") not in ("peg", "dowels", "glue"):
+            continue
+        cut = j.get("cut")
+        entry: dict[str, Any] = {
+            "cut": cut if isinstance(cut, int) and not isinstance(cut, bool) and 0 < cut < 100 else None,
+            "kind": j["kind"],
+            "pieces": [n for n in map(_name, j.get("pieces", [])[:4] if isinstance(j.get("pieces"), list) else []) if n],
+        }
+        if j["kind"] == "peg":
+            entry.update(carrier=_name(j.get("carrier")), peg_mm=_number(j.get("peg_mm")), key=j.get("key") is True)
+        elif j["kind"] == "dowels":
+            count = j.get("count")
+            entry.update(count=count if isinstance(count, int) and not isinstance(count, bool) and 0 <= count < 20 else None,
+                         dowel_mm=_number(j.get("dowel_mm")))
+        joints.append(entry)
+    sagging = data.get("still_sagging") if isinstance(data.get("still_sagging"), list) else []
+    plates = data.get("plates")
+    return {
+        "all_pass": data.get("all_pass") is True,
+        "pieces": pieces,
+        "joints": joints,
+        "plates": plates if isinstance(plates, int) and not isinstance(plates, bool) else None,
+        "still_sagging": [{"name": e["name"], "sag_area_mm2": _number(e.get("sag_area_mm2"))}
+                          for e in sagging[:64] if isinstance(e, dict) and _name(e.get("name"))],
+    }
+
+
 def _extension(media_type: str) -> str:
     return "png" if media_type == "image/png" else "jpg"
 
@@ -246,6 +319,8 @@ class FigurineJob:
         self.pct = 0.0
         self.error: dict[str, str] | None = None
         self.result_bytes: int | None = None
+        # a parts job's summary, read from the engine's report once the job is done
+        self.parts: dict[str, Any] | None = None
         self.began = time.monotonic()
         self.ended: float | None = None
         self.proc: asyncio.subprocess.Process | None = None
@@ -282,7 +357,36 @@ class FigurineJob:
             "ms": round(took * 1000),
             "result": {"format": self.format, "bytes": self.result_bytes} if self.state == "done" else None,
             "error": self.error,
+            # only a parts job has this
+            **({"parts": self.parts} if self.state == "done" and self.parts is not None else {}),
         }
+
+    @property
+    def parts_mode(self) -> bool:
+        """The job cuts the figure into pieces: by its own setting, else the engine's setting in the bridge's shell."""
+        return (self.env.get(JOB_SETTINGS["mode"]) or os.environ.get(JOB_SETTINGS["mode"], "")).strip() == "parts"
+
+    @property
+    def time_limit_s(self) -> float:
+        return self.settings.figurine_timeout_s + (PARTS_EXTRA_S if self.parts_mode else 0)
+
+    def view_path(self, view: str) -> Path | None:
+        """A parts job's assembled or exploded view, checked as the result is: a plain STL in the job's own folder."""
+        if view not in PARTS_VIEWS or self.state != "done" or not self.parts_mode:
+            return None
+        path = self.folder / f"{self.output.stem}-{view}.stl"
+        return None if output_problem(path, self.folder, "stl") else path
+
+    def read_parts(self) -> None:
+        """The parts summary from the engine's report beside the mesh (a plain file in the job's folder, not too big)."""
+        report = self.output.with_suffix(".json")
+        try:
+            info = os.lstat(report)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_REPORT_BYTES or report.resolve().parent != self.folder.resolve():
+                return
+            self.parts = parts_summary(json.loads(report.read_text()))
+        except (OSError, ValueError):
+            self.parts = None
 
     def result_path(self) -> Path | None:
         """The mesh, checked again as it is handed out: still a plain file in the job's own folder."""
@@ -311,10 +415,10 @@ class FigurineJob:
     async def main(self) -> None:
         try:
             try:
-                async with asyncio.timeout(self.settings.figurine_timeout_s):
+                async with asyncio.timeout(self.time_limit_s):
                     await self._run()
             except TimeoutError:
-                limit = _duration(self.settings.figurine_timeout_s)
+                limit = _duration(self.time_limit_s)
                 self.fail("timeout", f"The figurine took longer than {limit}, so it was stopped. Try again, or try a simpler picture.")
         except asyncio.CancelledError:
             self.outcome = None
@@ -375,6 +479,8 @@ class FigurineJob:
             self.fail(problem)
             return
         self.result_bytes = self.output.stat().st_size
+        if self.parts_mode:
+            self.read_parts()
         self.outcome = ("done", None)
 
     async def _read(self, stdout: asyncio.StreamReader) -> None:
