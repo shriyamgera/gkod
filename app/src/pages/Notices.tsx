@@ -159,6 +159,7 @@ const profiles: Item[] = [
 // The figurine's 3D step runs on the owner's Mac, through the GKod bridge. None of these ship with the site.
 const TRELLIS_REPO = 'https://github.com/microsoft/TRELLIS.2';
 const DINOV3_LICENCE = 'https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md';
+const HUNYUAN_LICENCE = 'https://github.com/Tencent/Hunyuan3D-2/blob/main/LICENSE';
 
 const figurineModels: Item[] = [
   {
@@ -182,7 +183,7 @@ const figurineModels: Item[] = [
   {
     name: 'Hunyuan3D-2mini and Hunyuan3D-2mv',
     licence: 'Tencent Hunyuan 3D 2.0 Community License',
-    href: 'https://github.com/Tencent/Hunyuan3D-2/blob/main/LICENSE',
+    href: HUNYUAN_LICENCE,
     note: "Owner's Mac only, for the owner's own prints. Not licensed in the European Union, the United Kingdom or South Korea, and what it makes must not be used to train or improve any AI model. It is never offered on the public site.",
   },
 ];
@@ -388,6 +389,23 @@ export function Notices() {
           {' · '}
           <a href={`${TRELLIS_REPO}/blob/main/LICENSE`}>The TRELLIS.2 licence</a>. The TRELLIS.2 bundle on the owner's Mac
           also holds BRIA's RMBG-2.0, which is for non-commercial use only; GKod never runs it.
+        </p>
+
+        <h3 style={{ fontSize: 16, fontWeight: 600, marginTop: 8 }}>Tencent Hunyuan 3D 2.0</h3>
+        <p style={text}>
+          Hunyuan3D-2mini (and Hunyuan3D-2mv for extra views) runs only on the owner's Mac, through the GKod bridge, for
+          the owner's own prints. GKod ships no Tencent files. What it makes is never used to train or improve any
+          model, and it is not offered in the European Union, the United Kingdom or South Korea, where its licence
+          does not apply. Tencent's notice:
+        </p>
+        <blockquote style={{ ...text, margin: 0, paddingLeft: 14, borderLeft: 'var(--rule-soft)' }}>
+          Tencent Hunyuan 3D 2.0 is licensed under the Tencent Hunyuan 3D 2.0 Community License Agreement, Copyright ©
+          2025 Tencent. All Rights Reserved. The trademark rights of “Tencent Hunyuan” are owned by Tencent or its
+          affiliate.
+        </blockquote>
+        <p className="muted" style={{ ...text, fontSize: 15 }}>
+          GKod is an independent project: Tencent is not affiliated with, associated with, sponsoring or endorsing it.{' '}
+          <a href={HUNYUAN_LICENCE}>The Tencent Hunyuan 3D 2.0 Community License Agreement</a>
         </p>
       </section>
 
