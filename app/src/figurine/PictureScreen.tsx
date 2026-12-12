@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { bridgeStatus, forgetTurnedDown, pairingStore, useBridgeStatus } from '../engine';
 import { PairingPanel } from '../engine-ui/PairingPanel';
 import { WarningIcon } from '../part/LiveStatus';
+import { SizeControl } from '../part/SizeControl';
 import '../part/part.css';
 import '../print-ui/print-ui.css';
 import { links } from '../router';
@@ -17,6 +18,7 @@ import {
   totalSeconds,
 } from './engines';
 import { localEngine, LocalEngineBox } from './LocalEngine';
+import { MAX_HEIGHT, MIN_HEIGHT } from './mesh';
 import type { FigurinePicture } from './picture';
 import { CameraIcon, usePicturePicker } from './PicturePicker';
 import { startJob } from './startJob';
@@ -190,16 +192,29 @@ export function PictureScreen() {
                   </span>
                 </label>
                 <label className="print-choice">
-                  <input type="radio" name={`${id}-stand`} value="parts" disabled />
+                  <input type="radio" name={`${id}-stand`} value="parts" checked={settings.mode === 'parts'} onChange={() => setMode('parts')} />
                   <span>
-                    <span className="choice-title">
-                      Split into parts <span className="tag">Coming</span>
+                    Split into parts
+                    <span className="print-help">
+                      Pieces that print with no supports, joined by pegs. Adds 6 to 13 minutes.
                     </span>
-                    <span className="print-help">Pieces that print with no supports</span>
                   </span>
                 </label>
               </div>
             </fieldset>
+
+            {settings.mode === 'parts' && (
+              <div className="print-field fig-height">
+                <SizeControl
+                  param={{ name: 'height', value: settings.height, min: MIN_HEIGHT, max: MAX_HEIGHT, step: 1, caption: 'Plinth included (mm)' }}
+                  value={settings.height}
+                  onChange={(height) => figurineDraft.update({ settings: { ...settings, height } })}
+                />
+                <p className="print-help">
+                  Chosen now: the pegs and sockets fit to 0.2 mm, so the pieces cannot be scaled once they are made.
+                </p>
+              </div>
+            )}
 
             <label className="print-choice">
               <input
@@ -227,6 +242,7 @@ export function PictureScreen() {
               <span className="muted">
                 on the owner's Mac, with {model}
                 {settings.carve ? ', lines carved' : ''}
+                {settings.mode === 'parts' ? `, in pieces ${settings.height} mm tall` : ''}
               </span>
             </div>
           </section>
