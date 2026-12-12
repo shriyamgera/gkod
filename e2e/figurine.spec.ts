@@ -311,23 +311,28 @@ test('stops a figurine that is still being made', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const job: Job = { polls: 0, finishAfter: 1_000, cancelled: false };
-  const { calls } = await playBridge(page, standIn(info.outputPath()), job, [
+  const { calls, sent } = await playBridge(page, standIn(info.outputPath()), job, [
     { name: 'trellis', views: false },
     { name: 'hunyuan', views: true },
   ]);
 
   await toPictureScreen(page, 'an owl wearing reading glasses');
-  // on the owner's Mac, with Hunyuan set up in the bridge, it is offered as owner-only, with extra views
-  await page.getByLabel(/Hunyuan \(owner only\)/).check();
+  // on the owner's Mac, with Hunyuan set up in the bridge, it is picked first (the owner's demos), still marked
+  // owner-only with its licence line, and it takes extra views
+  await expect(page.getByLabel(/Hunyuan \(owner only\)/)).toBeChecked();
+  await expect(page.getByText(/Only on the owner's Mac, for the owner's own prints: its licence allows no more\./)).toBeVisible();
   await expect(page.getByText('About 6 minutes', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add a back view' })).not.toHaveAttribute('aria-disabled', 'true');
+  // the public engine is still one click away, and the pick holds
   await page.getByLabel(/GKod figurine/).check();
+  await expect(page.getByText('About 15 minutes', { exact: true })).toBeVisible();
   await pair(page);
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(page.getByText('Stopped. Nothing is kept.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start again' })).toBeVisible();
   expect(calls).toContain(`POST /figurine/${JOB}/cancel`);
+  expect(sent[0]).toMatchObject({ engine: 'trellis' });
   expect(errors).toEqual([]);
 });
 

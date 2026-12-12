@@ -9,6 +9,7 @@ import { links } from '../router';
 import { type Failure, figurineClient, VIEW_LABELS, type ViewLabel } from './api';
 import {
   aboutMinutes,
+  chosenEngine,
   FIGURINE_ENGINES,
   type FigurineEngineId,
   modelName,
@@ -35,7 +36,7 @@ export function PictureScreen() {
   const health = bridge.status === 'found' ? bridge.health : null;
   const engines = health?.figurine.engines ?? null;
   const offered = offeredEngines(engines);
-  const settings = offered.includes(draft.settings.engine) ? draft.settings : { ...draft.settings, engine: offered[0]! };
+  const settings = { ...draft.settings, engine: chosenEngine(draft.picked ? draft.settings.engine : null, engines) };
   const readsViews = engines ? takesViews(settings.engine, engines) : Boolean(health?.figurine.views);
   const views = readsViews ? VIEW_LABELS.filter((label) => draft.views[label]).length : 0;
   const [starting, setStarting] = useState(false);
@@ -74,7 +75,7 @@ export function PictureScreen() {
       return;
     }
     setStarting(true);
-    const started = await startJob(figurineClient, { ...draft, settings }, state.health);
+    const started = await startJob(figurineClient, { ...draft, settings, picked: true }, state.health);
     setStarting(false);
     if (started.ok) {
       window.location.hash = links.figurineJob(started.jobId);
@@ -90,7 +91,7 @@ export function PictureScreen() {
   }
 
   function setEngine(next: FigurineEngineId) {
-    figurineDraft.update({ settings: { ...settings, engine: next } });
+    figurineDraft.update({ settings: { ...settings, engine: next }, picked: true });
   }
 
   function setMode(next: StandMode) {

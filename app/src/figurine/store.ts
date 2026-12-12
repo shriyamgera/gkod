@@ -54,14 +54,16 @@ export function useMakeMode(): MakeMode {
 }
 
 // The figurine being set up: its words, the picture, any extra views and the settings. Pictures stay in memory only.
+// settings.engine counts only once picked (picked: true); until then the bridge's default engine is used.
 export type Draft = {
   prompt: string;
   picture: FigurinePicture | null;
   views: Partial<Record<ViewLabel, FigurinePicture>>;
   settings: FigurineSettings;
+  picked?: boolean;
 };
 
-const draftStore = createStore<Draft>({ prompt: '', picture: null, views: {}, settings: DEFAULT_SETTINGS });
+const draftStore = createStore<Draft>({ prompt: '', picture: null, views: {}, settings: DEFAULT_SETTINGS, picked: false });
 
 export const figurineDraft = {
   get: draftStore.get,

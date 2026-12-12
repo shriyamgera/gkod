@@ -1,6 +1,6 @@
 import type { BridgeHealth } from '../engine';
 import { type Failure, type FigurineClient, VIEW_LABELS, type ViewLabel } from './api';
-import { offeredEngines, takesViews } from './engines';
+import { chosenEngine, takesViews } from './engines';
 import { thumbnail } from './picture';
 import { type Draft, jobMemory, type SavedJob, titleFrom } from './store';
 
@@ -26,8 +26,7 @@ export async function startJob(
   if (!picture) return { ok: false, problem: 'bad-request', message: PICTURE_FIRST };
   const engines = health.figurine.engines;
   // an engine this bridge does not offer is never asked for
-  const offered = offeredEngines(engines);
-  const settings = offered.includes(draft.settings.engine) ? draft.settings : { ...draft.settings, engine: offered[0]! };
+  const settings = { ...draft.settings, engine: chosenEngine(draft.picked ? draft.settings.engine : null, engines) };
   const views = viewsToSend({ ...draft, settings }, health);
   const started = await client.start({
     picture,

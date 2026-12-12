@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { StepName } from './engines';
-import { aboutMinutes, DEFAULT_SETTINGS, modelName, offeredEngines, stepSeconds, takesViews, totalSeconds } from './engines';
+import {
+  aboutMinutes,
+  chosenEngine,
+  DEFAULT_SETTINGS,
+  defaultEngine,
+  modelName,
+  offeredEngines,
+  stepSeconds,
+  takesViews,
+  totalSeconds,
+} from './engines';
 import { clock, formatDuration, leftText, secondsLeft, stepRows, stepStates, trackSteps } from './progress';
 
 const steps = (pct: Partial<Record<StepName, number>>) => ({ cutout: 0, shape: 0, surface: 0, cleanup: 0, check: 0, ...pct });
@@ -40,6 +50,17 @@ describe('the engines', () => {
     expect(takesViews('trellis', engines)).toBe(false);
     expect(takesViews('hunyuan', engines)).toBe(true);
     expect(takesViews('hunyuan', null)).toBe(false);
+  });
+
+  it("starts with Hunyuan on the owner's Mac, where the bridge has it, and TRELLIS.2 everywhere else", () => {
+    expect(defaultEngine(['trellis', 'hunyuan'])).toBe('hunyuan');
+    expect(defaultEngine(['trellis'])).toBe('trellis');
+    const both = [{ name: 'trellis' }, { name: 'hunyuan' }];
+    expect(chosenEngine(null, both)).toBe('hunyuan');
+    expect(chosenEngine('trellis', both)).toBe('trellis');
+    // a pick this bridge does not offer falls back to its default
+    expect(chosenEngine('hunyuan', [{ name: 'trellis' }])).toBe('trellis');
+    expect(chosenEngine(null, null)).toBe('trellis');
   });
 });
 

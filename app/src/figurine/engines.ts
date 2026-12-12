@@ -137,6 +137,18 @@ export function offeredEngines(bridgeEngines: { name: string }[] | null): Figuri
   return offered.length > 0 ? offered : ['trellis'];
 }
 
+/** The engine a figurine starts with: Hunyuan when this Mac's bridge has it (the owner's demos), else TRELLIS.2, the
+ * public engine, so the public site is as it was. */
+export function defaultEngine(offered: FigurineEngineId[]): FigurineEngineId {
+  return offered.includes('hunyuan') ? 'hunyuan' : (offered[0] ?? 'trellis');
+}
+
+/** The engine a job uses: the one picked, if this bridge offers it, else the default. */
+export function chosenEngine(picked: FigurineEngineId | null, bridgeEngines: { name: string }[] | null): FigurineEngineId {
+  const offered = offeredEngines(bridgeEngines);
+  return picked && offered.includes(picked) ? picked : defaultEngine(offered);
+}
+
 /** Whether the chosen engine on this bridge reads extra views. */
 export function takesViews(engine: FigurineEngineId, bridgeEngines: { name: string; views: boolean }[] | null): boolean {
   return Boolean(bridgeEngines?.find((item) => item.name === engine)?.views);

@@ -143,7 +143,7 @@ function Making({ saved, view, onStop, onRetry }: MakingProps) {
       return;
     }
     setRestarting(true);
-    const started = await startJob(figurineClient, { ...draft, settings: saved.settings }, bridge.health);
+    const started = await startJob(figurineClient, { ...draft, settings: saved.settings, picked: true }, bridge.health);
     setRestarting(false);
     if (started.ok) window.location.hash = links.figurineJob(started.jobId);
     else setRestart(started);
