@@ -48,12 +48,28 @@ describe('putting the pieces together', () => {
 
   it('gives one step per joint, bottom cut first, then the loose pieces', () => {
     expect(assemblyGuide(summary).map((step) => step.text)).toEqual([
-      'Glue 2 3 mm dowels into the holes in Part 1 (bottom), then press Part 2 (middle) onto them at cut 1.',
+      'Glue 2 dowels (3 mm) into the holes in Part 1 (bottom), then press Part 2 (middle) onto them at cut 1.',
       'Push the 4 mm peg on Part 2 (middle) into its socket in Part 3 (top) at cut 2, the small key beside it lined up with its slot.',
-      'Push the 2 2.5 mm pegs on Part 3 (top) into their sockets in Part 2 (middle) at cut 3.',
+      'Push the 2 pegs (2.5 mm) on Part 3 (top) into their sockets in Part 2 (middle) at cut 3.',
       'Glue Part 3 (top) and Part 2 (middle) together at cut 4.',
       'Glue the pieces together at cut 5.',
       'Glue Loose piece 1 back where it met the figure.',
+    ]);
+  });
+
+  it('puts the glue on a cut with a peg or dowels into the same step', () => {
+    // the real bird's first cut: one dowel where there was room, glue on the rest of the face
+    const cut = {
+      ...summary,
+      joints: [
+        { cut: 1, kind: 'dowels' as const, pieces: ['part2-middle', 'part1-bottom'], count: 1, dowelMm: 4 },
+        { cut: 1, kind: 'glue' as const, pieces: ['part2-middle', 'part1-bottom'] },
+        { cut: 1, kind: 'glue' as const, pieces: ['part1-bottom', 'part2-middle'] },
+      ],
+      pieces: [],
+    };
+    expect(assemblyGuide(cut).map((step) => step.text)).toEqual([
+      'Glue a 4 mm dowel into the hole in Part 2 (middle), then press Part 1 (bottom) onto it at cut 1. Glue the rest of that cut too.',
     ]);
   });
 

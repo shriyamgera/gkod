@@ -19,7 +19,7 @@ export function listOf(words: string[]): string {
   return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 }
 
-const mm = (value: number | null) => (value === null ? '' : `${value % 1 === 0 ? value.toFixed(0) : value.toFixed(1)} mm `);
+const mm = (value: number | null) => (value === null ? '' : `${value % 1 === 0 ? value.toFixed(0) : value.toFixed(1)} mm`);
 
 export type GuideStep = { text: string; cut: number | null };
 
@@ -29,14 +29,23 @@ type Group = { joint: PartJoint; count: number };
  * then the loose pieces that are glued back on. */
 export function assemblyGuide(summary: PartsSummary): GuideStep[] {
   const groups = new Map<string, Group>();
+  const pair = (joint: PartJoint) => `${joint.cut}|${[...joint.pieces].sort().join('+')}`;
   for (const joint of summary.joints) {
-    const key = [joint.cut, joint.kind, [...joint.pieces].sort().join('+'), joint.kind === 'peg' ? joint.carrier : ''].join('|');
+    const key = [pair(joint), joint.kind, joint.kind === 'peg' ? joint.carrier : ''].join('|');
     const group = groups.get(key);
     if (group) group.count += 1;
     else groups.set(key, { joint, count: 1 });
   }
-  const ordered = [...groups.values()].sort((a, b) => (a.joint.cut ?? 99) - (b.joint.cut ?? 99));
-  const steps: GuideStep[] = ordered.map(({ joint, count }) => ({ text: jointText(joint, count), cut: joint.cut }));
+  // where a cut has a peg or dowels and glue between the same pieces, the glue goes with them in one step
+  const joined = new Set([...groups.values()].filter((group) => group.joint.kind !== 'glue').map((group) => pair(group.joint)));
+  const glued = new Set([...groups.values()].filter((group) => group.joint.kind === 'glue').map((group) => pair(group.joint)));
+  const ordered = [...groups.values()]
+    .filter((group) => group.joint.kind !== 'glue' || !joined.has(pair(group.joint)))
+    .sort((a, b) => (a.joint.cut ?? 99) - (b.joint.cut ?? 99));
+  const steps: GuideStep[] = ordered.map(({ joint, count }) => ({
+    text: jointText(joint, count) + (joint.kind !== 'glue' && glued.has(pair(joint)) ? ' Glue the rest of that cut too.' : ''),
+    cut: joint.cut,
+  }));
   for (const piece of summary.pieces.filter((item) => item.kind === 'loose')) {
     steps.push({ text: `Glue ${pieceLabel(piece.name)} back where it met the figure.`, cut: null });
   }
@@ -48,18 +57,22 @@ function jointText(joint: PartJoint, count: number): string {
   const where = joint.cut === null ? '' : ` at cut ${joint.cut}`;
   if (joint.kind === 'peg') {
     const other = joint.pieces.filter((name) => name !== joint.carrier).map(pieceLabel);
-    const pegs = count > 1 ? `the ${count} ${mm(joint.pegMm)}pegs` : `the ${mm(joint.pegMm)}peg`;
+    const size = mm(joint.pegMm);
+    const pegs = count > 1 ? `the ${count} pegs${size ? ` (${size})` : ''}` : `the ${size ? `${size} ` : ''}peg`;
     const sockets = count > 1 ? 'their sockets' : 'its socket';
     const key = joint.key ? ', the small key beside it lined up with its slot' : '';
     if (!joint.carrier || other.length === 0) return `Join ${listOf(labels)} with ${pegs}${where}${key}.`;
     return `Push ${pegs} on ${pieceLabel(joint.carrier)} into ${sockets} in ${listOf(other)}${where}${key}.`;
   }
   if (joint.kind === 'dowels') {
-    const n = joint.count ?? 2;
-    const dowels = `${n} ${mm(joint.dowelMm)}dowel${n === 1 ? '' : 's'}`;
+    const n = (joint.count ?? 2) * count;
+    const size = mm(joint.dowelMm);
+    const dowels = n === 1 ? `a ${size ? `${size} ` : ''}dowel` : `${n} dowels${size ? ` (${size})` : ''}`;
+    const holes = n === 1 ? 'the hole' : 'the holes';
+    const them = n === 1 ? 'it' : 'them';
     return labels.length >= 2
-      ? `Glue ${dowels} into the holes in ${labels[0]}, then press ${listOf(labels.slice(1))} onto them${where}.`
-      : `Join the pieces with ${dowels}${where}: glue them into the holes on both sides.`;
+      ? `Glue ${dowels} into ${holes} in ${labels[0]}, then press ${listOf(labels.slice(1))} onto ${them}${where}.`
+      : `Join the pieces with ${dowels}${where}: glue ${them} into ${holes} on both sides.`;
   }
   return labels.length >= 2 ? `Glue ${listOf(labels)} together${where}.` : `Glue the pieces together${where}.`;
 }
