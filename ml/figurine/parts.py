@@ -809,8 +809,11 @@ class _Builder:
         g = _resample(f, sub_axes, back, 1e3)
         Zp = paxes[2][None, None, :]
         zmin = float(tlo[2])
-        flat = 1.5
-        for depth in (0.4, 0.6, 0.8, 1.0, 1.2, 1.5):
+        # a small curved piece (a crest's tip) may need more than 1.5 mm off its back to rest on 35 mm2; never more
+        # than 45% of how thick it lies
+        depths = [d for d in (0.4, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0, 2.5, 3.0) if d <= max(1.5, 0.45 * float(thi[2] - tlo[2]))]
+        flat = depths[-1]
+        for depth in depths:
             k = max(0, int(np.searchsorted(paxes[2], zmin + depth)) - 1)  # the layer under the cut: what surely rests
             if np.count_nonzero(g[:, :, k] < 0) * h * h >= 35.0:
                 flat = depth
