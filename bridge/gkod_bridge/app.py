@@ -171,7 +171,8 @@ class FigurineBody(BaseModel):
     views: list[ViewBody] | None = None
     # optional: which engine (FIGURINE_COMMAND is TRELLIS.2, FIGURINE_COMMAND_HUNYUAN the owner-only one), how the
     # figurine stands and whether its painted lines are carved; left out, the engine's own settings apply
-    engine: Literal["trellis", "hunyuan"] = "trellis"
+    # left out: hunyuan when FIGURINE_COMMAND_HUNYUAN is set (the owner's demos), else trellis
+    engine: Literal["trellis", "hunyuan"] | None = None
     mode: Literal["plinth", "flat", "parts"] | None = None
     ink: Literal["off", "engrave"] | None = None
     # mm, the plinth included; for a parts job it is chosen before making, since rescaling the plate would spoil the
@@ -332,7 +333,7 @@ def create_app(settings: Settings) -> FastAPI:
         try:
             given = (("mode", body.mode), ("ink", body.ink), ("height", f"{body.height:g}" if body.height else None))
             env = {JOB_SETTINGS[name]: value for name, value in given if value}
-            job = figurines.start(raw, media_type, body.format, views, engine=body.engine, env=env)
+            job = figurines.start(raw, media_type, body.format, views, engine=body.engine or figurines.default_engine(), env=env)
         except Busy:
             return _plain(409, "busy", "The figurine engine is already working on another picture. Wait for it, or cancel it.")
         except NotConfigured as problem:

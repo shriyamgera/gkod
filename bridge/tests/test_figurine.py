@@ -566,11 +566,12 @@ def test_a_job_may_name_its_engine_and_bring_its_settings(bridge, monkeypatch):
         assert health["figurine_engines"] == [{"name": "trellis", "views": False}, {"name": "hunyuan", "views": True}]
         assert health["figurine_ready"] is True and health["figurine_views"] is False
 
-        job_id = start(client, mode="flat", ink="engrave").json()["job_id"]
+        job_id = start(client, engine="trellis", mode="flat", ink="engrave").json()["job_id"]
         assert wait_state(client, job_id, "done")["state"] == "done"
         job_id = start(client, engine="hunyuan", views=[view("back")], ink="off").json()["job_id"]
         assert wait_state(client, job_id, "done")["state"] == "done"
-        # without settings the engine keeps the bridge's own environment
+        # without settings the engine keeps the bridge's own environment; with Hunyuan set up, a job that names no
+        # engine goes to it (the owner's demos)
         job_id = start(client).json()["job_id"]
         assert wait_state(client, job_id, "done")["state"] == "done"
 
@@ -581,7 +582,7 @@ def test_a_job_may_name_its_engine_and_bring_its_settings(bridge, monkeypatch):
     assert first["engine_name"] is None and first["settings"] == {"GKOD_FIGURINE_MODE": "flat", "GKOD_FIGURINE_INK": "engrave", "GKOD_FIGURINE_HEIGHT": None}
     assert second["engine_name"] == "hunyuan" and second["settings"] == {"GKOD_FIGURINE_MODE": "plinth", "GKOD_FIGURINE_INK": "off", "GKOD_FIGURINE_HEIGHT": None}
     assert len(second["argv"]) == 4 and second["argv"][3].startswith("back=")
-    assert third["engine_name"] is None and third["settings"] == {"GKOD_FIGURINE_MODE": "plinth", "GKOD_FIGURINE_INK": None, "GKOD_FIGURINE_HEIGHT": None}
+    assert third["engine_name"] == "hunyuan" and third["settings"] == {"GKOD_FIGURINE_MODE": "plinth", "GKOD_FIGURINE_INK": None, "GKOD_FIGURINE_HEIGHT": None}
 
 
 def test_only_the_owner_only_engine_set_up_still_counts_as_ready(bridge):
@@ -590,9 +591,10 @@ def test_only_the_owner_only_engine_set_up_still_counts_as_ready(bridge):
     with bridge.client(**PAIRED) as client:
         health = client.get("/health").json()
         assert health["figurine_ready"] is True and health["figurine_engines"] == [{"name": "hunyuan", "views": False}]
-        refused = start(client)
+        refused = start(client, engine="trellis")
         assert refused.status_code == 503 and refused.json()["error"] == "not-configured"
-        job_id = start(client, engine="hunyuan").json()["job_id"]
+        # a job that names no engine goes to Hunyuan, the one set up
+        job_id = start(client).json()["job_id"]
         assert wait_state(client, job_id, "done")["state"] == "done"
 
 
@@ -676,3 +678,12 @@ def test_a_job_without_parts_answers_as_before_and_has_no_views(bridge):
         assert set(done) == {"job_id", "state", "step", "pct", "steps", "ms", "result", "error"}
         missing = client.get(f"/figurine/{job_id}/result/assembled")
         assert missing.status_code == 404 and missing.json()["error"] == "no-view"
+
+
+def test_a_job_that_names_no_engine_goes_to_trellis_without_hunyuan(bridge):
+    record = engine(bridge)
+    with bridge.client(**PAIRED) as client:
+        job_id = start(client).json()["job_id"]
+        assert wait_state(client, job_id, "done")["state"] == "done"
+    (call,) = [c for c in calls(record) if "argv" in c]
+    assert call["engine_name"] is None

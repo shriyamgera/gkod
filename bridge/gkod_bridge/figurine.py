@@ -541,6 +541,11 @@ class FigurineRunner:
     def busy(self) -> bool:
         return self.current is not None
 
+    def default_engine(self) -> str:
+        """The engine for a job that names none: Hunyuan when its command is set (the owner's Mac, for demos), else
+        TRELLIS.2."""
+        return "hunyuan" if (self.settings.figurine_command_hunyuan or "").strip() else "trellis"
+
     def command(self, engine: str = "trellis") -> str | None:
         return self.settings.figurine_command_hunyuan if engine == "hunyuan" else self.settings.figurine_command
 
