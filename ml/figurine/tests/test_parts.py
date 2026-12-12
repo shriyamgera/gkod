@@ -347,3 +347,51 @@ def test_a_dowel_is_light_closed_and_true_to_size():
         assert np.allclose(m.extents, [2 * r, 2 * r, length], atol=0.02)
         fine = pa.dowel(r, length, step=0.1)  # the 0.1 mm grid it was made on before, chamfer and all
         assert abs(m.volume - fine.volume) < 0.03 * fine.volume
+
+
+def test_a_mesh_closed_in_memory_can_be_open_as_gkod_reads_it():
+    # two cubes 0.00005 mm apart along an edge: each closed, but GKod joins corners within 0.0001 mm when it reads the STL
+    a, b = mo.box((10, 10, 10), (0, 0, 5)), mo.box((10, 10, 10), (10.00005, 10, 5))
+    both = mo.concatenate([a, b])
+    assert mo.is_closed(a) and mo.is_closed(b)
+    assert not pa.gkod_closed(both)
+    assert pa.gkod_closed(mo.concatenate([a, mo.box((10, 10, 10), (10.5, 10, 5))]))
+
+
+def test_the_plate_faces_are_shared_out_by_piece_size():
+    got = pa.shares({"body": 40_000.0, "head": 5_000.0, "ring": 30.0}, 600_000, 8_000, 150_000)
+    assert got["body"] == 150_000  # capped
+    assert got["head"] > got["ring"] == 8_000  # the least any piece gets
+    assert sum(pa.shares({"a": 1000.0, "b": 1000.0}, 100_000, 1_000, 1_000_000).values()) == pytest.approx(100_000, abs=2)
+
+
+def test_a_piece_the_reduction_cannot_lighten_is_rebuilt_with_its_peg_exact(monkeypatch):
+    # a fine ball (over a million faces) the face reduction gets nowhere with: rebuilt on the 0.3 mm grid, its peg cut
+    # again from its own exact field, its base flat again
+    peg = ((0.0, 0.0, 15.0), (0.0, 0.0, 24.0), 2.0)
+    # the piece as built: the ball with its peg, both on the fine grid
+    ball = solid(lambda P: np.minimum(np.maximum(np.linalg.norm(P - np.array([0, 0, 10.0]), axis=-1) - 10, 0.5 - P[..., 2]),
+                                      fd.capsule_sdf(P, peg[0], peg[1], peg[2])),
+                 (-11, -11, 0.013), (11, 11, 27), step=0.1)
+    monkeypatch.setattr(pa, "_reduce", lambda m, target: m)
+
+    def recut(f, axes):
+        P = fd.points(axes)
+        f[...] = np.minimum(f, fd.capsule_sdf(P, peg[0], peg[1], peg[2]))
+
+    out, how = pa.finish(ball, 160_000, pa.Settings(), recut, floor=0.5)
+    assert how["faces_built"] > 1_000_000
+    assert how["rebuilt_mm"] == 0.3 and not how.get("open") and not how.get("over_share")
+    assert pa.gkod_closed(out) and mo.is_closed(out) and len(out.faces) <= 200_000
+    top = out.vertices[:, 2].max()
+    assert top == pytest.approx(26.0, abs=0.05)  # the peg's round end: 24 + 2 mm
+    assert out.vertices[:, 2].min() == pytest.approx(0.5, abs=0.01)
+    near_peg = out.vertices[out.vertices[:, 2] > 21.0]
+    assert np.hypot(near_peg[:, 0], near_peg[:, 1]).max() == pytest.approx(2.0, abs=0.05)
+
+
+def test_a_piece_already_light_and_closed_is_left_as_it_is():
+    pytest.importorskip("fast_simplification")
+    ball = solid(lambda P: np.linalg.norm(P - np.array([0, 0, 10.0]), axis=-1) - 10, (-11, -11, -1), (11, 11, 21), step=0.25)
+    out, how = pa.finish(ball, 10_000, pa.Settings())
+    assert how["rebuilt_mm"] is None and len(out.faces) <= 12_500 and pa.gkod_closed(out)

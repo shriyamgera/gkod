@@ -189,7 +189,7 @@ def test_parts_mode_delivers_a_plate_of_pieces_that_need_no_support(tmp_path):
     if joint["kind"] == "dowels":
         assert joint["count"] == len(names) - 2 and joint["dowel_mm"] > 0
     assert "/" not in json.dumps(summary)
-    assert report["settings"]["parts_faces"] == 60000
+    assert report["settings"]["plate_faces"] == 600000
 
 
 def test_a_heavy_mesh_is_delivered_lighter(tmp_path):
@@ -281,8 +281,8 @@ def test_settings_that_are_missing_or_wrong(tmp_path):
         done, _ = run_engine(tmp_path, env={"GKOD_FIGURINE_MODE": "parts", "GKOD_FIGURINE_FACE_BOX": box})
         assert done.returncode == 2 and "GKOD_FIGURINE_FACE_BOX" in done.stderr and done.stdout == ""
     for faces in ("many", "500"):
-        done, _ = run_engine(tmp_path, env={"GKOD_FIGURINE_MODE": "parts", "GKOD_FIGURINE_PARTS_FACES": faces})
-        assert done.returncode == 2 and "GKOD_FIGURINE_PARTS_FACES" in done.stderr and done.stdout == ""
+        done, _ = run_engine(tmp_path, env={"GKOD_FIGURINE_MODE": "parts", "GKOD_FIGURINE_PLATE_FACES": faces})
+        assert done.returncode == 2 and "GKOD_FIGURINE_PLATE_FACES" in done.stderr and done.stdout == ""
     done, _ = run_engine(tmp_path, output="result.obj")
     assert done.returncode == 2 and ".stl or .glb" in done.stderr
 

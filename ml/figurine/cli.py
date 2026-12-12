@@ -59,7 +59,10 @@ def _parser() -> argparse.ArgumentParser:
     prep.add_argument("--face-box", default=None, metavar="X0,Y0,Z0,X1,Y1,Z1",
                       help="parts mode: where the face is (mm, in the upright figure: base at z = 0, front facing -y), "
                            "kept clear of seams; default: the front quarter of the head")
-    prep.add_argument("--parts-faces", type=int, default=150_000, help="parts mode: about how many faces each piece keeps")
+    prep.add_argument("--parts-faces", type=int, default=150_000, help="parts mode: the most faces any one piece keeps")
+    prep.add_argument("--plate-faces", type=int, default=600_000,
+                      help="parts mode: faces for the whole plate, shared out by piece size (a piece that cannot meet "
+                           "its share as one closed solid is rebuilt coarser, and named in the report if even that fails)")
     prep.add_argument("--parts-budget", type=float, default=1800.0,
                       help="parts mode: seconds for building and re-building pieces")
     prep.add_argument("--ink", choices=["off", "engrave"], default="off",
@@ -89,7 +92,8 @@ def parts_job(args: argparse.Namespace, figure: mo.Mesh, report: dict, stem: Pat
     from . import parts
 
     s = parts.Settings(step=args.parts_step, max_pieces=args.parts_pieces, budget_s=args.parts_budget,
-                       faces=args.parts_faces, use_gkod=gkodcheck.available(), face_box=face_box(args.face_box))
+                       faces=args.parts_faces, plate_faces=args.plate_faces, use_gkod=gkodcheck.available(),
+                       face_box=face_box(args.face_box))
     pieces, made = parts.make_parts(figure, s, log=lambda line: print(f"parts: {line}", file=sys.stderr, flush=True))
     for entry, piece in zip(made["parts"], pieces):
         path = Path(f"{stem}-{piece.name}.stl")

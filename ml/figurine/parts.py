@@ -96,8 +96,16 @@ class Settings:
     thin: float = 2.0  # mm, ball radius that finds thin parts and stems (thinner than 4 mm)
     loose_min_mm3: float = 15.0  # thin hanging parts smaller than this stay on (keels hold them)
     keel_flag: float = 0.03  # a piece whose keels are more than this share of it is flagged
-    faces: int = 150_000  # each piece is brought down to about this many faces (a 7.5 MB STL)
-    view_faces: int = 60_000  # and its copy in the assembled view to this many
+    faces: int = 150_000  # the most faces any one piece keeps (a 7.5 MB STL)
+    view_faces: int = 60_000  # and its copy in the assembled view at most this many
+    # the whole plate's faces, shared out by piece size (dowels first), so the plate, the figure put together and the
+    # one pulled apart each stay near 30 MB for the page's viewer and slicer
+    plate_faces: int = 600_000
+    least_share: int = 8_000  # no piece is given fewer faces than this
+    # a piece the face reduction cannot bring to its share as one closed solid (as GKod reads the STL) is rebuilt from
+    # its own distance field on these grids in turn, its joints cut again exactly, then reduced
+    rebuild_pitches: tuple = (0.3, 0.4, 0.5, 0.6)
+    rebuild_points: int = 60_000_000  # grid points a rebuild may use at most (memory); a finer pitch that needs more is skipped
     tries: int = 5  # builds per piece at most
     budget_s: float = 1800.0  # seconds for all builds; later pieces get one try once it is spent
     replan: int = 1  # rounds of planning again with what the builds found
@@ -712,8 +720,31 @@ class _Builder:
         fill_mm3 = float(np.count_nonzero((f < 0) & ~before) * h**3)
         keel_mm3 = float(np.count_nonzero(keel & (f < 0) & ~before) * h**3)
         del keel
-        notes = []
-        pegged = set()
+        notes, pegged = self.cut_joints(f, axes, piece, joints)
+        # cut again every face no peg stands on: a peg sunk 3 mm into a thin piece must not poke out of its other face
+        recut = [(k, sg) for k, sg in piece.sides if k not in pegged]
+        if recut:
+            for sl, F in _figure_chunks(axes, piece.pose):
+                g = f[:, :, sl]
+                for k, sg in recut:
+                    cut = self.plan.cuts[k]
+                    g = np.maximum(g, _halfspace(F, cut.n, cut.c, sg).astype(np.float32))
+                f[:, :, sl] = g
+        f = np.maximum(f, (bed - Z).astype(np.float32))
+        del before
+        gc.collect()
+        m = fd.tetra_mesh(f, axes)
+        del f
+        info = {"fill_mm3": round(fill_mm3, 1), "keel_mm3": round(keel_mm3, 1), "joints": notes,
+                "bits_dropped": dropped, "keels": len(keels), "_bed": bed}
+        return m, info
+
+    def cut_joints(self, f: np.ndarray, axes, piece: PlannedPiece, joints: list[dict]) -> tuple[list[str], set]:
+        """Into the piece's field f (its print frame, changed in place): each peg it carries added, each socket and
+        dowel hole cut, from their exact distance fields; the joints in words, and the cuts it carries a peg on."""
+        s = self.s
+        h = float(axes[0][1] - axes[0][0])
+        notes, pegged = [], set()
         for j in joints:
             if j["kind"] == "glue":
                 continue
@@ -738,23 +769,7 @@ class _Builder:
                 pegged.add(j["cut"])
             else:
                 notes.append(f"socket on cut {j['cut'] + 1}")
-        # cut again every face no peg stands on: a peg sunk 3 mm into a thin piece must not poke out of its other face
-        recut = [(k, sg) for k, sg in piece.sides if k not in pegged]
-        if recut:
-            for sl, F in _figure_chunks(axes, piece.pose):
-                g = f[:, :, sl]
-                for k, sg in recut:
-                    cut = self.plan.cuts[k]
-                    g = np.maximum(g, _halfspace(F, cut.n, cut.c, sg).astype(np.float32))
-                f[:, :, sl] = g
-        f = np.maximum(f, (bed - Z).astype(np.float32))
-        del before
-        gc.collect()
-        m = fd.tetra_mesh(f, axes)
-        del f
-        info = {"fill_mm3": round(fill_mm3, 1), "keel_mm3": round(keel_mm3, 1), "joints": notes,
-                "bits_dropped": dropped, "keels": len(keels), "_bed": bed}
-        return m, info
+        return notes, pegged
 
     def loose(self, mask: np.ndarray, t: dict, relax=(), keels=()) -> tuple[Mesh, Mesh, dict]:
         s, pa = self.s, self.plan.axes
@@ -1021,6 +1036,69 @@ def unpinch(m: Mesh, eps: float = 0.005) -> Mesh:
     return out if is_closed(out) else m
 
 
+def gkod_closed(m: Mesh) -> bool:
+    """Closed as GKod reads the piece's STL: corners rounded to 32-bit floats, then those within 0.0001 mm joined (the
+    checks' weld). Two corners that close in a fine mesh crowd an edge there, so a mesh closed in memory can fail."""
+    if not len(m.faces):
+        return False
+    rounded = Mesh(m.vertices.astype(np.float32).astype(np.float64), m.faces)
+    return fd.closed_surface(fd.merge_close(rounded, tol=1e-4, require_closed=False))
+
+
+def _good(m: Mesh, target: int, volume: float, slack: float = 1.25, vol_tol: float = 0.02) -> bool:
+    """One closed solid as GKod reads it, near target faces, its volume kept."""
+    return (len(m.faces) > 0 and len(m.faces) <= slack * target and face_components(m).max() == 0
+            and is_closed(m) and gkod_closed(m) and abs(m.volume - volume) <= vol_tol * abs(volume))
+
+
+def finish(m: Mesh, target: int, s: Settings, recut=None, floor: float | None = None) -> tuple[Mesh, dict]:
+    """A built piece as it is delivered: about target faces and one closed solid as GKod reads it. The face reduction
+    first; when it cannot get there (a mesher's million faces with thin keels pinch, or corners crowd an edge once
+    the STL is read), the piece is rebuilt from its own distance field on a coarser grid (s.rebuild_pitches), its
+    joints cut again exactly by recut(field, axes) and its base flattened again at floor, re-meshed and reduced.
+    Returns the mesh and what was done: rebuilt_mm (the grid it was rebuilt on, or None), and over_share or open
+    when even that could not make it right (the best try is returned)."""
+    volume = m.volume
+    light = fd.merge_close(_reduce(m, target))
+    info: dict = {"faces_built": int(len(m.faces)), "share": int(target), "rebuilt_mm": None}
+    if _good(light, target, volume):
+        return light, info
+    best = light
+    lo, hi = m.vertices.min(0), m.vertices.max(0)
+    for pitch in s.rebuild_pitches:
+        if np.prod(np.ceil((hi - lo) / pitch) + 6) > s.rebuild_points:
+            continue
+        axes = fd.grid(lo - 2 * pitch - 0.31 * pitch, hi + 2 * pitch, pitch)
+        f = fd.distance_field(m, axes)
+        if recut is not None:
+            recut(f, axes)
+        if floor is not None:
+            f = np.maximum(f, (floor - axes[2][None, None, :]).astype(np.float32))
+        f, _ = _largest(f)
+        rebuilt = fd.merge_close(fd.tetra_mesh(f, axes))
+        del f
+        rebuilt, _ = _one_piece(rebuilt)
+        light = fd.merge_close(_reduce(rebuilt, target))
+        info["rebuilt_mm"] = pitch
+        if _good(light, target, volume, vol_tol=0.03):
+            return light, info
+        if gkod_closed(light) and (not gkod_closed(best) or len(light.faces) < len(best.faces)):
+            best = light
+    if not gkod_closed(best):
+        info["open"] = True
+    if len(best.faces) > 1.25 * target:
+        info["over_share"] = True
+    return best, info
+
+
+def shares(sizes: dict, budget: int, least: int, most: int) -> dict:
+    """Faces for each piece out of budget, by its size (volume to the 2/3 power, as surface goes), at least least and
+    at most most each."""
+    weight = {k: max(v, 1.0) ** (2 / 3) for k, v in sizes.items()}
+    total = sum(weight.values()) or 1.0
+    return {k: int(min(most, max(least, budget * w / total))) for k, w in weight.items()}
+
+
 def _split(m: Mesh, min_mm3: float = 1.0) -> list[Mesh]:
     """The separate solids of a piece (a piece through two legs is two pieces), largest first, specks left out."""
     labels = face_components(m)
@@ -1130,6 +1208,12 @@ def _build(figure: Mesh, p: Plan, s: Settings, say, began: float) -> tuple[list[
     flat_joints = [j for cut in joints for j in cut]
     pieces: list[Piece] = []
     jobs = [("slab", k) for k in range(len(p.pieces))] + [("loose", k) for k in range(len(p.loose))]
+    # the plate's faces: the dowels first (small and fixed), the rest shared out by each piece's size
+    dowels = [dowel(j["r"], j["length"], step=DOWEL_STEP) for j in flat_joints if j["kind"] == "dowels" for _ in j["spots"]]
+    sizes = {("slab", k): pc.volume_mm3 for k, pc in enumerate(p.pieces)}
+    sizes.update({("loose", k): float(m.sum()) * s.plan_step**3 for k, m in enumerate(p.loose)})
+    face_share = shares(sizes, max(s.plate_faces - sum(len(d.faces) for d in dowels), s.least_share * len(sizes)),
+                        s.least_share, s.faces)
     for kind, k in jobs:
         # spots that sagged: all of them get the full fill on the next tries; keels go only under those that still
         # sagged with it
@@ -1161,9 +1245,14 @@ def _build(figure: Mesh, p: Plan, s: Settings, say, began: float) -> tuple[list[
                 solids = [printed]
             bed = info.pop("_bed")
             done, fresh = [], []
+            whole_volume = sum(float(m.volume) for m in solids) or 1.0
             for n_solid in range(len(solids)):
-                light = fd.merge_close(_reduce(solids[n_solid], s.faces))
+                solid = solids[n_solid]
+                target = max(s.least_share, int(face_share[(kind, k)] * float(solid.volume) / whole_volume))
+                recut = (lambda f, ax, pc=p.pieces[k], mine=mine: b.cut_joints(f, ax, pc, mine)) if kind == "slab" else None
+                light, how = finish(solid, target, s, recut, float(solid.vertices[:, 2].min()))
                 solids[n_solid] = None  # let the heavy mesh go
+                del solid
                 if kind == "slab":
                     dz = float(light.vertices[:, 2].min())
                     q = Mesh(light.vertices - np.array([0.0, 0.0, dz]), light.faces)
@@ -1176,7 +1265,7 @@ def _build(figure: Mesh, p: Plan, s: Settings, say, began: float) -> tuple[list[
                 a = Mesh(p.pieces[k].pose.to_figure(q.vertices + np.array([0.0, 0.0, dz])), q.faces.copy()) \
                     if kind == "slab" else view
                 fresh += _sag_spots(q, check, dz)
-                done.append((q, a, check, _passes(check, q), dz))
+                done.append((q, a, check, _passes(check, q) and not how.get("open"), dz, how))
             spots += [x for x in fresh if x not in spots]
             if not t["setback"] or t["keels"]:  # what still sags with the full fill gets keels
                 keel_spots += [x for x in fresh if x not in keel_spots]
@@ -1194,12 +1283,13 @@ def _build(figure: Mesh, p: Plan, s: Settings, say, began: float) -> tuple[list[
         if kind == "slab":
             b._fields.pop(p.pieces[k].name, None)
         whole = sum(float(d[0].volume) for d in done) or 1.0
-        for n, (q, a, check, _, dz) in enumerate(done):
+        for n, (q, a, check, _, dz, how) in enumerate(done):
             name = base if len(done) == 1 else f"{base}-{'abcdefghij'[n] if n < 10 else n}"
             share = float(q.volume) / whole
             keel_mm3 = round(info.get("keel_mm3", 0.0) * share, 1)
             entry = dict(info, tries=tried, check=_public(check), size_mm=[round(float(x), 1) for x in q.extents],
-                         closed=is_closed(q), faces=int(len(q.faces)), volume_mm3=round(float(q.volume), 1),
+                         closed=is_closed(q) and gkod_closed(q), faces=int(len(q.faces)), finish=how,
+                         volume_mm3=round(float(q.volume), 1),
                          keel_mm3=keel_mm3, fill_mm3=round(info.get("fill_mm3", 0.0) * share, 1),
                          keel_share=round(keel_mm3 / max(float(q.volume), 1e-9), 4))
             entry["keel_flag"] = entry["keel_share"] > s.keel_flag
@@ -1208,20 +1298,13 @@ def _build(figure: Mesh, p: Plan, s: Settings, say, began: float) -> tuple[list[
                 # how the printed piece goes back into the figure: figure = (printed + (0, 0, lift)) @ rotation
                 entry["to_figure"] = {"rotation": np.round(pc.pose.rotation(), 6).tolist(),
                                       "lift": round(float(pc.pose.floor + dz), 4)}
-            pieces.append(Piece(name, kind, q, _reduce(a, s.view_faces), entry))
-    for cut in joints:
-        for j in cut:
-            if j["kind"] != "dowels":
-                continue
-            for d in range(len(j["spots"])):
-                # on the 0.1 mm grid a 4 mm dowel has some 87,000 faces, which the collapse cannot bring down; on a
-                # 0.25 mm grid it has 12,660, the same size and within 2% of the volume
-                m = dowel(j["r"], j["length"], step=DOWEL_STEP)
-                check = _check(m, s.use_gkod)
-                pieces.append(Piece(f"dowel{sum(pc.kind == 'dowel' for pc in pieces) + 1}", "dowel", m, None,
-                                    {"pose": "standing on its end", "check": _public(check), "closed": is_closed(m),
-                                     "size_mm": [round(float(x), 1) for x in m.extents], "faces": int(len(m.faces)),
-                                     "keel_mm3": 0.0, "keel_share": 0.0, "keel_flag": False}))
+            pieces.append(Piece(name, kind, q, _reduce(a, min(s.view_faces, len(q.faces))), entry))
+    for m in dowels:
+        check = _check(m, s.use_gkod)
+        pieces.append(Piece(f"dowel{sum(pc.kind == 'dowel' for pc in pieces) + 1}", "dowel", m, None,
+                            {"pose": "standing on its end", "check": _public(check), "closed": is_closed(m) and gkod_closed(m),
+                             "size_mm": [round(float(x), 1) for x in m.extents], "faces": int(len(m.faces)),
+                             "keel_mm3": 0.0, "keel_share": 0.0, "keel_flag": False}))
     body_parts = [pc for pc in pieces if pc.kind != "dowel"]
     report = {
         "mode": "parts",
@@ -1248,8 +1331,20 @@ def _build(figure: Mesh, p: Plan, s: Settings, say, began: float) -> tuple[list[
     left = [pc for pc in pieces if not _passes(pc.info.get("check"), pc.mesh)]
     report["still_sagging"] = [{"name": pc.name, "sag_area_mm2": (pc.info.get("check") or {}).get("sag_area_mm2"),
                                 "detail": (pc.info.get("check") or {}).get("overhang_detail")} for pc in left]
-    report["all_pass"] = not left
+    # the plate's weight, and any piece that could not be made one closed solid at its share of the faces
+    report["plate_faces"] = int(sum(len(pc.mesh.faces) for pc in pieces))
+    report["shares"] = {_job_name(p, key): int(n) for key, n in face_share.items()}
+    report["rebuilt"] = {pc.name: pc.info["finish"]["rebuilt_mm"] for pc in pieces
+                         if (pc.info.get("finish") or {}).get("rebuilt_mm")}
+    report["over_share"] = [pc.name for pc in pieces if (pc.info.get("finish") or {}).get("over_share")]
+    report["open"] = [pc.name for pc in pieces if not pc.info.get("closed")]
+    report["all_pass"] = not left and not report["open"]
     return pieces, report
+
+
+def _job_name(p: Plan, key: tuple) -> str:
+    kind, k = key
+    return p.pieces[k].name if kind == "slab" else f"loose{k + 1}"
 
 
 def layout(pieces: list[Piece], s: Settings | None = None, gap: float = 6.0,

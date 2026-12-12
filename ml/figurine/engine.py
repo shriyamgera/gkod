@@ -79,12 +79,12 @@ ENV = {
     # default: the front quarter of the head
     "face_box": "GKOD_FIGURINE_FACE_BOX",
     "ink": "GKOD_FIGURINE_INK",  # off (default) or engrave: carve the picture's painted lines into the mesh (ink.py)
-    # parts mode: about how many faces each piece keeps, default 60000, so a plate of many pieces stays light enough
-    # for the page's viewer and slicer (cli.py's own default, 150000 a piece, made plates over 50 MB)
-    "parts_faces": "GKOD_FIGURINE_PARTS_FACES",
+    # parts mode: faces for the whole plate, shared out by piece size, default 600000 (about 30 MB), so the plate and
+    # its two views stay light enough for the page's viewer and slicer
+    "plate_faces": "GKOD_FIGURINE_PLATE_FACES",
 }
 DEFAULTS = {"mesh_ext": "stl", "mode": "plinth", "orient": "auto", "up": "auto", "front": "keep", "height": 95.0,
-            "expect_s": 150.0, "faces": pp.FACE_TARGET, "ink": "off", "parts_faces": 60000}
+            "expect_s": 150.0, "faces": pp.FACE_TARGET, "ink": "off", "plate_faces": 600000}
 MESH_TYPES = ("stl", "obj", "3mf")
 GENERATOR_FIELDS = re.compile(r"\{(image|mesh|workdir)\}")
 GENERATOR_MV_FIELDS = re.compile(r"\{(image|mesh|workdir|views)\}")
@@ -511,12 +511,12 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     times: dict[str, float] = {}
     settings = {"mode": mode, "orient": orient if mode == "flat" else "upright", "up": up, "front": front,
                 "height_mm": height, "faces": faces, "mesh_type": mesh_ext, "ink": ink}
-    parts_faces = setting("parts_faces")
-    if parts_faces < 1000:
-        raise StepFailed(f"{ENV['parts_faces']} must be 1000 or more.", 2)
+    plate_faces = setting("plate_faces")
+    if plate_faces < 50_000:
+        raise StepFailed(f"{ENV['plate_faces']} must be 50000 or more.", 2)
     if mode == "parts":
         settings["face_box"] = face_box
-        settings["parts_faces"] = parts_faces
+        settings["plate_faces"] = plate_faces
     report: dict = {"engine": "GKod figurine engine", "settings": settings,
                     "views": {"used": ["front", *views], "generator": ENV["generator_mv" if views else "generator"]}}
 
@@ -550,7 +550,7 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     if mode == "flat" and orient == "auto":
         argv += ["--orient", "auto"]
     if mode == "parts":
-        argv += ["--parts-faces", str(parts_faces)]
+        argv += ["--plate-faces", str(plate_faces)]
         if face_box:
             argv += ["--face-box", face_box]
     if ink != "off":  # the cut-out is what the generator saw, so its camera and its paint match the mesh
