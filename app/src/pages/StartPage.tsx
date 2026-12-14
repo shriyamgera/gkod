@@ -16,6 +16,8 @@ import { CredentialPanel } from '../engine-ui/CredentialPanel';
 import { PromptBox } from '../engine-ui/PromptBox';
 import { chips, CLAUDE_SLOW_NOTE, otherModel, requestText, titleFromRequest } from '../engine-ui/rules';
 import { countSizes, examples, modelExamples } from '../examples';
+import { FigurineStart } from '../figurine/FigurineStart';
+import { makeMode, type MakeMode, useMakeMode } from '../figurine/store';
 import { compiledModels } from '../models/compiled';
 import { modelStore } from '../models/store';
 import { shownOf } from '../part/liveCompile';
@@ -186,12 +188,26 @@ export function StartPage() {
   const busy = stage !== null;
   // A limit is per model, so another may still work. Busy is only reported once every model was tried.
   const other = failure?.problem === 'rate-limit' ? otherModel(ENGINES[failure.engine].models, failure.model) : undefined;
+  const mode = useMakeMode();
+
+  if (mode === 'figurine') {
+    return (
+      <div className="start">
+        <h1 className="display" tabIndex={-1}>
+          What do you want to print?
+        </h1>
+        <ModeChoice mode={mode} busy={busy} />
+        <FigurineStart />
+      </div>
+    );
+  }
 
   return (
     <div className="start">
       <h1 className="display" tabIndex={-1}>
         What do you want to print?
       </h1>
+      <ModeChoice mode={mode} busy={busy} />
 
       <div className="start-make">
         <PromptBox
@@ -327,5 +343,36 @@ export function StartPage() {
         </li>
       </ol>
     </div>
+  );
+}
+
+// A part (code with sizes) or a figurine (from a picture, made on the owner's Mac).
+function ModeChoice({ mode, busy }: { mode: MakeMode; busy: boolean }) {
+  return (
+    <fieldset className="mode">
+      <legend className="visually-hidden">What to make</legend>
+      <label className="mode-opt">
+        <input type="radio" name="make-mode" value="part" checked={mode === 'part'} onChange={() => makeMode.set('part')} />
+        <span>
+          <strong>A part</strong>
+          <span className="mode-help">Code with sizes you can change</span>
+        </span>
+      </label>
+      <label className="mode-opt">
+        <input
+          type="radio"
+          name="make-mode"
+          value="figurine"
+          checked={mode === 'figurine'}
+          disabled={busy}
+          onChange={() => makeMode.set('figurine')}
+        />
+        <span>
+          <strong>A figurine</strong>
+          <span className="mode-help">Characters, animals, toys</span>
+        </span>
+        <span className="tag-new">New</span>
+      </label>
+    </fieldset>
   );
 }

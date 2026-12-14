@@ -119,6 +119,9 @@ class Settings:
     log: bool = False
     # the figurine engine's command line, with {input}, {output} and {workdir} filled in for each job
     figurine_command: str | None = field(default_factory=lambda: os.environ.get("FIGURINE_COMMAND") or None)
+    # the owner-only engine (Hunyuan3D-2), a second command of the same kind; FIGURINE_COMMAND is the public engine
+    # (TRELLIS.2). A job asks for one by name; without this, only FIGURINE_COMMAND runs
+    figurine_command_hunyuan: str | None = field(default_factory=lambda: os.environ.get("FIGURINE_COMMAND_HUNYUAN") or None)
     figurine_timeout_s: float = field(default_factory=lambda: env_number("GKOD_FIGURINE_TIMEOUT", FIGURINE_TIMEOUT_S))
     # the most memory, in MB, the engine's whole process group may hold
     figurine_max_mb: float = field(default_factory=lambda: env_number("GKOD_FIGURINE_MAX_MB", FIGURINE_MAX_MB))

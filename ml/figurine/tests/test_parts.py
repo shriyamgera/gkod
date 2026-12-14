@@ -337,3 +337,104 @@ def test_two_sheets_sharing_an_edge_are_split_apart():
     split = pa.unpinch(touching)
     assert mo.is_closed(split) and mo.is_closed(mo.weld(split.triangles(), tol=1e-4))
     assert split.volume == pytest.approx(2000, rel=1e-3)
+
+
+def test_a_dowel_is_light_closed_and_true_to_size():
+    # on the 0.1 mm grid a 4 mm dowel was 87,000 faces (4 MB in every plate), which the face reduction cannot lower
+    for r, length in ((2.0, 7.8), (1.0, 3.8)):
+        m = pa.dowel(r, length, step=pa.DOWEL_STEP)
+        assert mo.is_closed(m) and len(m.faces) < 15_000
+        assert np.allclose(m.extents, [2 * r, 2 * r, length], atol=0.02)
+        fine = pa.dowel(r, length, step=0.1)  # the 0.1 mm grid it was made on before, chamfer and all
+        assert abs(m.volume - fine.volume) < 0.03 * fine.volume
+
+
+def test_a_mesh_closed_in_memory_can_be_open_as_gkod_reads_it():
+    # two cubes 0.00005 mm apart along an edge: each closed, but GKod joins corners within 0.0001 mm when it reads the STL
+    a, b = mo.box((10, 10, 10), (0, 0, 5)), mo.box((10, 10, 10), (10.00005, 10, 5))
+    both = mo.concatenate([a, b])
+    assert mo.is_closed(a) and mo.is_closed(b)
+    assert not pa.gkod_closed(both)
+    assert pa.gkod_closed(mo.concatenate([a, mo.box((10, 10, 10), (10.5, 10, 5))]))
+
+
+def test_the_plate_faces_are_shared_out_by_piece_size():
+    got = pa.shares({"body": 40_000.0, "head": 5_000.0, "ring": 30.0}, 600_000, 8_000, 150_000)
+    assert got["body"] == 150_000  # capped
+    assert got["head"] > got["ring"] == 8_000  # the least any piece gets
+    assert sum(pa.shares({"a": 1000.0, "b": 1000.0}, 100_000, 1_000, 1_000_000).values()) == pytest.approx(100_000, abs=2)
+
+
+def test_a_piece_the_reduction_cannot_lighten_is_rebuilt_with_its_peg_exact(monkeypatch):
+    # a fine ball (over a million faces) the face reduction gets nowhere with: rebuilt on the 0.3 mm grid, its peg cut
+    # again from its own exact field, its base flat again
+    peg = ((0.0, 0.0, 15.0), (0.0, 0.0, 24.0), 2.0)
+    # the piece as built: the ball with its peg, both on the fine grid
+    ball = solid(lambda P: np.minimum(np.maximum(np.linalg.norm(P - np.array([0, 0, 10.0]), axis=-1) - 10, 0.5 - P[..., 2]),
+                                      fd.capsule_sdf(P, peg[0], peg[1], peg[2])),
+                 (-11, -11, 0.013), (11, 11, 27), step=0.1)
+    monkeypatch.setattr(pa, "_reduce", lambda m, target: m)
+
+    def recut(f, axes):
+        P = fd.points(axes)
+        f[...] = np.minimum(f, fd.capsule_sdf(P, peg[0], peg[1], peg[2]))
+
+    out, how = pa.finish(ball, 160_000, pa.Settings(), recut, floor=0.5)
+    assert how["faces_built"] > 1_000_000
+    assert how["rebuilt_mm"] == 0.3 and not how.get("open") and not how.get("over_share")
+    assert pa.gkod_closed(out) and mo.is_closed(out) and len(out.faces) <= 200_000
+    top = out.vertices[:, 2].max()
+    assert top == pytest.approx(26.0, abs=0.05)  # the peg's round end: 24 + 2 mm
+    assert out.vertices[:, 2].min() == pytest.approx(0.5, abs=0.01)
+    near_peg = out.vertices[out.vertices[:, 2] > 21.0]
+    assert np.hypot(near_peg[:, 0], near_peg[:, 1]).max() == pytest.approx(2.0, abs=0.05)
+
+
+def test_a_piece_already_light_and_closed_is_left_as_it_is():
+    pytest.importorskip("fast_simplification")
+    ball = solid(lambda P: np.linalg.norm(P - np.array([0, 0, 10.0]), axis=-1) - 10, (-11, -11, -1), (11, 11, 21), step=0.25)
+    out, how = pa.finish(ball, 10_000, pa.Settings())
+    assert how["rebuilt_mm"] is None and len(out.faces) <= 12_500 and pa.gkod_closed(out)
+
+
+def ball_on_a_runner() -> mo.Mesh:
+    """A ball 40 mm across on a runner 60 x 3 x 2 mm and two posts 3 mm square: the thin stand a generator makes of a
+    sled seen from the side, under 2% of the figure (the TRELLIS.2 bird of 12 Dec: 0.66%)."""
+    def f(P):
+        runner = box(P, (0, 0, 1), (30, 1.5, 1))
+        posts = np.minimum(box(P, (-15, 0, 6.5), (1.5, 1.5, 5)), box(P, (15, 0, 6.5), (1.5, 1.5, 5)))
+        ball = np.linalg.norm(P - np.array([0, 0, 31.0]), axis=-1) - 20
+        return np.minimum.reduce([runner, posts, ball])
+    return solid(f, (-32, -21, 0.013), (32, 21, 52), step=0.3)
+
+
+def test_a_thin_stand_under_the_figure_is_always_tried_as_a_piece_of_its_own():
+    # on the TRELLIS.2 bird of 12 Dec the sled was a sheet 3 mm thick, 0.66% of the figure: under the old 2% least
+    # piece it could not come off at all, and the screen's rough costs (upright or keeping the parent's pose) missed
+    # that it is cheap lying on its side, so the bird printed on its side on a cage of keels
+    m = ball_on_a_runner()
+    s = pa.Settings(step=0.3)
+    axes = pa._coarse_axes(m, s.plan_step)
+    occ = fd.occupancy(m, axes)
+    body = cp.Body(occ, axes, s, float(m.bounds[1][2]), None)
+    assert body.stands and 10.0 <= body.stands[0] <= 13.0
+    root = body.info(())
+    stand = [c for c in body.candidates(root.key) if c.cut.kind == "contact"]
+    assert stand and stand[0].cut.c == pytest.approx(body.stands[0], abs=1.0)
+    low = body.info(stand[0].b)
+    assert low is not None and low.volume < 0.02 * root.volume  # under the old least piece
+    assert low.keel < 50 and low.fill < 100  # the stand alone prints with next to no fill
+    # the cut through the posts has no room for a peg: they are glued
+    assert stand[0].seam["room_mm"] < cp.NEED_ROOM + s.clearance + s.wall
+
+
+def test_the_stand_level_is_where_the_figure_starts():
+    h = 1.0
+    occ = np.zeros((40, 10, 30), bool)
+    occ[5:35, 4:6, 0:10] = True  # a sheet 2 mm thick, 10 mm tall
+    occ[10:30, 0:10, 10:30] = True  # the figure, 10 mm thick and more
+    axes = [np.arange(40) * h, np.arange(10) * h, h / 2 + np.arange(30) * h]
+    assert cp.stand_levels(occ, axes, h) == [10.0]
+    occ[:, :, :10] = False
+    occ[10:30, 0:10, 0:10] = True  # no stand: the figure stands on its own base
+    assert cp.stand_levels(occ, axes, h) == []

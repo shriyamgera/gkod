@@ -87,7 +87,7 @@ export function pairingRememberMessage(change: 'new-code' | 'box', asked: boolea
 export const CLAUDE_SLOW_NOTE = 'Claude Code tests the part with GKod’s tools before it answers, so this can take a minute or two.';
 
 // What stops the bridge from making a part, in plain words, or null.
-export function bridgeProblem(health: BridgeHealth): string | null {
+export function bridgeProblem(health: Pick<BridgeHealth, 'claudeFound' | 'loggedIn' | 'toolsFound'>): string | null {
   if (!health.claudeFound) return 'The bridge cannot find Claude Code on this Mac.';
   if (health.loggedIn === false) return 'Claude Code is not logged in on this Mac. Run claude in a terminal and log in.';
   if (health.toolsFound === false) {

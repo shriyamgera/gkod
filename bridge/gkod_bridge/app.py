@@ -17,7 +17,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from . import __version__, pairing
 from .claude import MODEL, ClaudeInfo
 from .config import FIGURINE_BODY_BYTES, MAX_BODY_BYTES, MAX_IMAGE_BYTES, PAIRING_HEADER, Settings
-from .figurine import MEDIA_TYPES, VIEW_LABELS, FigurineRunner, NotConfigured, ViewsNotTaken, check_picture
+from .figurine import JOB_SETTINGS, MEDIA_TYPES, VIEW_LABELS, FigurineRunner, NotConfigured, ViewsNotTaken, check_picture
 from .jobs import Busy, JobRequest, Runner
 
 OPEN_PATHS = {"/health"}
@@ -169,6 +169,15 @@ class FigurineBody(BaseModel):
     format: Literal["stl", "glb"] = "stl"
     # optional: up to 3 real pictures of the same subject from its left, back or right
     views: list[ViewBody] | None = None
+    # optional: which engine (FIGURINE_COMMAND is TRELLIS.2, FIGURINE_COMMAND_HUNYUAN the owner-only one), how the
+    # figurine stands and whether its painted lines are carved; left out, the engine's own settings apply
+    # left out: hunyuan when FIGURINE_COMMAND_HUNYUAN is set (the owner's demos), else trellis
+    engine: Literal["trellis", "hunyuan"] | None = None
+    mode: Literal["plinth", "flat", "parts"] | None = None
+    ink: Literal["off", "engrave"] | None = None
+    # mm, the plinth included; for a parts job it is chosen before making, since rescaling the plate would spoil the
+    # pegs' clearances
+    height: float | None = Field(None, ge=40, le=200)
 
 
 NO_JOB = "There is no such figurine job. It may have been cleaned up: start a new one."
@@ -283,6 +292,7 @@ def create_app(settings: Settings) -> FastAPI:
             "figurine_ready": figurines.ready(),
             "figurine_views": figurines.views_ready(),
             "figurine_busy": figurines.busy,
+            "figurine_engines": figurines.engines(),
         }
 
     @app.post("/run", response_model=None)
@@ -321,7 +331,9 @@ def create_app(settings: Settings) -> FastAPI:
             status = 413 if "over 4 MB" in str(problem) else 400
             return _plain(status, "bad-request", str(problem))
         try:
-            job = figurines.start(raw, media_type, body.format, views)
+            given = (("mode", body.mode), ("ink", body.ink), ("height", f"{body.height:g}" if body.height else None))
+            env = {JOB_SETTINGS[name]: value for name, value in given if value}
+            job = figurines.start(raw, media_type, body.format, views, engine=body.engine or figurines.default_engine(), env=env)
         except Busy:
             return _plain(409, "busy", "The figurine engine is already working on another picture. Wait for it, or cancel it.")
         except NotConfigured as problem:
@@ -358,6 +370,19 @@ def create_app(settings: Settings) -> FastAPI:
             filename=f"figurine-{job.id[:8]}.{job.format}",
             headers={"Cache-Control": "no-store"},
         )
+
+    @app.get("/figurine/{job_id}/result/{view}", response_model=None)
+    async def figurine_view(job_id: str, view: str) -> FileResponse | JSONResponse:
+        """A parts job's figure put together (assembled) or with its cuts opened (exploded)."""
+        job = figurines.get(job_id)
+        if not job:
+            return _plain(404, "no-job", NO_JOB)
+        if job.state != "done":
+            return _plain(409, "not-ready", "The figurine is not done." if job.state == "running" else "This figurine job did not make a mesh.")
+        path = job.view_path(view)
+        if not path:
+            return _plain(404, "no-view", "This figurine has no such view: only a parts job has the assembled and exploded views.")
+        return FileResponse(path, media_type=MEDIA_TYPES["stl"], filename=f"figurine-{job.id[:8]}-{view}.stl", headers={"Cache-Control": "no-store"})
 
     @app.post("/figurine/{job_id}/cancel", response_model=None)
     async def figurine_cancel(job_id: str) -> dict[str, bool] | JSONResponse:

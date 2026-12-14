@@ -25,7 +25,11 @@ export function Header({ route }: { route: Route }) {
         GKOD
       </a>
       <nav className="site-nav" aria-label="Main">
-        <a href={links.start} onClick={onMake} aria-current={route.page === 'start' ? 'page' : undefined}>
+        <a
+          href={links.start}
+          onClick={onMake}
+          aria-current={route.page === 'start' || route.page === 'figurine' || route.page === 'figurineJob' ? 'page' : undefined}
+        >
           Make
         </a>
         <a href={links.start} onClick={onExamples} aria-current={route.page === 'part' ? 'page' : undefined}>

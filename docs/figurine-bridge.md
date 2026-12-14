@@ -1,6 +1,6 @@
 # Figurine jobs through the bridge (design note)
 
-The back end of a future "Figurine" mode: the site sends a picture to the [bridge](../bridge/README.md) on the owner's Mac, the bridge runs an image-to-3D engine there, and the site fetches the mesh. This note covers only the bridge side. The website screen comes later, after a mockup is approved.
+The back end of a future "Figurine" mode: the site sends a picture to the [bridge](../bridge/README.md) on the owner's Mac, the bridge runs an image-to-3D engine there, and the site fetches the mesh. This note covers the bridge side; the website's Figurine screen (`app/src/figurine/`, mockup approved 12 Dec 2026) uses it.
 
 ## Endpoints
 
@@ -11,8 +11,9 @@ All four need the pairing code, like `/run` and `/stop`. `GET /health` stays ope
 | `POST /figurine` | Starts a job from a picture | 202 `{"job_id", "state": "running", "status_url", "result_url"}` |
 | `GET /figurine/{job_id}` | The job's state and progress, polled by the page | 200 status (below) |
 | `GET /figurine/{job_id}/result` | The mesh, once the job is done | 200 binary STL (`model/stl`) or GLB (`model/gltf-binary`) |
+| `GET /figurine/{job_id}/result/{view}` | A parts job's `assembled` or `exploded` view, once it is done | 200 binary STL (`model/stl`); 404 `no-view` for any other job |
 | `POST /figurine/{job_id}/cancel` | Stops a running job | 200 `{"cancelled": true}`, or `false` if it had already ended |
-| `GET /health` | As now, plus `figurine_ready` (an engine is set up and found), `figurine_views` (it also takes extra views) and `figurine_busy` | 200 |
+| `GET /health` | As now, plus `figurine_ready` (an engine is set up and found), `figurine_views` (the public engine also takes extra views), `figurine_busy` and `figurine_engines` (each engine set up and found: `[{"name": "trellis", "views": false}, {"name": "hunyuan", "views": true}]`) | 200 |
 
 Request body for `POST /figurine` (JSON, nothing else allowed):
 
@@ -21,6 +22,27 @@ Request body for `POST /figurine` (JSON, nothing else allowed):
 ```
 
 `format` is `stl` (default) or `glb`.
+
+### Engine and settings (optional)
+
+The figurine screen sends three more fields; a job without them runs exactly as before, with the engine's own settings:
+
+```json
+{ "image": "<...>", "format": "stl", "engine": "trellis", "mode": "plinth", "ink": "off" }
+```
+
+- `engine`: `trellis` runs `FIGURINE_COMMAND`, the public engine (TRELLIS.2); `hunyuan` runs `FIGURINE_COMMAND_HUNYUAN`, the owner-only engine (Hunyuan3D-2, whose licence covers the owner's own prints only), a command of the same kind. Left out, a job goes to `hunyuan` when `FIGURINE_COMMAND_HUNYUAN` is set (the owner's Mac, for demos) and to `trellis` otherwise. Asking for an engine that is not set up gets 503 `not-configured`. `GET /health` lists the engines that are set up and found in `figurine_engines`, so the page offers Hunyuan only on the owner's Mac, when it is there, and picks it first there; everywhere else it starts on TRELLIS.2.
+- `mode`: `plinth`, `flat` or `parts`, and `ink`: `off` or `engrave`. The bridge hands them to the engine as `GKOD_FIGURINE_MODE` and `GKOD_FIGURINE_INK` in its environment, over the bridge's own; left out, the engine keeps whatever the bridge's shell set. (An engine command that itself has `--mode` overrides the variable, so leave `--mode` out of `FIGURINE_COMMAND`.)
+- `height`: mm, 40 to 200, handed on as `GKOD_FIGURINE_HEIGHT`. The page sends it for a parts job, whose pegs and sockets have clearances in millimetres, so its plate must not be rescaled afterwards.
+- Anything else in these fields gets 400 `bad-request`.
+
+### Parts jobs
+
+A job with `"mode": "parts"` (or a bridge whose shell sets `GKOD_FIGURINE_MODE=parts`) gets 1800 s more than `GKOD_FIGURINE_TIMEOUT`, for cutting the figure into pieces after the generator (6 to 13 minutes on the owner's Mac), so nothing needs setting for it. Once it is done:
+
+- `GET /figurine/{id}/result` is the plate, every piece laid out on the bed; `GET /figurine/{id}/result/assembled` and `.../exploded` are the figure put together and with its cuts opened (`<output>-assembled.stl` and `<output>-exploded.stl`, which the engine leaves beside the plate; checked like the result).
+- The status gains `parts`, read once from the engine's report (`result.json`, its `parts_summary`), with only known fields: each piece's `name`, `kind`, `pose` in words, `size_mm`, `passes`, `sag_area_mm2`, `joints` in words and `plate`; each joint's `cut`, `kind` (peg, dowels or glue), `pieces`, and `carrier`, `peg_mm` and `key` for a peg or `count` and `dowel_mm` for dowels; `plates`, `still_sagging` and `all_pass`. Names must be plain (letters, digits, `-`, `_`) and words plain text; anything else is left out, so no path or other part of the report reaches the page.
+- A job that is not a parts job answers exactly as before: no `parts`, no views.
 
 ### Extra views (optional)
 
@@ -142,7 +164,7 @@ For a public version, prefer an MIT or Apache stack end to end. Whatever the eng
 3. **cleanup**: the print-ready layer (`ml/figurine/cli.py prep`): keeps the largest piece (with `GKOD_FIGURINE_INK=engrave` it then carves the picture's painted lines into it: [Painted lines](#painted-lines)) and brings it down to about 300,000 faces (below), then scales it to the height, cuts a flat base and stands it upright on a 3 mm oval plinth, the way the picture shows it (the default, for display). With `GKOD_FIGURINE_MODE=flat` it turns it instead to the steady pose with the least overhang (`--orient auto`): fewer supports, but it may lie on its head (the first real job laid the bird on its head with the sled in the air). With `GKOD_FIGURINE_MODE=parts` it cuts the upright figure into pieces that each print with no supports and delivers the plate with all of them on it ([Support-free parts](#support-free-parts)).
 4. **check**: GKod's own checks (closed, fits the bed, sits flat, overhangs), through Node as `gkod check` runs them; on a plinth, also whether the figure would tip over ([Will it tip?](#will-it-tip)).
 
-It writes the mesh to `{output}` (an STL as the print-ready layer made it, or a GLB by glTF's rules: metres, Y up) and a JSON report beside it (`result.json`: the cut-out, which pictures were used and by which generator (`views`, for example `{"used": ["front", "back", "right"], "generator": "GKOD_FIGURINE_GENERATOR_MV", "cutouts": {...}}`; one picture: `{"used": ["front"], "generator": "GKOD_FIGURINE_GENERATOR"}`), the generator's time, the print-ready layer's report, the check and any warnings). It prints only `STEP` lines. When a step fails it exits with 1 (2 when something is not set up) and writes the reason, with the generator's last lines, to its error output, which the bridge prints in its terminal for the owner. A print check that fails (overhangs, say) is a warning in the report, not a failure: the page runs its own checks anyway. A mesh that is not closed is a failure.
+It writes the mesh to `{output}` (an STL as the print-ready layer made it, or a GLB by glTF's rules: metres, Y up) and a JSON report beside it (`result.json`: the cut-out, which pictures were used and by which generator (`views`, for example `{"used": ["front", "back", "right"], "generator": "GKOD_FIGURINE_GENERATOR_MV", "cutouts": {...}}`; one picture: `{"used": ["front"], "generator": "GKOD_FIGURINE_GENERATOR"}`), the generator's time, the print-ready layer's report, the check and any warnings). It prints only `STEP` lines. When a step fails it exits with 1 (2 when something is not set up) and writes the reason, with the generator's last lines, to its error output, which the bridge prints in its terminal for the owner. A print check that fails (overhangs, say) is a warning in the report, not a failure: the page runs its own checks anyway. A mesh that is not closed is a failure. In parts mode `{output}` is the plate (every piece laid out on the bed), and beside it go `<output>-assembled.stl` and `<output>-exploded.stl` (the figure put together, and with its cuts opened), and the report gains `parts_summary`: each piece (`name`, `kind`, `pose` in words, `size_mm`, `passes`, `sag_area_mm2`, its `joints` in words, its `plate`), each joint as one line of the assembly (`cut`, `kind` peg, dowels or glue, the `pieces` it joins, and for a peg its `carrier`, `peg_mm` and `key`; for dowels their `count` and `dowel_mm`), the number of `plates`, what is `still_sagging` and `all_pass`, with no paths in it.
 
 **Upright the way the picture shows it.** The plinth never turns the figure on its own: it stands it with the axis named by `GKOD_FIGURINE_UP` pointing up, so set that to the generator's up axis (Hunyuan3D-2: `y`; the TRELLIS.2 wrapper: `z`). `auto` guesses from the shape, which can stand a figure on its back. `GKOD_FIGURINE_FRONT` names the axis that faces the camera that took the picture; the engine turns the figure about its up axis so that side faces -Y, the front view (`gkod render --view front`; the site's viewer starts from the front right). Hunyuan3D-2's meshes face +Z, which with `UP=y` already faces the front view (`z`, or `keep`); the TRELLIS.2 wrapper's face +X (`x`): without it, the front view sees the figure from behind.
 
@@ -252,11 +274,28 @@ What the numbers mean: keel cages are gone on all three (1,472 and 1,878 mm³ do
 
 Its limits: the seam still goes wherever the plan's cost says; seam length is weighed by hand (30 mm³ a visible mm among clean plans), which suits these three but is not learned; the face is a box, estimated from the front the picture saw, so a figure that faces sideways in its picture (the bird) needs `--face-box` to protect its real face; creases are found on the mesh at one scale; the prop is found only when it is straight and long; thin crossings of a cut are glued, not keyed, and a loose part is glued; the plan can still miss what GKod's check finds (the second planning round fired once on the crayon while it was tuned). A collapse that makes two thin sheets share an edge is split apart (`unpinch`), and a piece that still will not lighten (the crayon's lower piece kept 1.78 million faces) is checked as it is, up to 2.5 million faces, so its plate STL goes over 50 MB (the 3MF is 27 MB). A parts job took 6 to 13 minutes after the generator on the shared Mac and up to 3.1 GB of memory, so raise `GKOD_FIGURINE_TIMEOUT` to 1800 s for it.
 
+**v3 (12 Dec 2026): every piece closed and light, and a thin stand off on its own.** The first real parts job through the screen (TRELLIS.2 on the sample bird) failed at the engine's last check: its bottom piece (the sled with the lower body, lying on its side on 1.2 to 2.8 cm³ of keels) kept 1.9 million faces and was not closed once the STL was read with GKod's weld. Three changes:
+
+- **Finishing (`parts.finish`).** A built piece is reduced to its share of the plate's faces and must come out one closed solid *as GKod reads the STL* (`gkod_closed`: corners rounded to 32-bit floats, those within 0.0001 mm joined). When the reduction cannot get there, the piece is rebuilt from its own distance field on a 0.3 mm grid (then 0.4, 0.5, 0.6, as memory allows), re-meshed by marching tetrahedra and reduced. Its joints are **cut again after** the rebuild from their exact fields (`_Builder.cut_joints`, the same code that cut them first) and its base flattened again, so a peg, a socket or a dowel hole is as exact as before, not a voxel copy of one: the piece's own field is the only one at hand by then (the build's field is gone), and re-cutting is the same few lines either way. A piece still open, or a plate more than 1.5 times over its faces, is refused by the engine with the pieces named.
+- **The plate's faces.** `GKOD_FIGURINE_PLATE_FACES` (600,000) is shared out after the dowels by piece size (volume to the 2/3 power), at least 8,000 and at most 150,000 a piece, so the plate is about 30 MB and the figure put together and pulled apart about 20 MB each. Dowels are meshed on a 0.25 mm grid (12,660 faces for a 4 mm dowel, not 87,000).
+- **A thin stand comes off on its own.** TRELLIS.2 made the drawn sled a sheet 3 mm thick, 0.66% of the figure: under the old least piece (2% of the body) it could not be a piece at all, and the screen's rough costs (upright, or keeping the parent's pose) missed that it costs almost nothing lying on its side, so no cut ever freed the bird. The prop rule did not see it either (its straight runs are broken up). Now the least piece is 0.5%, and `stand_levels` finds where a thin stand meets the figure (the first layer at least 5 mm deep and twice as deep as anything below) and that level cut is always worked out exactly, glued where the posts have no room for a peg. A small curved loose piece may also shave up to 45% of its thickness to sit flat (the bird's third crest tip did not).
+
+Results, the same code throughout (`cli.py prep --mode parts --height 95`, owner-only meshes, never training data):
+
+| Mesh | Cuts (level mm, tilt) | Pieces | All closed and pass GKod's checks | Keel | Plate | Put together | Parts step, peak memory |
+|---|---|---|---|---|---|---|---|
+| TRELLIS.2 sample bird, real job through the bridge and the screen | 14.2 (the stand), 16.1 at 15°, 22.7 at 45°, 50.6 at 15°, 62.0 | 12: the sled sheet, 5 body pieces, 3 crest tips, 3 dowels | yes | 585 mm³ (521 of it under the sled sheet, which lies flat on a thin bed of fill: flagged) | 30.4 MB, 607,524 faces | 20.4 MB | 480 s in the job (generator 573 s); 829 s alone on a busy Mac, 2.5 GB |
+| Hunyuan3D-2mini bird on the sled | 14, 23.2, 28, 67, all level | 16 | yes | 145 mm³, none flagged | 28.6 MB, 571,544 faces | 15.0 MB | 289 s, 3.5 GB |
+| Hunyuan3D-2mini crayon chameleon | 41.6 at 30° | 5 | yes (both body pieces rebuilt at 0.3 mm) | 199 mm³, none flagged | 16.8 MB, 335,640 faces | 9.0 MB | 564 s, 2.8 GB |
+
+The real job's screen: put together, pulled apart and the plate in the viewer, "Prints with no supports" from the site's own checks, the plate sliced in the browser in 11 s (about 6 h 51 min, 16.8 m of filament). The face box was the default (the front quarter of the head, by the side the picture's camera saw): the bird faces sideways in its picture, so the box sits on the side of the head where its eye is drawn, not round the beak (+x); no seam crossed it (the top cut is at 62 mm, under the head). Still open: the sled sheet's thin bed of fill (a generator's warped sheet does not lie flat), and a figure facing sideways may want `--face-box` round the beak.
+
 None of the owner's paths are in the repository: everything comes from these environment variables, set in the shell that starts the bridge.
 
 | Variable | What it is | Default |
 |---|---|---|
 | `FIGURINE_COMMAND` | The bridge's engine command (below) | none: figurine jobs are off |
+| `FIGURINE_COMMAND_HUNYUAN` | The owner-only engine's command, the same kind as `FIGURINE_COMMAND` (for jobs that ask for `"engine": "hunyuan"`). Its generator settings differ from TRELLIS.2's, so give them in the command, for example `env GKOD_FIGURINE_GENERATOR=... GKOD_FIGURINE_UP=y GKOD_FIGURINE_FRONT=z '$GKOD/ml/.venv/bin/python' '$GKOD/ml/figurine/engine.py' --input {input} --output {output} --workdir {workdir} --views {views}` (the bridge runs `env` without a shell) | none: only `FIGURINE_COMMAND` runs |
 | `GKOD_FIGURINE_GENERATOR` | The image-to-3D command, with `{image}` (the cut-out PNG) and `{mesh}` (where it writes the mesh); `{workdir}` may be used too. Used for every job with one picture | none: the engine exits with 2 |
 | `GKOD_FIGURINE_GENERATOR_MV` | The multi-view command, used only for a job with extra views: `{image}` (the front cut-out), `{mesh}` and `{views}`, a word on its own that becomes one `label=cut-out` word per view (left, back, right order); `{workdir}` may be used too. It must write the same axes as `GKOD_FIGURINE_GENERATOR` (`GKOD_FIGURINE_UP` and `GKOD_FIGURINE_FRONT` apply to both) | none: a job with views exits with 2; jobs with one picture are not affected |
 | `GKOD_FIGURINE_MESH_EXT` | The file type the generator writes: `stl`, `obj` or `3mf` | `stl` |
@@ -268,6 +307,7 @@ None of the owner's paths are in the repository: everything comes from these env
 | `GKOD_FIGURINE_FACE_BOX` | Parts mode: where the face is, `x0,y0,z0,x1,y1,z1` in mm in the upright figure (base at z = 0, front facing -y); seams are kept off it. A box that is not six numbers with each 0 below its 1 is refused (exit 2) | none: the front quarter of the head |
 | `GKOD_FIGURINE_HEIGHT` | Height in mm, the plinth included | `95` |
 | `GKOD_FIGURINE_FACES` | About how many faces the mesh keeps (reduced before the base cut and the checks); `0` keeps every face | `300000` |
+| `GKOD_FIGURINE_PLATE_FACES` | Parts mode: faces for the whole plate (`cli.py prep --plate-faces`), shared out by piece size after the dowels, so the plate, the figure put together and the one pulled apart each stay near 30 MB for the page's viewer and slicer; at least 50000. A piece the face reduction cannot bring to its share as one closed solid is rebuilt from its own distance field on a 0.3 mm grid (then 0.4, 0.5, 0.6), its joints cut again exactly; the report names any piece that still could not be (`over_share`, `open`) | `600000` |
 | `GKOD_FIGURINE_INK` | `engrave` carves the picture's painted lines (eyes, lid lines, mouth) 0.4 mm into the mesh before the face reduction ([Painted lines](#painted-lines)); one to two minutes more per job, up to about 2.1 GB | `off` |
 | `GKOD_FIGURINE_EXPECT_S` | Seconds the generator usually takes, for the estimate when it prints no progress | `150` |
 | `GKOD_FIGURINE_TIMEOUT`, `GKOD_FIGURINE_MAX_MB` | The bridge's time limit and memory guard for the whole job (see Limits) | 900 s, 10240 MB |
@@ -380,7 +420,6 @@ Then start the bridge from the same shell (`bridge/.venv/bin/python -m gkod_brid
 
 ## Not in this step
 
-- The website screen (needs an approved mockup first), including any way to add extra views there.
 - Separate axes for the multi-view generator: `GKOD_FIGURINE_UP` and `GKOD_FIGURINE_FRONT` apply to both generators, so pair Hunyuan3D-2mv with Hunyuan3D-2mini (same axes), not with TRELLIS.2.
 - A Server-Sent Events stream of the progress, in the shape `/run` uses; polling is enough for a job of minutes.
 - Engine-specific error codes (such as "no subject found in the picture").

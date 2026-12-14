@@ -26,6 +26,8 @@ type Props = {
   canFix: boolean;
   // shown under Fix it for me when it cannot be used
   noFixReason?: string;
+  // a shape with no code to fix (a figurine): no Fix it for me button at all
+  noFix?: boolean;
 };
 
 export function StatusBox(props: Props) {
@@ -78,6 +80,7 @@ function ReportBox({
   fixing = false,
   canFix,
   noFixReason = 'Fix it for me needs your Gemini key.',
+  noFix = false,
   heading,
 }: BoxProps) {
   const reasonId = useId();
@@ -130,15 +133,17 @@ function ReportBox({
         </ul>
       )}
       <div className="status-actions">
-        <button
-          type="button"
-          className="button-dark"
-          aria-disabled={!fixOn}
-          aria-describedby={fixable ? undefined : reasonId}
-          onClick={fixOn ? onFix : undefined}
-        >
-          {fixing ? 'Fixing' : 'Fix it for me'}
-        </button>
+        {!noFix && (
+          <button
+            type="button"
+            className="button-dark"
+            aria-disabled={!fixOn}
+            aria-describedby={fixable ? undefined : reasonId}
+            onClick={fixOn ? onFix : undefined}
+          >
+            {fixing ? 'Fixing' : 'Fix it for me'}
+          </button>
+        )}
         {offerSupports && (
           <button
             type="button"
@@ -150,7 +155,7 @@ function ReportBox({
           </button>
         )}
       </div>
-      {!fixable && (
+      {!fixable && !noFix && (
         <p id={reasonId} className="status-note">
           {noFixReason}
         </p>

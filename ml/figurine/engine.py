@@ -79,9 +79,12 @@ ENV = {
     # default: the front quarter of the head
     "face_box": "GKOD_FIGURINE_FACE_BOX",
     "ink": "GKOD_FIGURINE_INK",  # off (default) or engrave: carve the picture's painted lines into the mesh (ink.py)
+    # parts mode: faces for the whole plate, shared out by piece size, default 600000 (about 30 MB), so the plate and
+    # its two views stay light enough for the page's viewer and slicer
+    "plate_faces": "GKOD_FIGURINE_PLATE_FACES",
 }
 DEFAULTS = {"mesh_ext": "stl", "mode": "plinth", "orient": "auto", "up": "auto", "front": "keep", "height": 95.0,
-            "expect_s": 150.0, "faces": pp.FACE_TARGET, "ink": "off"}
+            "expect_s": 150.0, "faces": pp.FACE_TARGET, "ink": "off", "plate_faces": 600000}
 MESH_TYPES = ("stl", "obj", "3mf")
 GENERATOR_FIELDS = re.compile(r"\{(image|mesh|workdir)\}")
 GENERATOR_MV_FIELDS = re.compile(r"\{(image|mesh|workdir|views)\}")
@@ -407,6 +410,48 @@ def write_glb(mesh: mo.Mesh, path: Path) -> None:
     path.write_bytes(b"glTF" + struct.pack("<II", 2, 12 + len(chunks)) + chunks)
 
 
+def parts_problem(made: dict, plate_faces: int) -> str | None:
+    """Why a parts plate is not delivered, plainly, or None: a piece that is still not one closed solid as GKod reads
+    it, or a plate far over its faces (a piece the rebuilds could not bring to its share), too heavy for the page."""
+    if made.get("open"):
+        return f"These pieces could not be made one closed solid: {', '.join(made['open'])}."
+    faces = int(made.get("plate_faces") or 0)
+    if faces > 1.5 * plate_faces:
+        heavy = ", ".join(made.get("over_share") or []) or "its pieces"
+        return (f"The plate came out at {faces:,} faces, too heavy for the page ({plate_faces:,} is the aim): {heavy} could "
+                f"not be brought down to their share as one closed solid.")
+    return None
+
+
+def parts_summary(made: dict) -> dict:
+    """What the page shows of a parts job: each piece (how it prints, its joints, whether GKod's check passes it, its
+    plate), each joint as one line of the assembly (which pieces, peg, dowels or glue), what still sags. Plain values
+    only: no paths."""
+    plates = made.get("plates", [])
+    plate_of = {name: k for k, plate in enumerate(plates, start=1) for name in plate.get("pieces", [])}
+    pieces = []
+    for e in made.get("parts", []):
+        check = e.get("check") or {}
+        pieces.append({"name": e["name"], "kind": e.get("kind"), "pose": e.get("pose"), "size_mm": e.get("size_mm"),
+                       "passes": bool(check.get("overhang_ok", False) and e.get("closed")),
+                       "sag_area_mm2": check.get("sag_area_mm2"), "joints": list(e.get("joints", [])),
+                       "plate": plate_of.get(e["name"])})
+    joints = []
+    for cut in made.get("joints", []):
+        for j in cut:
+            entry = {"cut": int(j.get("cut", 0)) + 1, "kind": j.get("kind"), "pieces": list(j.get("pieces", []))}
+            if j.get("kind") == "peg":
+                entry.update(carrier=j.get("carrier"), peg_mm=round(2 * float(j.get("r", 0)), 1), key="key" in j)
+            elif j.get("kind") == "dowels":
+                entry.update(count=len(j.get("spots", [])), dowel_mm=round(2 * float(j.get("r", 0)), 1))
+            joints.append(entry)
+    return {"all_pass": bool(made.get("all_pass")), "pieces": pieces, "joints": joints, "plates": len(plates),
+            "plate_faces": made.get("plate_faces"), "rebuilt": sorted(made.get("rebuilt", {})),
+            "over_share": list(made.get("over_share", [])),
+            "still_sagging": [{"name": e.get("name"), "sag_area_mm2": e.get("sag_area_mm2")}
+                              for e in made.get("still_sagging", [])]}
+
+
 def write_output(mesh: mo.Mesh, prepped: Path, output: Path) -> None:
     """The print-ready mesh at the output path, as a plain file: the STL as cli.prep wrote it, or a GLB."""
     if output.suffix.lower() == ".glb":
@@ -481,8 +526,12 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     times: dict[str, float] = {}
     settings = {"mode": mode, "orient": orient if mode == "flat" else "upright", "up": up, "front": front,
                 "height_mm": height, "faces": faces, "mesh_type": mesh_ext, "ink": ink}
+    plate_faces = setting("plate_faces")
+    if plate_faces < 50_000:
+        raise StepFailed(f"{ENV['plate_faces']} must be 50000 or more.", 2)
     if mode == "parts":
         settings["face_box"] = face_box
+        settings["plate_faces"] = plate_faces
     report: dict = {"engine": "GKod figurine engine", "settings": settings,
                     "views": {"used": ["front", *views], "generator": ENV["generator_mv" if views else "generator"]}}
 
@@ -515,8 +564,10 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
         argv.append(f"--front={front}")
     if mode == "flat" and orient == "auto":
         argv += ["--orient", "auto"]
-    if mode == "parts" and face_box:
-        argv += ["--face-box", face_box]
+    if mode == "parts":
+        argv += ["--plate-faces", str(plate_faces)]
+        if face_box:
+            argv += ["--face-box", face_box]
     if ink != "off":  # the cut-out is what the generator saw, so its camera and its paint match the mesh
         argv += ["--ink", ink, "--ink-picture", str(image)]
     try:
@@ -528,6 +579,9 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
     report["prep"] = prep
     if mode == "parts":  # the plate is the output; the pieces, how each prints and whether GKod's check passes it
         made = prep.get("parts_mode", {})
+        problem = parts_problem(made, plate_faces)
+        if problem:
+            raise StepFailed(problem)
         report["parts"] = [{"name": e["name"], "pose": e.get("pose"), "size_mm": e.get("size_mm"),
                             "passes": bool((e.get("check") or {}).get("overhang_ok", False) and e.get("closed")),
                             "keel_mm3": e.get("keel_mm3", 0.0), "keel_flag": bool(e.get("keel_flag", False))}
@@ -535,6 +589,12 @@ def run(args: argparse.Namespace, workdir: Path) -> dict:
         plan = made.get("plan", {})
         report["parts_plan"] = {"cuts": plan.get("cuts", []), "seams_through_face": plan.get("seams_through_face", 0),
                                 "face": plan.get("face")}
+        report["parts_summary"] = parts_summary(made)
+        # the figure put together and with its cuts opened, beside the output, for the page's view switch
+        for view in ("assembled", "exploded"):
+            made_view = Path(made.get(f"{view}_stl", ""))
+            if made_view.is_file():
+                shutil.copyfile(made_view, output.with_name(f"{output.stem}-{view}.stl"))
     emit("cleanup", 100)
     times["cleanup"] = time.monotonic() - began
 

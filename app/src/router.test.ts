@@ -24,6 +24,16 @@ describe('parseRoute', () => {
     expect(parseRoute('#/notices')).toEqual({ page: 'notices' });
   });
 
+  it('reads the figurine screens: the picture, then a job by its bridge id', () => {
+    const id = '9f1c0d6e2b8a4f37a1d5c3e7b9f20a64';
+    expect(parseRoute('#/figurine')).toEqual({ page: 'figurine' });
+    expect(parseRoute('#/figurine/')).toEqual({ page: 'figurine' });
+    expect(parseRoute(links.figurineJob(id))).toEqual({ page: 'figurineJob', jobId: id });
+    // the bridge's job ids are 32 hex characters; anything else is no job
+    expect(parseRoute('#/figurine/abc')).toEqual({ page: 'notFound' });
+    expect(parseRoute(`#/figurine/${id.toUpperCase()}`)).toEqual({ page: 'notFound' });
+  });
+
   it('gives notFound for anything else', () => {
     expect(parseRoute('#/part')).toEqual({ page: 'notFound' });
     expect(parseRoute('#/part/a/b')).toEqual({ page: 'notFound' });

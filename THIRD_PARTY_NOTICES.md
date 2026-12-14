@@ -124,6 +124,23 @@ The font files ship with the site, so a page load asks no other server for them.
 | Archivo | SIL Open Font License 1.1 | [github.com/Omnibus-Type/Archivo](https://github.com/Omnibus-Type/Archivo) |
 | IBM Plex Mono | SIL Open Font License 1.1 | [github.com/IBM/plex](https://github.com/IBM/plex) |
 
+## Figurine engine (on the owner's Mac only)
+
+A figurine's 3D shape is made by open models that run only on the owner's Mac, through the GKod bridge ([docs/figurine-bridge.md](docs/figurine-bridge.md)). None of them is in this repository or shipped with the site; the site gets back a mesh and checks it with GKod's own code. No figurine, whatever made it, is ever used to train a model.
+
+| Model | Licence | Source | Note |
+|---|---|---|---|
+| TRELLIS.2 | MIT | [github.com/microsoft/TRELLIS.2](https://github.com/microsoft/TRELLIS.2) | The public engine, through the mlx-spatial port (MIT) |
+| DINOv3 ViT-L/16 | DINOv3 License | [github.com/facebookresearch/dinov3](https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md) | Needed by TRELLIS.2; no military, warfare, nuclear, espionage or weapons use, trade controls apply |
+| rembg with U2-Net | MIT and Apache-2.0 | [github.com/danielgatis/rembg](https://github.com/danielgatis/rembg) | The cut-out |
+| Hunyuan3D-2mini, Hunyuan3D-2mv | Tencent Hunyuan 3D 2.0 Community License | [github.com/Tencent/Hunyuan3D-2](https://github.com/Tencent/Hunyuan3D-2/blob/main/LICENSE) | The owner's own prints and demos only; not offered in the EU, UK or South Korea |
+
+Tencent's notice for Hunyuan 3D 2.0, as its licence asks:
+
+> Tencent Hunyuan 3D 2.0 is licensed under the Tencent Hunyuan 3D 2.0 Community License Agreement, Copyright © 2025 Tencent. All Rights Reserved. The trademark rights of “Tencent Hunyuan” are owned by Tencent or its affiliate.
+
+GKod is an independent project: Tencent is not affiliated with, associated with, sponsoring or endorsing it. GKod calls Hunyuan3D-2mini only on the owner's Mac and ships no Tencent files.
+
 ## Build tools
 
 Vite, TypeScript, Vitest and Playwright are used to build and test the site, and esbuild builds the Kiri:Moto engine. They are not shipped to the browser, so they are not listed here.

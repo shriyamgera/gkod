@@ -129,9 +129,29 @@ describe('looking for the bridge', () => {
       loggedIn: true,
       toolsFound: null,
       busy: false,
+      figurine: { ready: false, views: false, busy: false, engines: null },
     });
     expect((await fetchHealth(answering({ ...health, tools_found: false }), 'http://bridge.test'))?.toolsFound).toBe(false);
     expect((await fetchHealth(answering({ ...health, tools_found: true }), 'http://bridge.test'))?.toolsFound).toBe(true);
+  });
+
+  it('reads what the bridge says about its figurine engines', async () => {
+    const figurine = {
+      ...health,
+      figurine_ready: true,
+      figurine_views: false,
+      figurine_busy: true,
+      figurine_engines: [{ name: 'trellis', views: false }, { name: 'hunyuan', views: true }, { views: true }, 'odd'],
+    };
+    expect((await fetchHealth(answering(figurine), 'http://bridge.test'))?.figurine).toEqual({
+      ready: true,
+      views: false,
+      busy: true,
+      engines: [
+        { name: 'trellis', views: false },
+        { name: 'hunyuan', views: true },
+      ],
+    });
   });
 
   it('counts no answer, an error or a strange answer as no bridge', async () => {

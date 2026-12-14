@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
-// The GKod bridge runs Claude Code on the owner's own Mac and answers only on this address (see bridge/).
+// The GKod bridge runs Claude Code and the figurine engine on the owner's own Mac and answers only on this address
+// (see bridge/).
 export const BRIDGE_URL = 'http://127.0.0.1:8765';
 export const SEEN_KEY = 'gkod.bridgeSeen';
 const HEALTH_TIMEOUT_MS = 2500;
@@ -12,7 +13,28 @@ export type BridgeHealth = {
   loggedIn: boolean | null;
   toolsFound: boolean | null;
   busy: boolean;
+  figurine: FigurineHealth;
 };
+
+// The figurine engines a bridge can run (docs/figurine-bridge.md), each with whether it takes extra views.
+export type FigurineEngineInfo = { name: string; views: boolean };
+
+// ready: an engine is set up and found; views: the default engine also takes extra views; busy: a figurine job runs.
+// engines: null from a bridge that runs one engine and takes no settings with a job.
+export type FigurineHealth = {
+  ready: boolean;
+  views: boolean;
+  busy: boolean;
+  engines: FigurineEngineInfo[] | null;
+};
+
+function figurineEngines(value: unknown): FigurineEngineInfo[] | null {
+  if (!Array.isArray(value)) return null;
+  return value
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .filter((item) => typeof item.name === 'string')
+    .map((item) => ({ name: item.name as string, views: item.views === true }));
+}
 
 export type BridgeState =
   | { status: 'unknown' | 'checking' | 'absent' }
@@ -47,6 +69,12 @@ export async function fetchHealth(
       loggedIn: typeof data.logged_in === 'boolean' ? data.logged_in : null,
       toolsFound: typeof data.tools_found === 'boolean' ? data.tools_found : null,
       busy: data.busy === true,
+      figurine: {
+        ready: data.figurine_ready === true,
+        views: data.figurine_views === true,
+        busy: data.figurine_busy === true,
+        engines: figurineEngines(data.figurine_engines),
+      },
     };
   } catch {
     return null;
