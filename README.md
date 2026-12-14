@@ -41,12 +41,46 @@ What works today:
 
 - **Claude Code on the owner's Mac.** A second engine, "Claude Code (on this Mac)", hands the request to Claude Code through a small local bridge. It only works on a computer where the bridge runs; see [below](#claude-code-engine-on-your-own-mac).
 - **Our own model on the owner's Mac.** A third engine, "GKod model (on this Mac)", sends the request to the fine-tuned 1.5B model through the GKod API's `/make` (words only, no photos). It only works where the API and the model server run; see [api/README.md](api/README.md#our-model-make). Small typed changes ("make it 10 mm wider") are answered in under a second by a [classic model](ml/README.md#the-classic-ml-model-mltree-built-3-dec) with no language model in it, when it is sure of them.
+- **Figurines from a picture, on the owner's Mac.** The Figurine screen turns a picture into a figurine with a stand, checks it and slices it. The 3D shape comes from an open image-to-3D model on the owner's Mac; see [Figurine mode](#figurine-mode).
 
 The Gemini engine uses **your own free Gemini key**. It stays in your browser: in memory by default, or on your device only if you tick "Remember on this device". It is sent only to Google, in a request header. Parts you make are kept in the browser tab that made them. Gemini's output is shown to you only; it is never used to train the GKod model.
 
 Not built yet: the slicer has no layer preview. The print checks do not yet look at wall thickness or compare the sizes with your words, and the size check measures the part as it is placed, without trying to turn it on the bed.
 
 Four feasibility tests were done before the build started. Their code and measured results are in [spikes/](spikes/).
+
+## Figurine mode
+
+The Figurine screen (`#/figurine`) turns one picture of a character into a figurine ready to print. The 3D shape comes from an open image-to-3D model that runs on the owner's Mac, through the [local bridge](bridge/README.md#figurine-jobs-picture-to-mesh). No 3D model runs in the browser or on a server, so the public site shows the screen with the note "Figurines need the local engine".
+
+**Engines.** Two open models, neither trained or changed by us:
+
+- **TRELLIS.2** (Microsoft, MIT licence) is the public option and the default on any bridge that has it. It needs Meta's DINOv3 image model, whose own licence bans military and weapons use.
+- **Hunyuan3D-2mini** (Tencent Hunyuan 3D 2.0 Community License) is used only on the owner's own Mac, for the owner's prints and demos; there the screen picks it first. Its licence leaves out the EU, the UK and South Korea, so the public site never offers it.
+
+Licences and Tencent's notice are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). What either model makes is never used to train any model.
+
+**What GKod's own code adds** to the raw mesh ([ml/figurine/](ml/figurine/); the bridge side is in [docs/figurine-bridge.md](docs/figurine-bridge.md)):
+
+- **Clean-up:** the picture is cut out first; the mesh is kept as its largest closed piece, cut down to about 300,000 faces, stood upright and scaled to the chosen height.
+- **Stand:** an oval plinth (the default) or a flat cut base.
+- **Tip-over check:** the centre of mass must sit at least 3 mm inside the footprint, and the figure must lean at least 10 degrees before it tips. If not, the plinth is moved and widened.
+- **Split into parts** (optional): the figure is cut into pieces that each print with no supports, joined by a peg with a key or by dowels, laid out on one plate, with the seams kept off the face. The screen shows it put together, pulled apart and on the plate, with assembly steps.
+- **Carved lines** (optional, experimental): the picture's painted lines (eyelids, pupils, mouth) are carved 0.4 mm into the surface, so a one-colour print shows them.
+- **Print checks and slicing:** the same four checks as for parts (closed, fits, flat, overhangs) run in the browser on the mesh that comes back, then the built-in slicer.
+
+**Measured so far:**
+
+- **True-3D test.** 12 held-out figures with real 3D models (CC BY 4.0 figures from Objaverse) were rendered as grey clay pictures. Each engine made a mesh from each picture with two seeds, and every mesh was compared with the real model in 3D, back included, on a 0 to 100 score. TRELLIS.2 averaged 83.8 and Hunyuan3D-2mini 81.0: TRELLIS.2 about 3 points ahead, better on 7 figures, worse on 3, level on 2. That is a borderline lead, not proof (sign test p = 0.34; a bootstrap 95% interval of +0.3 to +5.3 points, but a t interval that reaches 0). The pictures are renders of game models, not drawn character art. The test code and the meshes stay on the owner's Mac.
+- **Time.** About 10 minutes a figure on the owner's MacBook (M4, 16 GB): about 6 with Hunyuan3D-2mini, 10 to 15 with TRELLIS.2. Splitting into parts adds 6 to 13 minutes.
+- **Parts.** A TRELLIS.2 bird on a sled, made through the bridge and the screen, came out as 12 pieces that are each closed and pass GKod's checks with no supports; the plate slices in the browser to about 6 h 51 min. Two Hunyuan3D-2mini figures (the bird, and Chromi, a chameleon on a crayon) split into 16 and 5 pieces that all pass.
+
+**Limits:**
+
+- Fine details come out soft. Eyes, thin jewellery and small charms blur or go missing.
+- The back is guessed, since one picture cannot show it.
+- A figure in one piece needs supports under its overhangs. Only a split figure prints without them, and the bird's sled still needs a thin printed bed under it (the engine's report flags it).
+- The split pieces pass GKod's checks, but no split figure has been printed and put together yet.
 
 ## Run it locally
 
@@ -223,6 +257,8 @@ flowchart LR
 | Base-model test (6 Dec) | [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507), the [mlx-community 8-bit copy](https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-8bit) | Apache-2.0 | Training (on the Mac) |
 | Training and the model server | [MLX LM](https://github.com/ml-explore/mlx-lm) | MIT | In use (on the Mac) |
 | Search by meaning (API) | [fastembed](https://github.com/qdrant/fastembed) with [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5), [pgvector](https://github.com/pgvector/pgvector) in PostgreSQL | Apache-2.0, MIT, PostgreSQL | In use (local backend) |
+| Figurine shape, public option | [TRELLIS.2](https://github.com/microsoft/TRELLIS.2) through the mlx-spatial port, with Meta's [DINOv3](https://github.com/facebookresearch/dinov3) | MIT; DINOv3 License | In use (owner's Mac) |
+| Figurine shape, owner only | [Hunyuan3D-2mini](https://github.com/Tencent/Hunyuan3D-2) | Tencent Hunyuan 3D 2.0 Community License | In use (owner's Mac) |
 
 The print checks are our own code, in [checks/](checks/). The pieces that are in the site today are listed, with exact versions and source links, in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
