@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
@@ -173,10 +174,26 @@ def test_parts_mode_delivers_a_plate_of_pieces_that_need_no_support(tmp_path):
         assert report["check"]["overhang_ok"] and report["check"]["flat"]
     assert output_problem(out, out.parent, "stl") is None
     # the figure put together and opened up, beside the plate, for the page's view switch
+    views = {}
     for view in ("assembled", "exploded"):
         extra = out.with_name(f"result-{view}.stl")
         assert output_problem(extra, out.parent, "stl") is None
-        assert mo.is_closed(mo.weld(mo.read_triangles(extra)))
+        views[view] = mo.weld(mo.read_triangles(extra))
+    # pulled apart, the pieces are closed solids
+    apart = views["exploded"]
+    assert mo.is_closed(apart)
+    # put together, the same pieces touch along the cut, where a corner of one may land on a corner of the other and
+    # be welded into an edge of four faces (on some machines, by rounding); anywhere else it is as closed as apart
+    together = views["assembled"]
+    assert len(together.faces) == len(apart.faces) and together.volume == pytest.approx(apart.volume, rel=1e-3)
+    edges = mo.edge_report(together)
+    assert edges["open_edges"] == 0 and edges["flipped_edges"] == 0
+    n = len(together.vertices)
+    key = np.sort(np.concatenate([together.faces[:, [0, 1]], together.faces[:, [1, 2]], together.faces[:, [2, 0]]]), axis=1)
+    _, first, uses = np.unique(key[:, 0] * n + key[:, 1], return_index=True, return_counts=True)
+    assert set(uses.tolist()) <= {2, 4}
+    on_cut = together.vertices[key[first[uses == 4]].ravel(), 2]
+    assert np.allclose(on_cut, report["parts_plan"]["cuts"][0]["level_mm"], atol=0.05)
     # what the page shows: each piece with its plate, each joint as one line of the assembly, no paths
     summary = report["parts_summary"]
     assert summary["all_pass"] and summary["plates"] == 1 and summary["still_sagging"] == []
