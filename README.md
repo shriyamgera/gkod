@@ -53,6 +53,10 @@ Four feasibility tests were done before the build started. Their code and measur
 
 The Figurine screen (`#/figurine`) turns one picture of a character into a figurine ready to print. The 3D shape comes from an open image-to-3D model that runs on the owner's Mac, through the [local bridge](bridge/README.md#figurine-jobs-picture-to-mesh). No 3D model runs in the browser or on a server, so the public site shows the screen with the note "Figurines need the local engine".
 
+![The Figurine screen: a picture of a clay bird on a sled and its settings, then the figurine TRELLIS.2 made from it on the owner's Mac, checked, made 120 mm tall and sliced with supports for a Kobra 2 Neo](docs/figurine.gif)
+
+Recorded on the built site by `e2e/demo/record-figurine.mjs` ([MP4](docs/figurine.mp4), the whole run at real speed). The bridge's answers are replayed from a job that ran earlier: the mesh is what TRELLIS.2 and GKod's clean-up made from this picture on the owner's Mac, in the 24 minutes shown (beside another GPU job), so that wait is skipped. The viewer, the print checks, the new height and the slicer are the real site at its real speed; the GIF only cuts the minute of slicing.
+
 **Engines.** Two open models, neither trained or changed by us:
 
 - **TRELLIS.2** (Microsoft, MIT licence) is the public option and the default on any bridge that has it. It needs Meta's DINOv3 image model, whose own licence bans military and weapons use.
