@@ -63,6 +63,10 @@ jobs:
         run: npx gkod-check checks/test/fixtures/*.stl
 
       - run: npm run build
+        # the same model addresses as the live site, so the start page offers our model in the browser as it does there
+        env:
+          VITE_GKOD_BROWSER_MODEL: https://huggingface.co/shriyamgera/gkod-1.5b-browser-int8/resolve/main/
+          VITE_GKOD_BASE_MODEL: https://huggingface.co/shriyamgera/qwen2.5-coder-1.5b-instruct-browser-int8/resolve/main/
 
       - name: Check the OpenSCAD and Kiri:Moto files are in the site
         run: |
