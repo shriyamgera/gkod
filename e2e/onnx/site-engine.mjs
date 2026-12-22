@@ -1,6 +1,6 @@
 // Our model in the browser, end to end in the built site, the way a visitor uses it: a build with the model's address
-// set (here a local server playing the Hugging Face repo, with CORS), the engine chosen in the Engine dialog, the
-// download, a part made and checked, then a reload that starts the model from the browser's cache with no download.
+// set (here a local server playing the Hugging Face repo, with CORS), the engine it starts on, the download offered
+// when Make is pressed, a part made and checked, then a reload that starts the model from the browser's cache with no download.
 // Real model, real WebGPU, real compile and checks. Not in CI (it needs a GPU and the model files).
 //
 //   node e2e/onnx/site-engine.mjs --model ml/models/gkod-run1-s699-onnx-kqmixed
@@ -58,17 +58,14 @@ try {
   await page.route('http://127.0.0.1:8000/**', (r) => r.abort());
   await page.goto(`http://127.0.0.1:${SITE_PORT}/gkod/`);
 
-  await page.getByRole('button', { name: 'Engine' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Engine' });
-  await dialog.getByLabel('GKod model (in this browser)').check();
+  // our model in this browser is the engine the site starts on; Make asks for the download, then makes the part
+  await page.getByText('Engine: GKod model, fine-tuned, runs in this browser').waitFor();
+  await page.getByLabel('Describe the part you want to print').fill('a spacer, 14 mm outer diameter and 20 mm high, with a 3 mm bore');
+  await page.getByRole('button', { name: 'Make it' }).click();
   const downloadStarted = Date.now();
-  await dialog.getByRole('button', { name: /^Download our model/ }).click();
-  await dialog.getByText(/Our model is ready on this computer/).waitFor({ timeout: 300_000 });
-  console.log(`downloaded and started in ${((Date.now() - downloadStarted) / 1000).toFixed(1)} s`);
-  await dialog.getByRole('button', { name: 'Close' }).first().click();
-
-  const first = await makePart(page, 'a spacer, 14 mm outer diameter and 20 mm high, with a 3 mm bore');
-  console.log(`first part ready to print in ${first} s`);
+  await page.getByRole('region', { name: 'Our model' }).getByRole('button', { name: /^Download our model/ }).click();
+  await page.getByRole('heading', { name: 'Ready to print' }).waitFor({ timeout: 480_000 });
+  console.log(`downloaded, started and first part ready to print in ${((Date.now() - downloadStarted) / 1000).toFixed(1)} s`);
 
   // a new visit: the model comes from the browser's cache, with no second download
   await page.goto(`http://127.0.0.1:${SITE_PORT}/gkod/`);

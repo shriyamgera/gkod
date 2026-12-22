@@ -1,4 +1,4 @@
-// Records the short demo of the built site: a saved answer of our own model opens with no key, two sizes change by
+// Records the short demo of the built site: a saved answer of our own model opens with no download, two sizes change by
 // slider, the print checks pass, and the part is sliced for the default printer. Nothing is faked: every step is the
 // real site doing its work, at its real speed, with pauses only so a viewer can follow.
 //

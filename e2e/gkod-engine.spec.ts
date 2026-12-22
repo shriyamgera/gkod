@@ -1,3 +1,5 @@
+import { extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, type Route, test } from '@playwright/test';
 
 // Our model as the engine, end to end in the built site. The GKod API on this Mac is played by the test (the same
@@ -38,11 +40,12 @@ test('our model makes a part through the GKod API', async ({ page }) => {
   await page.route('http://127.0.0.1:8765/**', (route) => route.abort());
 
   await page.goto('');
-  await page.getByRole('button', { name: 'Engine' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Engine' });
-  await dialog.getByLabel('GKod model (on this Mac)').check();
-  await expect(dialog.getByText(`GKod model found: ${MODEL}.`)).toBeVisible();
-  await dialog.getByRole('button', { name: 'Close' }).click();
+  // the picker sits on the start screen, above the prompt; the header has no Engine button any more
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Engine' })).toHaveCount(0);
+  const picker = page.getByRole('group', { name: 'Engine' });
+  await expect(picker.getByLabel('GKod model (in this browser)')).toBeChecked();
+  await picker.getByLabel('GKod model (on this Mac)').check();
+  await expect(page.getByText(`GKod model found: ${MODEL}.`)).toBeVisible();
 
   await page.getByLabel('Describe the part you want to print').fill('a block 30 x 20 x 10 mm');
   await page.getByRole('button', { name: 'Make it' }).click();
@@ -52,4 +55,84 @@ test('our model makes a part through the GKod API', async ({ page }) => {
   expect(sent[0]!.user).toBe('Make this part: a block 30 x 20 x 10 mm');
   expect(sent[0]!.system.startsWith('You write OpenSCAD code for parts')).toBe(true);
   expect(errors).toEqual([]);
+});
+
+test('the start screen picks our model in this browser by default, and asks for its download on Make', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  // no GKod API and no Claude Code bridge on this computer during the test
+  await page.route(`${API}/**`, (route) => route.abort());
+  await page.route('http://127.0.0.1:8765/**', (route) => route.abort());
+  // the model is never downloaded here: a request for its files fails the test
+  const modelFiles: string[] = [];
+  await page.route('https://huggingface.co/**', (route) => {
+    modelFiles.push(route.request().url());
+    return route.abort();
+  });
+
+  await page.goto('');
+  // nothing else answers, so there is one engine: a line, not a one-option choice
+  await expect(page.getByText('Engine: GKod model, fine-tuned, runs in this browser')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Engine' })).toHaveCount(0);
+  await expect(page.getByText(/Gemini/)).toHaveCount(0);
+  await expect(page.getByText(/no key needed/)).toHaveCount(0);
+  // the engine line comes after the part or figurine choice and before the prompt
+  const order = await page.evaluate(() => {
+    const at = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().top;
+    return [at('.mode'), at('.engine-pick'), at('.prompt-box')];
+  });
+  expect(order[0]).toBeLessThan(order[1]!);
+  expect(order[1]).toBeLessThan(order[2]!);
+
+  await page.getByLabel('Describe the part you want to print').fill('a block 30 x 20 x 10 mm');
+  await page.getByRole('button', { name: 'Make it' }).click();
+  const panel = page.getByRole('region', { name: 'Our model' });
+  await expect(panel.getByRole('button', { name: /^Download our model/ })).toBeVisible();
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(panel).toHaveCount(0);
+
+  // on this computer's own pages the owner can look for the engines on this Mac
+  await expect(page.getByRole('button', { name: 'Look for the GKod model on this Mac' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Look for Claude Code on this Mac' })).toBeVisible();
+
+  expect(modelFiles).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('a tab that had chosen Gemini starts on our model in this browser, and an old saved key is taken out', async ({ page }) => {
+  await page.route(`${API}/**`, (route) => route.abort());
+  await page.route('http://127.0.0.1:8765/**', (route) => route.abort());
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('test.seeded')) return;
+    sessionStorage.setItem('test.seeded', '1');
+    sessionStorage.setItem('gkod.engine', 'gemini');
+    localStorage.setItem('gkod.geminiKey', 'AQ.not-a-real-key-for-the-test');
+  });
+  await page.goto('');
+  await expect(page.getByText('Engine: GKod model, fine-tuned, runs in this browser')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('gkod.geminiKey'))).toBeNull();
+});
+
+// The public site, served from the build under its real address.
+const SITE = 'https://shriyamgera.github.io/gkod/';
+const DIST = join(fileURLToPath(new URL('..', import.meta.url)), 'app/dist');
+
+test('on the public site a visitor sees only our model in this browser, and nothing on this computer is called', async ({ browser }) => {
+  const context = await browser.newContext();
+  await context.route(`${SITE}**`, (route) => {
+    const path = new URL(route.request().url()).pathname.replace(/^\/gkod\//, '') || 'index.html';
+    return route.fulfill({ path: join(DIST, extname(path) ? path : 'index.html') });
+  });
+  const local: string[] = [];
+  await context.route('http://127.0.0.1:*/**', (route) => {
+    local.push(route.request().url());
+    return route.abort();
+  });
+  const page = await context.newPage();
+  await page.goto(SITE);
+  await expect(page.getByText('Engine: GKod model, fine-tuned, runs in this browser')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Look for/ })).toHaveCount(0);
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Engine' })).toHaveCount(0);
+  expect(local).toEqual([]);
+  await context.close();
 });
