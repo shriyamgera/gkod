@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { findExample } from './examples';
 import { modelStore } from './models/store';
 import { jobMemory } from './figurine/store';
+import { ComparePage } from './pages/ComparePage';
 import { FigurineJobPage, FigurinePage } from './pages/FigurinePage';
 import { ModelPage } from './pages/ModelPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -27,6 +28,8 @@ function Page({ route }: { route: Route }) {
       return <FigurineJobPage key={route.jobId} jobId={route.jobId} />;
     case 'notices':
       return <NoticesPage />;
+    case 'compare':
+      return <ComparePage />;
     case 'notFound':
       return <NotFoundPage />;
   }
@@ -46,6 +49,8 @@ function pageTitle(route: Route): string {
       return `${jobMemory.get(route.jobId)?.title ?? 'Figurine'} · GKod`;
     case 'notices':
       return 'Notices · GKod';
+    case 'compare':
+      return 'Before vs after training · GKod';
     case 'notFound':
       return 'Page not found · GKod';
   }

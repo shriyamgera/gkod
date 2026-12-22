@@ -35,6 +35,9 @@ export function Header({ route }: { route: Route }) {
         <a href={links.start} onClick={onExamples} aria-current={route.page === 'part' ? 'page' : undefined}>
           Examples
         </a>
+        <a href={links.compare} aria-current={route.page === 'compare' ? 'page' : undefined}>
+          Before vs after training
+        </a>
         <button type="button" className="nav-button" aria-haspopup="dialog" onClick={() => setEngineOpen(true)}>
           Engine
         </button>
