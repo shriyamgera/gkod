@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import file from './saved-answers.json';
-import { findSaved, savedComparisons, suggestedRequests } from './saved';
+import { chipLabel, findSaved, savedComparisons, suggestedRequests } from './saved';
 
 describe('saved comparisons', () => {
   it('are a few practice requests, each with both browser answers', () => {
@@ -26,5 +26,13 @@ describe('saved comparisons', () => {
     const first = savedComparisons[0]!;
     expect(findSaved(` ${first.request} `)?.id).toBe(first.id);
     expect(findSaved('a 20 mm cube')).toBeUndefined();
+  });
+});
+
+describe('chipLabel', () => {
+  it('names the part in a few words', () => {
+    expect(chipLabel('A wall shelf, 110mm wide and 61mm deep')).toBe('A wall shelf');
+    expect(chipLabel('Design a dial knob for a 4 mm shaft, with a notched grip')).toBe('Design a dial knob for a 4 mm shaft');
+    expect(chipLabel('a very long request with no comma at all that goes on and on')).toBe('A very long request with no comma at all…');
   });
 });

@@ -1,0 +1,256 @@
+/* Before vs after training */
+
+.compare {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 24px var(--page-pad) 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.compare-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 90ch;
+}
+
+.compare-intro h1 {
+  font-size: clamp(36px, 5vw, 60px);
+}
+
+.compare-intro p {
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.compare-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.compare-label {
+  font-weight: 700;
+}
+
+.compare-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.compare-row input {
+  flex: 1 1 360px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 16px;
+  border: var(--rule);
+  background: var(--surface);
+  font-size: 20px;
+}
+
+.compare-row input::placeholder {
+  color: #6e6a63;
+}
+
+.compare-row input:focus-visible {
+  outline-offset: -3px;
+}
+
+.compare-note {
+  font-size: 16px;
+}
+
+.compare-download {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 76ch;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.compare-download-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+
+.compare-saved {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px 18px;
+  border: var(--rule);
+  background: var(--surface);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.compare-saved-tag {
+  padding: 2px 8px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.compare-saved .chip[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--white);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.compare-asked {
+  margin-bottom: -8px;
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+.compare-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+
+/* on narrow screens the two panels stack, the untrained one first */
+@media (max-width: 860px) {
+  .compare-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.compare-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: var(--rule-soft);
+  background: var(--surface);
+}
+
+.compare-panel-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px 12px;
+  border-bottom: var(--rule);
+}
+
+.compare-trained .compare-panel-head {
+  border-bottom-color: var(--accent-fill);
+}
+
+.compare-panel-head h2 {
+  font-size: 24px;
+  font-weight: 800;
+  font-stretch: var(--condensed);
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+.compare-panel-head p {
+  font-size: 15px;
+}
+
+.compare-view .viewer-stage {
+  height: 380px;
+}
+
+@media (max-width: 600px) {
+  .compare-view .viewer-stage {
+    height: 300px;
+  }
+}
+
+.compare-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 16px;
+  border-top: var(--rule-soft);
+}
+
+.compare-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 16px;
+}
+
+.compare-progress p {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.compare-verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.compare-verdict-ok {
+  background: var(--ok-bg);
+}
+
+.compare-verdict-bad {
+  background: var(--warn-bg);
+}
+
+.compare-verdict-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.compare-verdict-title svg {
+  flex: none;
+}
+
+.compare-verdict-detail {
+  overflow-wrap: anywhere;
+}
+
+.compare-verdict ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.compare-meta {
+  font-size: 14px;
+}
+
+.compare-details {
+  border-top: var(--rule);
+}
+
+.compare-open {
+  align-self: flex-start;
+}
+
+.compare-numbers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 90ch;
+  padding-top: 14px;
+  border-top: var(--rule);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.compare-numbers p:first-child {
+  font-size: 17px;
+  font-weight: 600;
+}

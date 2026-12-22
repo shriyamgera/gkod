@@ -1,3 +1,4 @@
+import { titleFromRequest } from '../engine-ui/rules';
 import file from './saved-answers.json';
 import { type Answer, readAnswer, type Side } from './run';
 
@@ -23,4 +24,9 @@ export const suggestedRequests = savedComparisons.map((row) => row.request);
 export function findSaved(request: string): SavedComparison | undefined {
   const wanted = request.trim();
   return savedComparisons.find((row) => row.request === wanted);
+}
+
+/** A chip's words: the request up to its first comma, as "A wall shelf"; the whole request goes in the box. */
+export function chipLabel(request: string): string {
+  return titleFromRequest(request.split(',')[0] ?? request);
 }

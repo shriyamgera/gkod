@@ -71,10 +71,12 @@ export function runOrder(models: Record<Side, Pick<ModelStore, 'snapshot'>>): Si
 /** An answer as text, with the code found in it the way every engine's answer is read. */
 export function readAnswer(text: string, meta: { tokens: number; finish: 'stop' | 'length'; writeMs: number | null; loadMs: number | null }): Answer {
   const extracted = extractCode(text);
+  // code that calls something the site does not run is still compiled, so the compiler's own message says why
+  const code = extracted.ok ? extracted.code : extracted.problem === 'blocked' ? (extracted.code ?? null) : null;
   return {
     text,
-    code: extracted.ok ? extracted.code : null,
-    noCode: extracted.ok ? null : extracted.problem,
+    code,
+    noCode: code !== null || extracted.ok ? null : extracted.problem,
     ...meta,
     compiled: null,
   };
