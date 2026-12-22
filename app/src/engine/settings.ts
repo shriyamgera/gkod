@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { EngineId } from './types';
 
-export const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
 export const DEFAULT_CLAUDE_MODEL = 'sonnet';
 export const DEFAULT_GKOD_MODEL = 'gkod';
 export const DEFAULT_BROWSER_MODEL = 'gkod-browser';
@@ -25,8 +24,9 @@ export function createSettings(getStorage: () => StorageLike | null = () => null
   const listeners = new Set<() => void>();
   const saved = attempt(() => getStorage()?.getItem(ENGINE_STORAGE_KEY), null);
   let state: State = {
-    engine: saved === 'claude-code' || saved === 'gkod' || saved === 'browser' ? saved : 'gemini',
-    models: { gemini: DEFAULT_MODEL, 'claude-code': DEFAULT_CLAUDE_MODEL, gkod: DEFAULT_GKOD_MODEL, browser: DEFAULT_BROWSER_MODEL },
+    // our model in this browser unless this tab chose another engine; an engine the site no longer has falls back too
+    engine: saved === 'claude-code' || saved === 'gkod' ? saved : 'browser',
+    models: { browser: DEFAULT_BROWSER_MODEL, 'claude-code': DEFAULT_CLAUDE_MODEL, gkod: DEFAULT_GKOD_MODEL },
   };
 
   function update(next: State) {
@@ -41,9 +41,9 @@ export function createSettings(getStorage: () => StorageLike | null = () => null
       attempt(() => getStorage()?.setItem(ENGINE_STORAGE_KEY, engine), undefined);
       update({ ...state, engine });
     },
-    // the model chosen for an engine; Gemini's when none is named, as before there was a choice of engine
-    model: (engine: EngineId = 'gemini') => state.models[engine],
-    setModel(id: string, engine: EngineId = 'gemini') {
+    // the model chosen for an engine; the engine in use when none is named
+    model: (engine: EngineId = state.engine) => state.models[engine],
+    setModel(id: string, engine: EngineId = state.engine) {
       if (!id || id === state.models[engine]) return;
       update({ ...state, models: { ...state.models, [engine]: id } });
     },
@@ -59,7 +59,7 @@ export function createSettings(getStorage: () => StorageLike | null = () => null
 
 export const engineSettings = createSettings(() => (typeof window === 'undefined' ? null : window.sessionStorage));
 
-export function useEngineModel(engine: EngineId = 'gemini'): string {
+export function useEngineModel(engine: EngineId): string {
   const read = () => engineSettings.model(engine);
   return useSyncExternalStore(engineSettings.subscribe, read, read);
 }

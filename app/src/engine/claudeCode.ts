@@ -112,7 +112,7 @@ function bridgeProblem(problem: string): EngineProblem {
   return 'other';
 }
 
-// Claude Code's answer gets the same checks as Gemini's: a size limit and the calls the site does not allow.
+// Claude Code's answer gets the same checks as our model's: a size limit and the calls the site does not allow.
 export function checkCode(code: string, model: string, session?: string, assumptions?: string): EngineAnswer {
   const clean = code.replace(/\r\n?/g, '\n').trim();
   const extra = { ...(session ? { session } : {}) };

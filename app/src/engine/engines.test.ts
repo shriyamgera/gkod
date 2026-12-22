@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createBridgeStatus, fetchHealth, SEEN_KEY } from './bridge';
-import { forgetTurnedDown, needsCredential } from './engines';
-import { createKeyStore, createPairingStore, PAIRING_STORAGE_KEY, pairingStore, STORAGE_KEY } from './keyStore';
-import { createSettings, DEFAULT_CLAUDE_MODEL, DEFAULT_MODEL, ENGINE_STORAGE_KEY } from './settings';
+import { ENGINE_CHOICES, engineReady, ENGINES, forgetTurnedDown, needsCredential } from './engines';
+import { createKeyStore, createPairingStore, forgetOldKey, OLD_KEY_STORAGE_KEY, PAIRING_STORAGE_KEY, pairingStore } from './keyStore';
+import { createSettings, DEFAULT_BROWSER_MODEL, DEFAULT_CLAUDE_MODEL, DEFAULT_GKOD_MODEL, ENGINE_STORAGE_KEY } from './settings';
 
 class FakeStorage {
   items = new Map<string, string>();
@@ -18,11 +18,12 @@ const silent = vi.fn(async () => {
 }) as unknown as typeof fetch;
 
 describe('engine settings', () => {
-  it('starts on Gemini with each engine’s default model', () => {
+  it('starts on our model in this browser, with each engine’s default model', () => {
     const settings = createSettings();
-    expect(settings.engine()).toBe('gemini');
-    expect(settings.model()).toBe(DEFAULT_MODEL);
+    expect(settings.engine()).toBe('browser');
+    expect(settings.model()).toBe(DEFAULT_BROWSER_MODEL);
     expect(settings.model('claude-code')).toBe(DEFAULT_CLAUDE_MODEL);
+    expect(settings.model('gkod')).toBe(DEFAULT_GKOD_MODEL);
   });
 
   it('keeps a model per engine and the engine for this tab', () => {
@@ -33,7 +34,9 @@ describe('engine settings', () => {
     settings.setEngine('claude-code');
     settings.setModel('opus', 'claude-code');
     expect(settings.model('claude-code')).toBe('opus');
-    expect(settings.model()).toBe(DEFAULT_MODEL);
+    // with no engine named, the model of the engine in use
+    expect(settings.model()).toBe('opus');
+    expect(settings.model('browser')).toBe(DEFAULT_BROWSER_MODEL);
     expect(listener).toHaveBeenCalledTimes(2);
     expect(storage.items.get(ENGINE_STORAGE_KEY)).toBe('claude-code');
     expect(createSettings(() => storage).engine()).toBe('claude-code');
@@ -42,27 +45,52 @@ describe('engine settings', () => {
   it('ignores a damaged saved engine and storage that throws', () => {
     const storage = new FakeStorage();
     storage.items.set(ENGINE_STORAGE_KEY, 'something-else');
-    expect(createSettings(() => storage).engine()).toBe('gemini');
+    expect(createSettings(() => storage).engine()).toBe('browser');
     const throwing = createSettings(() => {
       throw new Error('SecurityError');
     });
     throwing.setEngine('claude-code');
     expect(throwing.engine()).toBe('claude-code');
   });
+
+  it('moves a tab that had chosen Gemini, which the site no longer has, to our model in this browser', () => {
+    const storage = new FakeStorage();
+    storage.items.set(ENGINE_STORAGE_KEY, 'gemini');
+    expect(createSettings(() => storage).engine()).toBe('browser');
+    storage.items.set(ENGINE_STORAGE_KEY, 'gkod');
+    expect(createSettings(() => storage).engine()).toBe('gkod');
+  });
+});
+
+describe('a Gemini key from an earlier version', () => {
+  it('is taken out of the device and nothing else is', () => {
+    const shared = new FakeStorage();
+    shared.items.set(OLD_KEY_STORAGE_KEY, 'AQ.test-key-1234567890');
+    shared.items.set('gkod.other', 'kept');
+    forgetOldKey(() => shared);
+    expect(shared.items.has(OLD_KEY_STORAGE_KEY)).toBe(false);
+    expect(shared.items.get('gkod.other')).toBe('kept');
+  });
+
+  it('is no trouble when storage throws', () => {
+    expect(() =>
+      forgetOldKey(() => {
+        throw new Error('SecurityError');
+      }),
+    ).not.toThrow();
+  });
 });
 
 describe('pairing code store', () => {
-  it('is kept apart from the Gemini key', () => {
+  it('is kept under its own storage key, apart from anything else', () => {
     const storage = new FakeStorage();
-    const key = createKeyStore(() => storage);
+    storage.items.set('gkod.other', 'kept');
     const code = createKeyStore(() => storage, PAIRING_STORAGE_KEY);
-    key.set('AQ.test-key-1234567890', true);
     code.set('ABCD-EFGH-JKMN', true);
-    expect(storage.items.get(STORAGE_KEY)).toBe('AQ.test-key-1234567890');
     expect(storage.items.get(PAIRING_STORAGE_KEY)).toBe('ABCD-EFGH-JKMN');
     code.forget();
-    expect(key.get()).toBe('AQ.test-key-1234567890');
     expect(storage.items.has(PAIRING_STORAGE_KEY)).toBe(false);
+    expect(storage.items.get('gkod.other')).toBe('kept');
   });
 
   it('is in memory only unless remembered', () => {
@@ -85,15 +113,15 @@ describe('pairing code store', () => {
     expect(createPairingStore(() => tab, () => shared).get()).toBe('ABCD-EFGH-JKMN');
   });
 
-  it('takes out a code an earlier version saved on the device, and leaves the Gemini key', () => {
+  it('takes out a code an earlier version saved on the device, and leaves the rest', () => {
     const tab = new FakeStorage();
     const shared = new FakeStorage();
     shared.items.set(PAIRING_STORAGE_KEY, 'ABCD-EFGH-JKMN');
-    shared.items.set(STORAGE_KEY, 'AQ.test-key-1234567890');
+    shared.items.set('gkod.other', 'kept');
     const code = createPairingStore(() => tab, () => shared);
     expect(code.get()).toBeNull();
     expect(shared.items.has(PAIRING_STORAGE_KEY)).toBe(false);
-    expect(shared.items.get(STORAGE_KEY)).toBe('AQ.test-key-1234567890');
+    expect(shared.items.get('gkod.other')).toBe('kept');
   });
 
   it('works when storage throws', () => {
@@ -108,10 +136,24 @@ describe('pairing code store', () => {
 });
 
 describe('credentials', () => {
-  it('knows which problems need a key or a code', () => {
-    expect(['no-key', 'bad-key', 'no-pairing', 'bad-pairing'].every((p) => needsCredential(p as never))).toBe(true);
+  it('knows which problems need a pairing code or the download first', () => {
+    expect(['no-pairing', 'bad-pairing', 'no-download'].every((p) => needsCredential(p as never))).toBe(true);
     expect(needsCredential('busy')).toBe(false);
     expect(needsCredential('no-bridge')).toBe(false);
+  });
+
+  it('has our model in this browser first, our model and Claude Code on this Mac, and no Gemini', () => {
+    expect(ENGINE_CHOICES.map((choice) => choice.id)).toEqual(['browser', 'gkod', 'claude-code']);
+    expect(Object.keys(ENGINES).sort()).toEqual(['browser', 'claude-code', 'gkod']);
+  });
+
+  it('needs nothing typed for our model on this Mac, and the pairing code for Claude Code', () => {
+    expect(engineReady('gkod')).toBe(true);
+    pairingStore.forget();
+    expect(engineReady('claude-code')).toBe(false);
+    pairingStore.set('ABCD-EFGH-JKMN', false);
+    expect(engineReady('claude-code')).toBe(true);
+    pairingStore.forget();
   });
 
   it('forgets a pairing code the bridge turned down', () => {

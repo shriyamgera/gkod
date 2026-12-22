@@ -14,12 +14,12 @@ type Props = {
   onSupports: () => void;
 };
 
-/** The print status box, with the progress of "Fix it for me", the key it needs and anything that went wrong. */
+/** The print status box, with the progress of "Fix it for me", what its engine needs first and anything that went wrong. */
 export function PrintStatus({ report, busy, fix, onFix, supportsChosen, onSupports }: Props) {
   const area = useRef<HTMLDivElement>(null);
   const { stage, note, failure, keyAsk } = fix;
 
-  // The Stop button, the key panel and the problem box all go away when used, so focus goes back to the box.
+  // The Stop button, the engine's panel and the problem box all go away when used, so focus goes back to the box.
   function backToBox() {
     const box = area.current;
     (box?.querySelector<HTMLElement>('.status-actions button') ?? box?.querySelector<HTMLElement>('.status-head h2'))?.focus();
@@ -66,7 +66,6 @@ export function PrintStatus({ report, busy, fix, onFix, supportsChosen, onSuppor
         <CredentialPanel
           engine={keyAsk.engine}
           className="key-inline fix-key"
-          keyTitle="Fix it for me uses your own free Gemini key"
           message={keyAsk.message}
           onSet={() => {
             backToBox();
@@ -84,7 +83,7 @@ export function PrintStatus({ report, busy, fix, onFix, supportsChosen, onSuppor
         <div className="make-problem fix-problem" role="alert">
           <h2>
             <WarningIcon />
-            {failure.problem === 'busy' ? `${failure.engineLabel ?? 'Gemini'} is busy` : 'Could not fix the part'}
+            {failure.problem === 'busy' ? `${failure.engineLabel ?? 'The engine'} is busy` : 'Could not fix the part'}
           </h2>
           <p>{failure.message}</p>
           <p className="muted">The part is as it was.</p>

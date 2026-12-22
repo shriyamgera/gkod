@@ -26,13 +26,13 @@ const first = { title: 'Phone stand', request: 'Phone stand, 80 mm wide', code: 
 describe('model store', () => {
   it('creates a part with one version and lists the newest first', () => {
     const { store } = setup();
-    const a = store.create({ ...first, model: 'gemini-3.1-flash-lite' });
+    const a = store.create({ ...first, model: 'gkod-browser' });
     const b = store.create({ ...first, title: 'Hook' });
     expect(a).toEqual({
       id: 'm1',
       title: 'Phone stand',
       request: 'Phone stand, 80 mm wide',
-      versions: [{ v: 1, code: 'width = 80;', label: 'First version', at: 1001, model: 'gemini-3.1-flash-lite' }],
+      versions: [{ v: 1, code: 'width = 80;', label: 'First version', at: 1001, model: 'gkod-browser' }],
       current: 1,
     });
     expect(store.list().map((model) => model.id)).toEqual([b.id, a.id]);
@@ -43,7 +43,7 @@ describe('model store', () => {
   it('adds versions and moves between them with undo, redo and select', () => {
     const { store } = setup();
     const { id } = store.create(first);
-    store.addVersion(id, { code: 'width = 90;', label: 'Make it 10 mm wider', model: 'gemini-3-flash-preview' });
+    store.addVersion(id, { code: 'width = 90;', label: 'Make it 10 mm wider', model: 'claude-sonnet' });
     let model = store.addVersion(id, { code: 'width = 100;', label: 'Wider again' })!;
     expect(model.versions.map((version) => version.v)).toEqual([1, 2, 3]);
     expect(model.current).toBe(3);
@@ -169,7 +169,7 @@ describe('model store', () => {
     const later = '99999999-2222-4333-8444-555555555555';
     const made = store.create({ ...first, model: 'claude-sonnet-5', session });
     expect(made.session).toBe(session);
-    store.addVersion(made.id, { code: 'width = 90;', label: 'Wider', model: 'gemini-3.1-flash-lite' });
+    store.addVersion(made.id, { code: 'width = 90;', label: 'Wider', model: 'gkod-browser' });
     expect(store.get(made.id)?.session).toBe(session);
     store.addVersion(made.id, { code: 'width = 100;', label: 'Wider again', model: 'claude-sonnet-5', session: later });
     expect(store.get(made.id)?.session).toBe(later);

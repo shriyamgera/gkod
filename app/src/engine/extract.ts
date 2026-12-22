@@ -6,6 +6,9 @@ export type Extracted =
   | { ok: true; code: string }
   | { ok: false; problem: 'no-code' | 'too-long' | 'blocked'; message: string; code?: string };
 
+// These two messages are matched word for word by the benchmark's Python copy of this file (ml/bench, checked by
+// tools/test/bench-fixtures.test.ts), so they keep the wording of the first engine. The site never shows them: each
+// engine puts its own message in their place.
 export const NO_CODE_MESSAGE = 'Gemini did not send any OpenSCAD code. Try again, or say it another way.';
 export const TOO_LONG_MESSAGE = 'Gemini sent more code than a part needs, so it was not used. Try again.';
 

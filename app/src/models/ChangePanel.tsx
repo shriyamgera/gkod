@@ -149,9 +149,9 @@ export function ChangePanel({ currentCode, onChanged, onBusy, session }: Props) 
     if (result.problem === 'cancelled') {
       setNote('Stopped. The part is as it was.');
     } else if (needsCredential(result.problem)) {
-      // a key or code that was turned down is not kept, so it is not sent again
+      // a pairing code that was turned down is not kept, so it is not sent again
       forgetTurnedDown(result.problem);
-      const turnedDown = result.problem === 'bad-key' || result.problem === 'bad-pairing';
+      const turnedDown = result.problem === 'bad-pairing';
       askForKey(engine.id, turnedDown ? result.message : undefined);
     } else {
       forgetTurnedDown(result.problem);

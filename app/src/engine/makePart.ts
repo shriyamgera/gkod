@@ -1,6 +1,5 @@
 import { CANCEL_MESSAGE, compile, CRASH_MESSAGE, LOAD_MESSAGE, TIMEOUT_MESSAGE } from '../scad/client';
 import type { CompileResult } from '../scad/types';
-import { MESSAGES } from './gemini';
 import type { Engine, EngineProblem, EngineRequest } from './types';
 
 type Compiled = Extract<CompileResult, { ok: true }>;
@@ -13,9 +12,7 @@ export type MakeResult =
 export const compileFailed = (label: string) =>
   `The code from ${label} would not compile, even after one fix. Try again, or say it another way.`;
 
-export const COMPILE_FAILED = compileFailed('Gemini');
-
-const cancelled: MakeResult = { ok: false, problem: 'cancelled', message: MESSAGES.cancelled };
+const cancelled: MakeResult = { ok: false, problem: 'cancelled', message: 'Stopped.' };
 
 // What the repair request says the code was for.
 function requestText(req: EngineRequest): string {
@@ -43,7 +40,7 @@ type Options = {
   onProgress?: (step: string) => void;
 };
 
-// Only the fields an answer has, so a Gemini result looks exactly as it did before.
+// Only the fields an answer has, so a result without a session or assumptions carries no empty fields.
 const extras = (answer: { session?: string; assumptions?: string }) => ({
   ...(answer.session ? { session: answer.session } : {}),
   ...(answer.assumptions ? { assumptions: answer.assumptions } : {}),

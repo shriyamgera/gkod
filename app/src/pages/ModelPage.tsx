@@ -4,7 +4,7 @@ import { PrintStatus } from '../checks-ui/PrintStatus';
 import { usePrinterReport } from '../checks-ui/printerReport';
 import { useFix } from '../checks-ui/useFix';
 import { fixedNote, fixLabel, fixRequest, viewerMark } from '../checks-ui/wording';
-import { gemini } from '../engine';
+import { ENGINES } from '../engine';
 import { ChangePanel, type Changed } from '../models/ChangePanel';
 import { Changes } from '../models/Changes';
 import { compiledModels } from '../models/compiled';
@@ -26,6 +26,9 @@ import { slice } from '../slicer/client';
 import { useChosenPrinter } from '../slicer/printerChoice';
 import { printers } from '../slicer/printers';
 import { Viewer } from '../viewer/Viewer';
+
+// every engine's models, so a version names the model that made it
+const ALL_MODELS = Object.values(ENGINES).flatMap((engine) => engine.models);
 
 export function ModelPage({ modelId }: { modelId: string }) {
   const model = useSavedModel(modelId);
@@ -216,7 +219,7 @@ function ModelScreen({ model }: { model: SavedModel }) {
           </p>
           <Changes
             model={model}
-            models={gemini.models}
+            models={ALL_MODELS}
             onSelect={(v) => moveTo.current(modelStore.select(id, v), model.current)}
             onUndo={() => step(modelStore.undo)}
             onRedo={() => step(modelStore.redo)}

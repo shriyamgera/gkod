@@ -5,7 +5,7 @@ import { extractCode } from './extract';
 import { SYSTEM_INSTRUCTION, userText } from './prompts';
 import type { Engine, EngineAnswer, EngineRequest, ModelChoice, RunOptions } from './types';
 
-// Our model in the visitor's own browser, on WebGPU: no key, no server, nothing typed leaves the computer. The same
+// Our model in the visitor's own browser, on WebGPU: no server, nothing typed leaves the computer. The same
 // words as every engine (the site's system prompt and request text) in the chat format the model was trained on,
 // decoded greedily as the benchmark did.
 
@@ -27,7 +27,7 @@ export const BROWSER_MODELS: ModelChoice[] = [
 
 export const BROWSER_ENGINE_MESSAGES = {
   notReady: 'Download our model first. It runs in this browser once it is downloaded.',
-  picture: 'Our model reads words only. Take the picture off, or pick Gemini for photos.',
+  picture: 'Our model reads words only. Take the picture off, or make a figurine from it instead.',
   noCode: 'Our model did not send any OpenSCAD code. Try again, or say it another way.',
   tooLong: 'Our model sent more code than a part needs, so it was not used. Try again.',
   cancelled: 'Stopped.',

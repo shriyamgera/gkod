@@ -11,8 +11,6 @@ export type EngineRequest =
   | { kind: 'repair'; code: string; error: string; request: string };
 
 export type EngineProblem =
-  | 'no-key'
-  | 'bad-key'
   // Claude Code: no pairing code yet, a code the bridge turned down, or no bridge answering on this Mac
   | 'no-pairing'
   | 'bad-pairing'
@@ -39,7 +37,7 @@ export type EngineAnswer =
 
 export type ModelChoice = { id: string; label: string; note?: string };
 
-export type EngineId = 'gemini' | 'claude-code' | 'gkod' | 'browser';
+export type EngineId = 'browser' | 'claude-code' | 'gkod';
 
 // session: continue this Claude Code session; onProgress: plain steps while the engine works
 export type RunOptions = { model?: string; signal?: AbortSignal; session?: string; onProgress?: (step: string) => void };

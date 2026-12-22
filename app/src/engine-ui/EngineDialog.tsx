@@ -17,7 +17,6 @@ import {
   useModelStatus,
 } from '../engine';
 import { BrowserModelPanel } from './BrowserModelPanel';
-import { KeyPanel } from './KeyPanel';
 import { PairingPanel } from './PairingPanel';
 import { bridgeProblem } from './rules';
 import './engine-ui.css';
@@ -118,7 +117,6 @@ function EngineChoice({ dialog }: { dialog: RefObject<HTMLDialogElement | null> 
   // while it is the engine in use)
   const shown = ENGINE_CHOICES.filter(
     (choice) =>
-      choice.id === 'gemini' ||
       choice.id === engine ||
       (choice.id === 'claude-code' && bridge.status === 'found') ||
       (choice.id === 'gkod' && model.status === 'found') ||
@@ -156,9 +154,7 @@ function EngineChoice({ dialog }: { dialog: RefObject<HTMLDialogElement | null> 
               />
               <label htmlFor={`${id}-${choice.id}`}>{choice.label}</label>
               <p id={`${id}-${choice.id}-note`} className="muted model-note">
-                {choice.id === 'gemini'
-                  ? 'Your own free key, sent only to Google.'
-                  : choice.id === 'claude-code'
+                {choice.id === 'claude-code'
                     ? 'Your own Claude Code, through the GKod bridge running on this Mac.'
                     : choice.id === 'browser'
                       ? 'Our own fine-tuned model, on this computer’s graphics chip. Words only, no photos.'
@@ -173,10 +169,8 @@ function EngineChoice({ dialog }: { dialog: RefObject<HTMLDialogElement | null> 
         <PairingPanel title="Pair with the bridge on this Mac" titleAs="h3" />
       ) : engine === 'gkod' ? (
         <ModelLine model={model} />
-      ) : engine === 'browser' ? (
-        <BrowserModelPanel />
       ) : (
-        <KeyPanel title="GKod uses your own free Gemini key" titleAs="h3" />
+        <BrowserModelPanel />
       )}
       <ModelMenu engine={engine} />
       <BridgeLook bridge={bridge} />
@@ -315,9 +309,7 @@ function ModelMenu({ engine }: { engine: EngineId }) {
         </div>
       ))}
       <p className="muted model-fallback">
-        {engine === 'gemini'
-          ? 'If the chosen model is busy, the next one on the list is tried.'
-          : engine === 'claude-code'
+        {engine === 'claude-code'
             ? 'Uses your own Claude plan. Answers are checked here like any other.'
             : engine === 'browser'
               ? 'A copy made for the browser. Answers are checked here like any other.'

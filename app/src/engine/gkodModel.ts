@@ -14,7 +14,7 @@ export const GKOD_MESSAGES = {
   noServer: 'Our model is not running on this computer. Start the API and ml/scripts/serve-model.sh (see the README).',
   busy: 'Our model is busy with another part. Try again in a moment.',
   timeout: 'Our model took too long to answer. Try again.',
-  picture: 'Our model reads words only. Take the picture off, or pick Gemini for photos.',
+  picture: 'Our model reads words only. Take the picture off, or make a figurine from it instead.',
   noCode: 'Our model did not send any OpenSCAD code. Try again, or say it another way.',
   tooLong: 'Our model sent more code than a part needs, so it was not used. Try again.',
   cancelled: 'Stopped.',

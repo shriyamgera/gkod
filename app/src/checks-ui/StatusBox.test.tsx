@@ -92,18 +92,18 @@ describe('StatusBox', () => {
     const html = box({ report: report(sag), canFix: false });
     expect(button(html, 'Fix it for me')).toContain('aria-disabled="true"');
     expect(button(html, 'Fix it for me')).toMatch(/aria-describedby="[^"]+"/);
-    expect(visible(html)).toContain('Fix it for me needs your Gemini key.');
+    expect(visible(html)).toContain('Fix it for me cannot be used here.');
     expect(box({ report: report(sag), canFix: false, noFixReason: 'Examples stay as they are.' })).toContain(
       'Examples stay as they are.',
     );
-    expect(box({ report: report(sag), onFix: undefined })).toContain('Fix it for me needs your Gemini key.');
+    expect(box({ report: report(sag), onFix: undefined })).toContain('Fix it for me cannot be used here.');
   });
 
   it('turns the buttons off while a fix is running or the shape is checked again', () => {
     const fixing = box({ report: report(sag), fixing: true });
     expect(button(fixing, 'Fixing')).toContain('aria-disabled="true"');
     expect(button(fixing, 'Print with supports instead')).toContain('aria-disabled="true"');
-    expect(fixing).not.toContain('needs your Gemini key');
+    expect(fixing).not.toContain('cannot be used here');
 
     const busy = box({ report: report(sag), busy: true });
     expect(button(busy, 'Fix it for me')).toContain('aria-disabled="true"');

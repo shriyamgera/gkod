@@ -154,9 +154,9 @@ export function StartPage() {
     if (result.problem === 'cancelled') {
       setNote('Stopped.');
     } else if (needsCredential(result.problem)) {
-      // a key or code that was turned down is not kept, so it is not sent again
+      // a pairing code that was turned down is not kept, so it is not sent again
       forgetTurnedDown(result.problem);
-      const turnedDown = result.problem === 'bad-key' || result.problem === 'bad-pairing';
+      const turnedDown = result.problem === 'bad-pairing';
       askForKey(engine.id, turnedDown ? result.message : undefined);
     } else {
       forgetTurnedDown(result.problem);
@@ -280,7 +280,7 @@ export function StartPage() {
 
       <section className="start-examples" aria-labelledby="examples">
         <h2 id="examples" tabIndex={-1}>
-          Or open an example <span className="muted">(no key needed)</span>
+          Or open an example
         </h2>
         <ul className="example-list">
           {examples.map((example) => (
@@ -301,7 +301,7 @@ export function StartPage() {
 
       <section className="start-examples" aria-labelledby="model-examples">
         <h2 id="model-examples" tabIndex={-1}>
-          Made by our own model <span className="muted">(saved answers, no key needed)</span>
+          Made by our own model <span className="muted">(saved answers)</span>
         </h2>
         <p className="start-examples-note muted">
           GKod's fine-tuned model, a 1.5B code model we trained on parts our own generator made, wrote these from the

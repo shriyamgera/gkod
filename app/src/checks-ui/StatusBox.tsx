@@ -79,7 +79,7 @@ function ReportBox({
   onSupports,
   fixing = false,
   canFix,
-  noFixReason = 'Fix it for me needs your Gemini key.',
+  noFixReason = 'Fix it for me cannot be used here.',
   noFix = false,
   heading,
 }: BoxProps) {

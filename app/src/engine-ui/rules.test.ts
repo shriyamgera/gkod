@@ -3,15 +3,11 @@ import {
   bridgeProblem,
   chips,
   isSubmitKey,
-  keyHint,
-  keyProblem,
   otherModel,
-  NOT_REMEMBERED,
   NOT_REMEMBERED_CODE,
   pairingProblem,
   pairingRememberMessage,
   PHOTO_ONLY_REQUEST,
-  rememberMessage,
   requestText,
   titleFromRequest,
 } from './rules';
@@ -80,39 +76,6 @@ describe('titleFromRequest', () => {
   });
 });
 
-describe('keyHint', () => {
-  it('shows only the last four characters', () => {
-    const key = 'AQ.Ab8RN6LtestOnlyNotARealKeyxab12';
-    const hint = keyHint(key);
-    expect(hint).toBe('Key set (ends in ab12)');
-    expect(hint).not.toContain(key.slice(0, 5));
-  });
-
-  it('shows none of a short key', () => {
-    expect(keyHint('short-key-123')).toBe('Key set');
-  });
-
-  it('says when no key is set', () => {
-    expect(keyHint(null)).toBe('No key set');
-    expect(keyHint('')).toBe('No key set');
-  });
-});
-
-describe('keyProblem', () => {
-  it('accepts a pasted key with outer spaces', () => {
-    expect(keyProblem('  AQ.Ab8RN6LtestOnlyNotARealKey  ')).toBeNull();
-  });
-
-  it('asks for a key when the field is empty', () => {
-    expect(keyProblem('   ')).toBe('Paste your key first.');
-  });
-
-  it('refuses spaces inside and keys that are too short', () => {
-    expect(keyProblem('AQ.Ab8RN6L testOnlyNotARealKey')).toMatch(/no spaces/);
-    expect(keyProblem('AQ.short')).toMatch(/too short/);
-  });
-});
-
 describe('otherModel', () => {
   const models = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
 
@@ -123,23 +86,6 @@ describe('otherModel', () => {
 
   it('has nothing to suggest when there is one model', () => {
     expect(otherModel([{ id: 'a' }], 'a')).toBeUndefined();
-  });
-});
-
-describe('rememberMessage', () => {
-  it('says what happened to a new key', () => {
-    expect(rememberMessage('new-key', true, true)).toBe('Key set and remembered on this device');
-    expect(rememberMessage('new-key', false, false)).toBe('Key set for this tab');
-  });
-
-  it('says when the browser would not store the key', () => {
-    expect(rememberMessage('new-key', true, false)).toBe(`Key set. ${NOT_REMEMBERED}`);
-    expect(rememberMessage('box', true, false)).toBe(NOT_REMEMBERED);
-  });
-
-  it('says what a click on the box did', () => {
-    expect(rememberMessage('box', true, true)).toBe('Key remembered on this device');
-    expect(rememberMessage('box', false, false)).toBe('Key kept for this tab only');
   });
 });
 

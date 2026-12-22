@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CANCEL_MESSAGE, LOAD_MESSAGE, TIMEOUT_MESSAGE, type compile } from '../scad/client';
 import type { CompileResult } from '../scad/types';
-import { COMPILE_FAILED, compileFailed, makePart } from './makePart';
+import { compileFailed, makePart } from './makePart';
 import type { Engine, EngineAnswer, EngineRequest } from './types';
 
 const good = '// Width (mm)\nwidth = 40; // [20:1:80]\ncube([width, 20, 5]);\n';
@@ -13,8 +13,8 @@ const failed = (error: string): CompileResult => ({ ok: false, error, log: [], m
 function fakeEngine(answers: EngineAnswer[]) {
   const requests: { req: EngineRequest; model?: string }[] = [];
   const engine: Engine = {
-    id: 'gemini',
-    label: 'Gemini',
+    id: 'claude-code',
+    label: 'Claude Code',
     models: [],
     run: vi.fn(async (req: EngineRequest, opts?: { model?: string }) => {
       requests.push({ req, model: opts?.model });
@@ -38,30 +38,30 @@ function fakeCompile(results: CompileResult[]) {
 }
 
 const create: EngineRequest = { kind: 'create', prompt: 'A box' };
-const code = (text: string, model = 'gemini-3.1-flash-lite'): EngineAnswer => ({ ok: true, code: text, model, ms: 10 });
+const code = (text: string, model = 'sonnet'): EngineAnswer => ({ ok: true, code: text, model, ms: 10 });
 
 describe('makePart', () => {
   it('returns the first code that compiles', async () => {
     const { engine, requests } = fakeEngine([code(good)]);
     const { compileFn, sources } = fakeCompile([passed]);
     const result = await makePart(engine, create, { compileFn });
-    expect(result).toMatchObject({ ok: true, code: good, model: 'gemini-3.1-flash-lite', attempts: 1 });
+    expect(result).toMatchObject({ ok: true, code: good, model: 'sonnet', attempts: 1 });
     expect(result.ok && result.result).toBe(passed);
     expect(requests).toHaveLength(1);
     expect(sources).toEqual([good]);
   });
 
   it('sends one repair with the compile error, then uses the fixed code', async () => {
-    const { engine, requests } = fakeEngine([code(broken, 'gemini-3-flash-preview'), code(good, 'gemini-3-flash-preview')]);
+    const { engine, requests } = fakeEngine([code(broken, 'opus'), code(good, 'opus')]);
     const { compileFn, sources } = fakeCompile([failed('Line 1: Unknown variable "width"'), passed]);
-    const result = await makePart(engine, create, { compileFn, model: 'gemini-3.8-flash' });
-    expect(result).toMatchObject({ ok: true, code: good, attempts: 2, model: 'gemini-3-flash-preview' });
+    const result = await makePart(engine, create, { compileFn, model: 'opus-busy' });
+    expect(result).toMatchObject({ ok: true, code: good, attempts: 2, model: 'opus' });
     expect(sources).toEqual([broken, good]);
-    expect(requests[0]).toEqual({ req: create, model: 'gemini-3.8-flash' });
+    expect(requests[0]).toEqual({ req: create, model: 'opus-busy' });
     // the repair goes to the model that answered, not the busy first choice
     expect(requests[1]).toEqual({
       req: { kind: 'repair', code: broken, error: 'Line 1: Unknown variable "width"', request: 'A box' },
-      model: 'gemini-3-flash-preview',
+      model: 'opus',
     });
   });
 
@@ -73,7 +73,7 @@ describe('makePart', () => {
     expect(result).toEqual({
       ok: false,
       problem: 'compile',
-      message: COMPILE_FAILED,
+      message: compileFailed('Claude Code'),
       code: `${broken}// still\n`,
       compileError: 'second error',
     });

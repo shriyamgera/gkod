@@ -41,7 +41,7 @@ export function BrowserModelPanel({ title = 'Download our model once', titleAs: 
   if (state.status === 'off' || state.status === 'unsupported') {
     return (
       <div className="key-panel browser-panel">
-        <p className="key-message">Our model runs in browsers with WebGPU (recent Chrome, Edge and Safari). This browser has none, so pick Gemini.</p>
+        <p className="key-message">Our model runs in browsers with WebGPU (recent Chrome, Edge and Safari). This browser has none, so open GKod in one of those. The examples work in any browser.</p>
       </div>
     );
   }

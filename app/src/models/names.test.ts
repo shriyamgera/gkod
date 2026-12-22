@@ -39,11 +39,11 @@ describe('downloadName', () => {
 });
 
 describe('modelName', () => {
-  const models = [{ id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' }];
+  const models = [{ id: 'gkod-browser', label: 'GKod 1.5B (browser copy)' }];
 
   it('names a model on the menu, and shows the id of one that is not', () => {
-    expect(modelName('gemini-3.1-flash-lite', models)).toBe('Gemini 3.1 Flash Lite');
-    expect(modelName('gemini-9', models)).toBe('gemini-9');
+    expect(modelName('gkod-browser', models)).toBe('GKod 1.5B (browser copy)');
+    expect(modelName('gkod-9', models)).toBe('gkod-9');
     expect(modelName(undefined, models)).toBe('');
   });
 

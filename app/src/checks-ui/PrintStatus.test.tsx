@@ -67,17 +67,17 @@ describe('PrintStatus', () => {
     expect(text(render({ note }))).toContain(note);
   });
 
-  it('asks for the key in place when there is none', () => {
-    const html = render({ keyAsk: { engine: 'gemini' } });
-    expect(html).toContain('aria-label="Gemini key"');
-    expect(text(html)).toContain('Fix it for me uses your own free Gemini key');
+  it('shows our model’s panel in place when it is the engine and not ready', () => {
+    const html = render({ keyAsk: { engine: 'browser' } });
+    expect(html).toContain('aria-label="Our model"');
+    expect(text(html)).not.toMatch(/Gemini|key/);
   });
 
   it('asks for the pairing code instead when Claude Code is the engine', () => {
     const html = render({ keyAsk: { engine: 'claude-code' } });
     expect(html).toContain('aria-label="Pairing code"');
     expect(text(html)).toContain('Pair with the bridge on this Mac');
-    expect(html).not.toContain('Gemini key');
+    expect(html).not.toContain('aria-label="Our model"');
   });
 
   it('names the engine that was busy', () => {
@@ -86,8 +86,8 @@ describe('PrintStatus', () => {
   });
 
   it('names a failure, says the part is unchanged and offers to try again', () => {
-    const html = render({ failure: { problem: 'busy', message: 'Gemini is busy right now.' } });
+    const html = render({ failure: { problem: 'busy', message: 'Our model is busy with another part.' } });
     expect(html).toContain('role="alert"');
-    expect(text(html)).toContain('Gemini is busy Gemini is busy right now. The part is as it was. Try again');
+    expect(text(html)).toContain('The engine is busy Our model is busy with another part. The part is as it was. Try again');
   });
 });
