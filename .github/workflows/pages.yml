@@ -55,7 +55,11 @@ jobs:
         run: npm run fetch:kiri
 
       - run: npm test
+      # The two browser copies on Hugging Face: our fine-tuned model, and the untrained base for the compare screen.
       - run: npm run build
+        env:
+          VITE_GKOD_BROWSER_MODEL: https://huggingface.co/shriyamgera/gkod-1.5b-browser-int8/resolve/main/
+          VITE_GKOD_BASE_MODEL: https://huggingface.co/shriyamgera/qwen2.5-coder-1.5b-instruct-browser-int8/resolve/main/
 
       - name: Check the OpenSCAD files are in the site
         run: test -s app/dist/openscad/openscad.js && test -s app/dist/openscad/openscad.wasm
