@@ -1,6 +1,6 @@
 # GKod bridge for Claude Code
 
-A small local service that lets the GKod site hand a request to Claude Code on the owner's own Mac. The site sends the request to the bridge; the bridge runs `claude` headless with GKod's MCP tools, streams its progress back, and returns the OpenSCAD code. The site then compiles the code, runs the print checks and makes a version, exactly as it does for Gemini, so nothing from Claude Code is trusted without being checked.
+A small local service that lets the GKod site hand a request to Claude Code on the owner's own Mac. The site sends the request to the bridge; the bridge runs `claude` headless with GKod's MCP tools, streams its progress back, and returns the OpenSCAD code. The site then compiles the code, runs the print checks and makes a version, exactly as it does for any engine, so nothing from Claude Code is trusted without being checked.
 
 It is a Python 3.12 package (`gkod_bridge`, FastAPI and uvicorn). It runs natively, not in Docker, because it starts the owner's own `claude` command with the owner's own login.
 

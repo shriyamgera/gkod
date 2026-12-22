@@ -4,20 +4,22 @@ Describe a part in words, a sketch or a photo. GKod writes it as editable code, 
 
 The name is a short form of G-code, the file a 3D printer runs.
 
-![A saved answer of GKod's own model opens with no key, two sizes change by slider, the print checks pass, and the part is sliced for a Kobra 2 Neo](docs/demo.gif)
+![A saved answer of GKod's own model opens with no download, two sizes change by slider, the print checks pass, and the part is sliced for a Kobra 2 Neo](docs/demo.gif)
 
-The built site, recorded by `npm run demo:video` at its real speed ([MP4](docs/demo.mp4)): a battery organizer our own model wrote opens with no key, the socket columns and rows change by slider and recompile in the browser, the print checks pass, and it is sliced for the printer.
+The built site, recorded by `npm run demo:video` at its real speed ([MP4](docs/demo.mp4)): a battery organizer our own model wrote opens with no download, the socket columns and rows change by slider and recompile in the browser, the print checks pass, and it is sliced for the printer.
 
 ## Status
 
 Updated 8 December 2026. The 12 build days are done, and the final test has been run once, so the model numbers below are final.
 
-**Our own fine-tuned model is working.** On 400 test requests scored once at the end, it makes exactly the right part 27.3% of the time (the untrained model: 13.0%) and a part ready to print 86.8% of the time (untrained: 31.8%). On 200 real requests from Thingiverse, 64% of its answers are ready to print (untrained: 17%), but none is exactly the part asked for. The numbers and the method are under [The fine-tuned model](#the-fine-tuned-model). You can open 13 of its saved answers on the live site under "Made by our own model", with no key and no server.
+**Our own fine-tuned model is working.** On 400 test requests scored once at the end, it makes exactly the right part 27.3% of the time (the untrained model: 13.0%) and a part ready to print 86.8% of the time (untrained: 31.8%). On 200 real requests from Thingiverse, 64% of its answers are ready to print (untrained: 17%), but none is exactly the part asked for. The numbers and the method are under [The fine-tuned model](#the-fine-tuned-model). You can open 13 of its saved answers on the live site under "Made by our own model", with no download and no server.
 
 What works today:
 
-- **Make a part from words.** Type a request, such as "Phone stand, 80 mm wide", and Gemini writes it as OpenSCAD code with named sizes. If the code does not compile, the compiler's error goes back once for a fix.
-- **Photo or sketch.** Add a picture to the request. It is shrunk in the browser before it is sent.
+- **Make a part from words.** Type a request, such as "Phone stand, 80 mm wide", and our own fine-tuned model writes it as OpenSCAD code with named sizes. If the code does not compile, the compiler's error goes back once for a fix.
+- **Our model runs in your browser.** The default engine, "GKod model (in this browser)", is an 8-bit copy of the fine-tuned model that runs on WebGPU (recent Chrome, Edge or Safari). It downloads once, about 1.9 GB, when you make your first part, and the browser keeps it for the next visit. Nothing you type leaves the computer. It reads words only.
+- **Engine picker on the start screen.** Above the prompt, under "A part / A figurine". A visitor sees one line, as there is one engine; on the owner's Mac the engines found there are offered beside it as a choice.
+- **Photo or sketch.** Claude Code on the owner's Mac reads a picture added to the request; it is shrunk in the browser before it is sent. Our own model reads words only, so it asks for the picture to be taken off (a picture of a character can go to the Figurine screen instead).
 - **Change it by typing.** "Make it 10 mm wider" sends the current code back and makes a new version. Every version is listed, with the model that wrote it. Undo and Redo (or Ctrl+Z and Shift+Ctrl+Z) move between them.
 - **Sizes.** A slider and a number box for each named size. The part recompiles as you change them.
 - **On your device.** The code compiles in a Web Worker (10 second limit) and is shown in a 3D viewer that works with the mouse or the keyboard. The STL file can be downloaded.
@@ -28,7 +30,7 @@ What works today:
   - nothing underneath leans more than 45 degrees from vertical over an area that would sag. An area counts only if it is at least 20 mm² and reaches more than 5 mm from a wall that holds it up, so small holes and short bridges pass. A wall that hangs from another overhang only holds with what is left of that overhang's 5 mm, so steps that each reach out a little cannot add up to a flat overhang. An area with nothing holding it up, such as the bottom of a piece floating in the air, fails at any size.
 
   The box beside the part says "Ready to print" or names what to fix, the viewer marks where it would sag, and "What we checked" lists every check with a word and an icon. The details are in [checks/](checks/).
-- **Fix it for me.** Sends our own instruction for each failed check (never model text) to Gemini as a change of the code on screen. The result is a new version, checked again; if it still fails, the page says so and keeps both versions. On a built-in example, the fix becomes a new part of your own. "Print with supports instead" is remembered on that version and is the same choice as "Print with supports" in the Print panel: the part is then sliced with supports, and the viewer keeps marking where they go.
+- **Fix it for me.** Sends our own instruction for each failed check (never model text) to the chosen engine as a change of the code on screen. The result is a new version, checked again; if it still fails, the page says so and keeps both versions. On a built-in example, the fix becomes a new part of your own. "Print with supports instead" is remembered on that version and is the same choice as "Print with supports" in the Print panel: the part is then sliced with supports, and the viewer keeps marking where they go.
 - **Slice for your printer, in the browser.** The Print panel under the status box slices the part with the [Kiri:Moto](https://github.com/GridSpace/grid-apps) engine in a Web Worker (2 minute limit, with Stop) and offers the G-code file. Nothing is sent to a server.
   - Printers: Anycubic Kobra 2 Neo (the default), Anycubic Kobra 2, Creality Ender-3 V2, Creality Ender-3 S1 Plus, and "Other printer, 220 x 220 mm, Marlin". Bed sizes come from the makers' own firmware source. Start and end code come from Anycubic Slicer Next or Cura for that printer. Bambu Lab and Prusa printers are not offered: their makers' start code moves outside the bed or saves settings, which the safety check refuses.
   - Settings come from our code only, never from a model: PLA at 205 °C nozzle and 60 °C bed, Normal (0.2 mm layers) or Fine (0.12 mm), infill 10, 15, 20 or 30 %, supports on or off.
@@ -36,14 +38,14 @@ What works today:
   - **Every G-code file is checked before it can be downloaded:** every move inside the bed and above zero height, homing before the first move, no move across the bed or filament pushed before the position is known again after homing, temperatures inside the PLA ranges (heater lines may only use S, R and T0, so no presets or automatic temperature), only commands on an allow-list (nothing that saves settings or changes firmware), the extruder mode stated before the first extrusion, filament that matches the total the slicer states, and the part fan at half speed or more by layer 3. Lines are read the way Marlin reads them from an SD card: a lone carriage return ends a line, and control characters, non-ASCII text before a comment, numbers with exponents and lines over 95 characters fail. A file that fails is not offered.
   - No skirt is drawn (as in Anycubic's own Kobra 2 Neo profile), and the print checks measure a part against the space the slicer can use: the bed, less the room above the part for the nozzle to lift at the end. So a part that "fits your printer" is never refused by the slicer.
   - **Not yet proven by a real print.** The first real print, a 20 mm test cube on the owner's Kobra 2 Neo, is still to be measured.
-- **No key needed for the examples.** Four built-in parts (phone stand, wall hook, cable clip and a 20 mm test cube) open without a key.
+- **Nothing to download for the examples.** Four built-in parts (phone stand, wall hook, cable clip and a 20 mm test cube) open at once, in any browser.
 - **Tests, type checks and a build** run on every push, with a deploy to GitHub Pages from `main`. CI and the deploy also slice the examples, a cube, and a bar and a column as large as the print checks allow for every printer in the picker and check each file, and one Playwright test opens the test cube on the built site, slices it for the Kobra 2 Neo, downloads the file and checks it.
 
 - **Claude Code on the owner's Mac.** A second engine, "Claude Code (on this Mac)", hands the request to Claude Code through a small local bridge. It only works on a computer where the bridge runs; see [below](#claude-code-engine-on-your-own-mac).
 - **Our own model on the owner's Mac.** A third engine, "GKod model (on this Mac)", sends the request to the fine-tuned 1.5B model through the GKod API's `/make` (words only, no photos). It only works where the API and the model server run; see [api/README.md](api/README.md#our-model-make). Small typed changes ("make it 10 mm wider") are answered in under a second by a [classic model](ml/README.md#the-classic-ml-model-mltree-built-3-dec) with no language model in it, when it is sure of them.
 - **Figurines from a picture, on the owner's Mac.** The Figurine screen turns a picture into a figurine with a stand, checks it and slices it. The 3D shape comes from an open image-to-3D model on the owner's Mac; see [Figurine mode](#figurine-mode).
 
-The Gemini engine uses **your own free Gemini key**. It stays in your browser: in memory by default, or on your device only if you tick "Remember on this device". It is sent only to Google, in a request header. Parts you make are kept in the browser tab that made them. Gemini's output is shown to you only; it is never used to train the GKod model.
+Our model in the browser runs on your own computer, so your request stays there. Parts you make are kept in the browser tab that made them. Earlier versions offered Gemini with the visitor's own key; it did not work well enough and is gone. A key an earlier version saved in your browser is taken out on your next visit.
 
 Not built yet: the slicer has no layer preview. The print checks do not yet look at wall thickness or compare the sizes with your words, and the size check measures the part as it is placed, without trying to turn it on the bed.
 
@@ -121,9 +123,9 @@ It loads the generator's `parts.jsonl` files (refusing any row that does not nam
 
 ## Claude Code engine (on your own Mac)
 
-GKod can also hand a request to **Claude Code** on your own Mac, so you type a prompt on the site exactly as with Gemini and a Claude Code session there writes the part. The bridge in [bridge/](bridge/README.md) runs `claude` headless with only GKod's MCP tools: it compiles the part, runs the print checks, looks at the picture and fixes what is wrong (at most 4 rounds), then sends the code back. The site then compiles it, checks it and makes a version, exactly as for Gemini, so the answer is never trusted blindly. A typed change to a part Claude Code made continues the same Claude Code session.
+GKod can also hand a request to **Claude Code** on your own Mac, so you type a prompt on the site exactly as with our own model and a Claude Code session there writes the part. The bridge in [bridge/](bridge/README.md) runs `claude` headless with only GKod's MCP tools: it compiles the part, runs the print checks, looks at the picture and fixes what is wrong (at most 4 rounds), then sends the code back. The site then compiles it, checks it and makes a version, exactly as for any engine, so the answer is never trusted blindly. A typed change to a part Claude Code made continues the same Claude Code session.
 
-It only works on the computer where the bridge runs, with your own Claude Code login and plan. For visitors without the bridge the site works as before, with Gemini.
+It only works on the computer where the bridge runs, with your own Claude Code login and plan. For visitors without the bridge the site works as before, with our model in the browser.
 
 Start it (needs Claude Code installed and logged in, and the MCP server set up as in [mcp/README.md](mcp/README.md)):
 
@@ -133,7 +135,7 @@ bridge/.venv/bin/python -m pip install -r bridge/requirements.txt -e bridge
 bridge/.venv/bin/python -m gkod_bridge
 ```
 
-It prints a **pairing code**. In GKod, open **Engine**, choose **Claude Code (on this Mac)** and type the code; it is kept in memory unless you tick "Keep it until I close this tab", and "Forget code" removes it. The code is never saved on the device (see Privacy). On a page served from this computer (`npm run dev` or a preview), the Engine dialog finds the bridge on its own. On the public site, open it once as `https://shriyamgera.github.io/gkod/?bridge` and press "Look for Claude Code on this Mac" at the end of the Engine dialog. Visitors never see that button (without the bridge the option is simply not there), and Chrome asks before a public page may reach apps on your computer, so the site never looks on its own until the bridge has been found once in that browser. A job takes a minute or two, and the status line shows each step: writing, compiling, checking, looking at the picture, fixing.
+It prints a **pairing code**. In GKod, choose **Claude Code (on this Mac)** in the engine picker on the start screen, above the prompt, then press Make and type the code; it is kept in memory unless you tick "Keep it until I close this tab", and "Forget code" removes it. The code is never saved on the device (see Privacy). On a page served from this computer (`npm run dev` or a preview), the start screen finds the bridge on its own. On the public site, open it once as `https://shriyamgera.github.io/gkod/?bridge` and press "Look for Claude Code on this Mac" under the engine picker. Visitors never see that button (without the bridge the option is simply not there), and Chrome asks before a public page may reach apps on your computer, so the site never looks on its own until the bridge has been found once in that browser. A job takes a minute or two, and the status line shows each step: writing, compiling, checking, looking at the picture, fixing.
 
 **Privacy.** The bridge listens on 127.0.0.1 only, answers only the GKod site and your local dev servers, and needs the pairing code for everything but its health check. The bridge can only check a page's web address (its origin), not which site on it is calling, so **any page** on `https://shriyamgera.github.io` (every GitHub Pages site of this account) or on `localhost:5173` / `localhost:4173` (any Vite project on those ports) counts as GKod. The pairing code is the real lock, which is why the site keeps it only in memory or in the open tab, never in storage those other pages could read. Each job runs in its own temp folder outside the repository, with no shell, file or web tools, and with none of your Claude Code settings, memory or project instructions loaded. Your request, code and picture go only to your own Claude Code.
 
@@ -150,13 +152,13 @@ GKod returns **OpenSCAD code with named sizes**. Saying "make it 10 mm wider" ch
 ```mermaid
 flowchart LR
   you["Your request:<br>words, a sketch or a photo"] --> engine{"Engine"}
-  engine -->|"your own key"| gemini["Gemini"]
+  engine -->|"default"| inbrowser["Our fine-tuned model<br>in your browser (WebGPU)"]
   engine -->|"owner's Mac"| api["GKod API (FastAPI)"]
   engine -->|"owner's Mac"| bridge["Claude Code bridge"]
   api --> lora["Our fine-tuned model<br>Qwen2.5-Coder-1.5B + LoRA (MLX)"]
   api --> edits["Classic model for small edits<br>(scikit-learn)"]
   api --- db[("PostgreSQL + pgvector<br>parts library")]
-  gemini --> code["OpenSCAD code<br>with named sizes"]
+  inbrowser --> code["OpenSCAD code<br>with named sizes"]
   lora --> code
   edits --> code
   bridge --> code
@@ -177,8 +179,8 @@ flowchart LR
 ```
 
 1. **You describe the part.** Words, a sketch or a photo.
-2. **A model writes OpenSCAD with named sizes.** You choose the engine:
-   - **Your own Gemini key**: kept in your browser, never stored on a server. Photos and sketches go here.
+2. **A model writes OpenSCAD with named sizes.** The engine is picked on the start screen:
+   - **GKod model in this browser** (the default): our fine-tuned model on WebGPU, downloaded once. Words only.
    - **GKod model** (on the owner's Mac): our small open model, fine-tuned for this job on a laptop, behind the GKod API.
    - **Claude Code** (on the owner's Mac): through a local bridge, with only GKod's tools.
 3. **The code compiles in your browser** and appears in a 3D viewer. You change it by typing, or with sliders.
@@ -244,7 +246,7 @@ flowchart LR
   - Drawing step by step does not help: a run that writes the outline, then the body, then the whole part is level with run 1 (14 against 13 of 50 dev-curve requests).
   - More part families do not help unseen ones: small models trained on 4, 7 and 11 families made 8, 6 and 6 good parts out of 240 requests for 4 hidden families (no real difference), while run 1, which trained on those families, makes 138. A new family helps only its own requests.
   - A bigger base model does not help new parts. Run 9 is run 1's exact recipe and training rows on [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) (an 8-bit copy, to fit in 16 GB of memory). The pass mark, written before training, was more right parts than run 1 on the 1,600 practice requests by a real margin; it made 379 against 392 (p = 0.31). It is better than run 1 at edits (317 against 294, p = 0.015), nearly all of it scalings, where every size is multiplied (37 of 50 against 14), but not as good as run 7. So the 1.5B model stays: as good on new parts, and faster.
-  - A picture of the part does not help either. Given a plain picture of the exact right part next to the words, Gemini 3.1 Flash Lite made the same right parts out of 50 as from the words alone, and a small local model that reads pictures (Qwen3-VL-4B) matched the shape no better (overlap 0.278 against 0.256, p = 0.51). A picture made by an image model can only be worse than that one, so no picture-reading model is trained; on the site a picture stays an input for Gemini.
+  - A picture of the part does not help either. Given a plain picture of the exact right part next to the words, Gemini 3.1 Flash Lite made the same right parts out of 50 as from the words alone, and a small local model that reads pictures (Qwen3-VL-4B) matched the shape no better (overlap 0.278 against 0.256, p = 0.51). A picture made by an image model can only be worse than that one, so no picture-reading model is trained; on the site a picture is read only by Claude Code on the owner's Mac.
 - **What is still weak.** Parts from families no training row has: on test, 7 of 100 are exactly right, all of them washers, which are close to the spacers it trained on; the other five families gave none. And real requests, which name no sizes and ask for parts outside the generator's families: no row makes the exact part.
 
 ## Built on
@@ -252,7 +254,7 @@ flowchart LR
 | Piece | Project | Licence | State |
 |---|---|---|---|
 | Part code | [OpenSCAD](https://openscad.org) compiled to WebAssembly | GPL-2.0-or-later | In use |
-| Engine option | [Gemini API](https://ai.google.dev/gemini-api/docs/interactions-overview), called with the visitor's own key | Google's API terms | In use |
+| Default engine | Our fine-tuned model in the browser: an 8-bit ONNX copy run by [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/) on WebGPU | Apache-2.0 (base model), MIT (ONNX Runtime) | In use |
 | Engine option on the owner's Mac | [Claude Code](https://docs.claude.com/en/docs/claude-code/overview), run headless by the local bridge with the owner's own login | Anthropic's terms | In use (owner only) |
 | Local bridge | [FastAPI](https://fastapi.tiangolo.com) and [uvicorn](https://www.uvicorn.org) | MIT and BSD-3-Clause | In use (owner only) |
 | 3D viewer | [three.js](https://threejs.org) with [react-three-fiber](https://github.com/pmndrs/react-three-fiber) | MIT | In use |
