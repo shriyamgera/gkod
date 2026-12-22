@@ -57,6 +57,12 @@ async function site(env) {
   };
 }
 
+// a goto to the same address with a hash is only a jump within the page, so leave the page first to load it anew
+async function open(page) {
+  await page.goto('about:blank');
+  await page.goto(`http://127.0.0.1:${SITE_PORT}/gkod/#/compare`);
+}
+
 const panel = (page, side) => page.locator(`.compare-${side}`);
 const seconds = (ms) => (ms == null ? 'n/a' : `${(Number(ms) / 1000).toFixed(1)} s`);
 
@@ -110,7 +116,7 @@ try {
 
   // 1. no model addresses: saved answers, compiled and checked here
   let s = await site({ VITE_GKOD_BROWSER_MODEL: '', VITE_GKOD_BASE_MODEL: '' });
-  await page.goto(`http://127.0.0.1:${SITE_PORT}/gkod/#/compare`);
+  await open(page);
   await page.getByText('Saved answers from our test run').waitFor();
   const saved = await waitForBoth(page, 60_000);
   report('saved', saved);
@@ -129,7 +135,7 @@ try {
     s = await site({ VITE_GKOD_BASE_MODEL: `http://127.0.0.1:${BASE_PORT}/`, VITE_GKOD_BROWSER_MODEL: `http://127.0.0.1:${TRAINED_PORT}/` });
 
     // 2. a real comparison, the download included
-    await page.goto(`http://127.0.0.1:${SITE_PORT}/gkod/#/compare`);
+    await open(page);
     await page.getByText(/The first comparison downloads both models/).waitFor({ timeout: 30_000 });
     await page.getByRole('group', { name: 'Or try' }).getByRole('button').first().click();
     const request = await page.getByLabel('Your request').inputValue();
@@ -137,16 +143,16 @@ try {
     const started = Date.now();
     await page.getByRole('button', { name: /^Download 3\.8 GB and compare$/ }).click();
     await page.locator('.compare-base[data-step="downloading"]').waitFor({ timeout: 60_000 });
-    await page.screenshot({ path: join(SHOTS, 'live-downloading.png') });
+    await page.locator('.compare-panels').screenshot({ path: join(SHOTS, 'live-downloading.png') });
     await page.locator('.compare-trained[data-step="writing"]').waitFor({ timeout: 900_000 });
-    await page.screenshot({ path: join(SHOTS, 'live-writing.png') });
+    await page.locator('.compare-panels').screenshot({ path: join(SHOTS, 'live-writing.png') });
     const first = await waitForBoth(page, 900_000);
     console.log(`first comparison (with the download) took ${((Date.now() - started) / 1000).toFixed(1)} s`);
     report('first', first);
     await page.screenshot({ path: join(SHOTS, 'live-done.png'), fullPage: true });
 
     // 3. after a reload, both start from the browser's cache with no new download
-    await page.goto(`http://127.0.0.1:${SITE_PORT}/gkod/#/compare`);
+    await open(page);
     await page.getByText('Both models are in this browser already, so they start in seconds.').waitFor({ timeout: 30_000 });
     await page.getByRole('group', { name: 'Or try' }).getByRole('button').nth(1).click();
     const again = Date.now();
