@@ -1,0 +1,105 @@
+{
+ "base": {
+  "model": "ml/models/qwen-base-onnx-int8",
+  "weights_sha256": "4d422e8a14813383b7cd33f6cf0ebfd160019d5028bdd1cbe2e405e9eb71db85",
+  "runtime": "onnxruntime-web 1.31.1, WebGPU, Chrome 159.0.8154.113, apple metal-3"
+ },
+ "trained": {
+  "model": "ml/models/gkod-run1-s699-onnx-int8",
+  "weights_sha256": "659b269b54fb6b241d46e918e6e6419949747d70431663b0695df18d6b32ad4e",
+  "runtime": "onnxruntime-web 1.31.1, WebGPU, Chrome 158.0.8127.108, apple metal-3"
+ },
+ "decoding": "greedy, up to 1024 new tokens, one prompt at a time",
+ "saved": [
+  {
+   "id": "s106-002015",
+   "split": "practice",
+   "request": "A hook, 5.5mm thick and 29mm wide, with a 37mm reach, a 69mm tall back plate and a 3mm countersunk hole",
+   "base": {
+    "text": "// Hook dimensions (mm)\nhook_width = 29; // [20:1:40]\nhook_height = 69; // [30:1:100]\nhook_reach = 37; // [20:1:100]\nhook_depth = 3; // [1:1:10]\n\n// [Hidden]\n$fn = 64;\n\n// Hook base\nmodule hook_base() {\n  hull() {\n    translate([0, 0, hook_depth]) {\n      cylinder(r=hook_width/2, h=hook_height, center=true);\n    }\n  }\n}\n\n// Hook top\nmodule hook_top() {\n  hull() {\n    translate([0, 0, hook_height]) {\n      cylinder(r=hook_width/2, h=hook_reach, center=true);\n    }\n  }\n}\n\n// Hook\nmodule hook() {\n  hull() {\n    translate([0, 0, hook_depth]) {\n      cylinder(r=hook_width/2, h=hook_height, center=true);\n      translate([0, 0, hook_height - hook_reach]) {\n        cylinder(r=hook_width/2, h=hook_reach, center=true);\n      }\n    }\n  }\n}\n\n// Export the hook\nexport hook();",
+    "tokens": 271,
+    "finish": "stop"
+   },
+   "trained": {
+    "text": "```openscad\n// Hook with a hole\n\n// Width, side to side on the wall (mm)\nwidth = 29; // [21:1:37]\n// Back height, against the wall (mm)\nback_height = 69; // [49:1:89]\n// Depth from the wall to the front of the tip (mm)\nreach = 37; // [26:1:48]\n// Tip height, from the bottom (mm)\ntip_height = 14; // [10:1:18]\n// Thickness of the back, arm and tip (mm)\nthickness = 5.5; // [4:0.5:7]\n// Hole diameter (mm)\nhole_d = 3; // [2:0.5:4]\n\n/* [Hidden] */\n$fn = 48;\ngap = reach - 2 * thickness;\nfillet = gap / 3;\nbevel = thickness / 2;\n\nmodule profile() {\n  polygon([[0, 0], [reach - bevel, 0], [reach, bevel], [reach, tip_height], [reach - thickness, tip_height], [reach - thickness, thickness], [thickness, thickness], [thickness, back_height], [0, back_height]]);\n  translate([thickness, thickness]) difference() {\n    square([fillet, fillet]);\n    translate([fillet, fillet]) circle(d = 2 * fillet);\n  }\n}\n\nmodule hook() {\n  linear_extrude(width) profile();\n}\n\nmodule holes() {\n  translate([0, (max(tip_height, thickness + fillet) + 1 + back_height) / 2, width / 2]) rotate([0, 90, 0]) {\n    translate([0, 0, -1]) cylinder(d = hole_d, h = thickness + 2);\n    translate([0, 0, thickness - hole_d / 2])\n      cylinder(d1 = hole_d, d2 = 2 * hole_d + 1, h = hole_d / 2 + 0.5);\n  }\n}\n\ndifference() {\n  hook();\n  holes();\n}\n```",
+    "tokens": 465,
+    "finish": "stop"
+   }
+  },
+  {
+   "id": "s106-000057",
+   "split": "practice",
+   "request": "Design a dial knob for a 4 mm shaft, with a notched grip, 33 mm in diameter and 19.5 mm tall",
+   "base": {
+    "text": "// Dial knob for a 4 mm shaft\n// Diameter (mm): 33\n// Height (mm): 19.5\n// [Hidden]\n$fn = 64;\n\nmodule dial_knob() {\n  // Base\n  cylinder(r = 16, h = 19.5, center = true, chamfer = 0.5);\n\n  // Notch grip\n  translate([0, 0, 19.5]) {\n    cylinder(r = 12, h = 1, center = true, chamfer = 0.5);\n  }\n\n  // Dial\n  translate([0, 0, 18.5]) {\n    cylinder(r = 16, h = 1, center = true, chamfer = 0.5);\n  }\n}\n\ndial_knob();",
+    "tokens": 180,
+    "finish": "stop"
+   },
+   "trained": {
+    "text": "```openscad\n// Dial knob\n\n// Knob diameter (mm)\ndiameter = 33; // [24:1:42]\n// Knob height (mm)\nheight = 19.5; // [14:0.5:25]\n// Shaft hole diameter (mm)\nshaft_d = 4; // [3:0.5:5]\n// Shaft hole depth (mm)\nshaft_depth = 13; // [9.5:0.5:16.5]\n// Edge chamfer (mm)\nchamfer = 1.5; // [0.5:0.5:2.5]\n// Number of grip notches\ngrip_count = 12; // [10:1:14]\n// Grip notch diameter (mm)\ngrip_d = 2.5; // [2:0.5:3.5]\n\n/* [Hidden] */\n$fn = 48;\n\nmodule knob() {\n  hull() {\n    cylinder(d = diameter, h = height - chamfer);\n    cylinder(d = diameter - 2 * chamfer, h = height);\n  }\n}\n\nmodule shaft() {\n  translate([0, 0, height - shaft_depth]) cylinder(d = shaft_d, h = shaft_depth + 1);\n}\n\nmodule grips() {\n  for (i = [0 : grip_count - 1])\n    rotate([0, 0, i * 360 / grip_count])\n      translate([diameter / 2, 0, -1]) cylinder(d = grip_d, h = height + 2);\n}\n\ndifference() {\n  knob();\n  shaft();\n  grips();\n}\n```",
+    "tokens": 358,
+    "finish": "stop"
+   }
+  },
+  {
+   "id": "s106-001914",
+   "split": "practice",
+   "request": "Print a spacer, 14.5 mm outer diameter and 20.5 mm high, with a 3 mm bore",
+   "base": {
+    "text": "// Spacer (mm)\nspacer_outer_diameter = 14.5; // [12:1:20]\nspacer_height = 20.5; // [18:1:30]\nspacer_bore = 3; // [1:1:5]\n\n// [Hidden]\n$fn = 64;\n\nmodule spacer() {\n  hull() {\n    translate([0, 0, spacer_height / 2]) {\n      cylinder(r = spacer_outer_diameter / 2, h = spacer_height, $fn = 64);\n    }\n    translate([0, 0, -spacer_height / 2]) {\n      cylinder(r = spacer_outer_diameter / 2 - spacer_bore / 2, h = spacer_height, $fn = 64);\n    }\n  }\n}",
+    "tokens": 173,
+    "finish": "stop"
+   },
+   "trained": {
+    "text": "```openscad\n// Spacer\n\n// Outer diameter (mm)\ndiameter = 14.5; // [10.5:0.5:18.5]\n// Height (mm)\nheight = 20.5; // [14.5:0.5:26.5]\n// Hole diameter (mm)\nbore_d = 3; // [2:0.5:4]\n\n/* [Hidden] */\n$fn = 48;\n\nmodule spacer() {\n  cylinder(d = diameter, h = height);\n}\n\nmodule bore() {\n  translate([0, 0, -1]) cylinder(d = bore_d, h = height + 2);\n}\n\ndifference() {\n  spacer();\n  bore();\n}\n```",
+    "tokens": 158,
+    "finish": "stop"
+   }
+  },
+  {
+   "id": "s106-001922",
+   "split": "practice",
+   "request": "A wall shelf, 110mm wide and 61mm deep, with a 50mm tall back, two countersunk holes 70mm apart in the back and two gussets underneath",
+   "base": {
+    "text": "// Wall shelf (mm)\nwidth = 110; // [40:1:160]\ndepth = 61; // [40:1:160]\nheight = 50; // [40:1:160]\nhole_distance = 70; // [40:1:160]\ngusset_height = 10; // [40:1:160]\n\n/* [Hidden] */\n$fn = 64;\n\nmodule wall_shelf() {\n  // Base\n  translate([0, 0, 0]) {\n    hull() {\n      cube([width, depth, height]);\n    }\n  }\n\n  // Back\n  translate([0, 0, height - hole_distance]) {\n    hull() {\n      cube([width, hole_distance, height]);\n    }\n  }\n\n  // Holes\n  translate([0, 0, height - hole_distance - hole_distance / 2]) {\n    translate([hole_distance / 2, 0, 0]) {\n      cylinder(r = 3, h = hole_distance / 2);\n    }\n    translate([-hole_distance / 2, 0, 0]) {\n      cylinder(r = 3, h = hole_distance / 2);\n    }\n  }\n\n  // Gussets\n  translate([0, 0, height - hole_distance - hole_distance / 2 - gusset_height]) {\n    translate([width / 2, 0, 0]) {\n      cylinder(r = 3, h = gusset_height);\n    }\n    translate([-width / 2, 0, 0]) {\n      cylinder(r = 3, h = gusset_height);\n    }\n  }\n}\n\nwall_shelf();",
+    "tokens": 376,
+    "finish": "stop"
+   },
+   "trained": {
+    "text": "```openscad\n// Wall shelf with two holes\n\n// Bracket width (mm)\nwidth = 110; // [77:1:143]\n// Base leg length (mm)\nbase_length = 61; // [43:1:79]\n// Upright leg height (mm)\nheight = 50; // [35:1:65]\n// Material thickness (mm)\nthickness = 4; // [3:0.5:5]\n// Upright hole diameter (mm)\nupright_hole_d = 4; // [3:0.5:5]\n// Distance between upright hole centres (mm)\nupright_hole_spacing = 70; // [49:1:91]\n// Gusset size (mm)\ngusset_size = 28; // [20:1:36]\n// Gusset thickness (mm)\ngusset_thickness = 3; // [2:0.5:4]\n\n/* [Hidden] */\n$fn = 48;\n\nmodule profile() {\n  square([base_length, thickness]);\n  square([thickness, height]);\n}\n\nmodule bracket() {\n  rotate([90, 0, 90]) linear_extrude(width) profile();\n}\n\nmodule upright_holes() {\n  for (x = [width / 2 - upright_hole_spacing / 2, width / 2 + upright_hole_spacing / 2])\n    translate([x, 0, (height + thickness) / 2]) rotate([-90, 0, 0]) {\n      translate([0, 0, -1]) cylinder(d = upright_hole_d, h = thickness + 2);\n      translate([0, 0, thickness - upright_hole_d / 2])\n        cylinder(d1 = upright_hole_d, d2 = 2 * upright_hole_d + 1, h = upright_hole_d / 2 + 0.5);\n    }\n}\n\nmodule gusset() {\n  rotate([90, 0, 90]) linear_extrude(gusset_thickness)\n    polygon([[thickness, thickness], [thickness + gusset_size, thickness], [thickness, thickness + gusset_size]]);\n}\n\nmodule gussets() {\n  for (x = [0, width - gusset_thickness]) translate([x, 0, 0]) gusset();\n}\n\ndifference() {\n  union() {\n    bracket();\n    gussets();\n  }\n  upright_holes();\n}\n```",
+    "tokens": 541,
+    "finish": "stop"
+   }
+  },
+  {
+   "id": "s106-002058",
+   "split": "practice",
+   "request": "Design a cable tray, 106 mm long, 19 mm wide and 17 mm tall, with 1.6 mm walls and five screw holes of 4 mm in a line",
+   "base": {
+    "text": "// Cable tray dimensions (mm)\nlength = 106; // [40:1:160]\nwidth = 19; // [40:1:160]\nheight = 17; // [40:1:160]\nwall_thickness = 1.6; // [1:0.5:2]\nscrew_hole_diameter = 4; // [2:1:10]\n\n// Hidden values\n/* [Hidden] */\n$fn = 64;\n\n// Base\nmodule base() {\n  translate([0, 0, height - wall_thickness])\n    cube([width, length, wall_thickness]);\n}\n\n// Walls\nmodule walls() {\n  translate([0, 0, wall_thickness])\n    cube([width, wall_thickness, height - 2 * wall_thickness]);\n  translate([0, length - wall_thickness, wall_thickness])\n    cube([width, wall_thickness, height - 2 * wall_thickness]);\n  translate([width - wall_thickness, 0, wall_thickness])\n    cube([wall_thickness, length, height - 2 * wall_thickness]);\n  translate([width - wall_thickness, length - wall_thickness, wall_thickness])\n    cube([wall_thickness, length, height - 2 * wall_thickness]);\n}\n\n// Screw holes\nmodule screw_holes() {\n  for (i = [0:4]) {\n    translate([i * screw_hole_diameter, 0, height - wall_thickness - screw_hole_diameter / 2])\n      cylinder(r = screw_hole_diameter / 2, h = wall_thickness);\n  }\n}\n\n// Cable tray\nmodule cable_tray() {\n  base();\n  walls();\n  screw_holes();\n}\n\ncable_tray();",
+    "tokens": 367,
+    "finish": "stop"
+   },
+   "trained": {
+    "text": "```openscad\n// Cable tray with five holes\n\n// Outer width (mm)\nwidth = 19; // [14:1:24]\n// Length (mm)\nlength = 106; // [75:1:137]\n// Outer height (mm)\nheight = 17; // [12:1:22]\n// Wall thickness (mm)\nwall = 1.6; // [1.6:0.2:2]\n// Floor thickness (mm)\nfloor_thickness = 2.8; // [2:0.2:3.6]\n// Hole diameter (mm)\nhole_d = 4; // [3:0.5:5]\n// Number of holes\nhole_count = 5; // [3:1:7]\n// Hole distance from the end (mm)\nhole_inset = 11; // [8:0.5:14]\n\n/* [Hidden] */\n$fn = 48;\nhole_gap = (length - 2 * hole_inset) / (hole_count - 1);\n\nmodule profile() {\n  square([width, floor_thickness]);\n  square([wall, height]);\n  translate([width - wall, 0]) square([wall, height]);\n}\n\nmodule channel() {\n  translate([0, length, 0]) rotate([90, 0, 0]) linear_extrude(length) profile();\n}\n\nmodule holes() {\n  for (i = [0 : hole_count - 1])\n    translate([width / 2, hole_inset + i * hole_gap, -1]) cylinder(d = hole_d, h = floor_thickness + 2);\n}\n\ndifference() {\n  channel();\n  holes();\n}\n```",
+    "tokens": 366,
+    "finish": "stop"
+   }
+  },
+  {
+   "id": "s106-002480",
+   "split": "practice",
+   "request": "A pen cup, 59mm across the corners and 66mm high, with eight flat sides and a 4mm screw hole in the bottom",
+   "base": {
+    "text": "// Pen cup (mm)\nwidth = 59; // [40:1:160]\nheight = 66; // [40:1:160]\nscrew_hole_diameter = 4; // [2:1:10]\n\n/* [Hidden] */\n$fn = 64;\n\nmodule pen_cup() {\n  // Base\n  translate([0, 0, height / 2]) {\n    hull() {\n      // Four sides\n      for (i = [0:3]) {\n        translate([i * width / 4, 0, 0]) {\n          cylinder(r = width / 4, h = height, $fn = 64);\n        }\n      }\n      // Bottom\n      translate([0, 0, 0]) {\n        cylinder(r = width / 4, h = screw_hole_diameter, $fn = 64);\n      }\n    }\n  }\n}\n\npen_cup();",
+    "tokens": 208,
+    "finish": "stop"
+   },
+   "trained": {
+    "text": "```openscad\n// Pen cup with a hole\n\n// Width across the corners (mm)\ndiameter = 59; // [42:1:76]\n// Height (mm)\nheight = 66; // [47:1:85]\n// Wall thickness (mm)\nwall = 2.8; // [2:0.2:3.6]\n// Floor thickness (mm)\nfloor_thickness = 2.6; // [2:0.2:3.2]\n// Hole diameter (mm)\nhole_d = 4; // [3:0.5:5]\n\n/* [Hidden] */\n$fn = 48;\ninner_d = diameter - 2 * wall / cos(22.5);\n\nmodule cup() {\n  difference() {\n    cylinder(d = diameter, h = height, $fn = 8);\n    translate([0, 0, floor_thickness]) cylinder(d = inner_d, h = height, $fn = 8);\n  }\n}\n\nmodule holes() {\n  translate([0, 0, -1]) cylinder(d = hole_d, h = floor_thickness + 2);\n}\n\ndifference() {\n  cup();\n  holes();\n}\n```",
+    "tokens": 255,
+    "finish": "stop"
+   }
+  }
+ ]
+}

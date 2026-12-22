@@ -1,5 +1,5 @@
 import { promptText } from './browserModel/chat';
-import { BROWSER_MODEL } from './browserModel/model';
+import { BASE_MODEL, BROWSER_MODEL } from './browserModel/model';
 import { type BrowserModelStatus, createBrowserModelStatus, StoppedError, type WorkerLike } from './browserModel/store';
 import { extractCode } from './extract';
 import { SYSTEM_INSTRUCTION, userText } from './prompts';
@@ -9,11 +9,13 @@ import type { Engine, EngineAnswer, EngineRequest, ModelChoice, RunOptions } fro
 // words as every engine (the site's system prompt and request text) in the chat format the model was trained on,
 // decoded greedily as the benchmark did.
 
-export const browserModelStatus = createBrowserModelStatus({
-  base: BROWSER_MODEL.base,
-  cacheName: BROWSER_MODEL.cacheName,
-  makeWorker: () => new Worker(new URL('./browserModel/worker.ts', import.meta.url), { type: 'module' }) as unknown as WorkerLike,
-});
+const makeWorker = () => new Worker(new URL('./browserModel/worker.ts', import.meta.url), { type: 'module' }) as unknown as WorkerLike;
+
+export const browserModelStatus = createBrowserModelStatus({ base: BROWSER_MODEL.base, cacheName: BROWSER_MODEL.cacheName, makeWorker });
+
+// The untrained model, in a worker of its own, for the before and after screen only. That screen never has both
+// on the GPU at once: it unloads one before it loads the other.
+export const baseModelStatus = createBrowserModelStatus({ base: BASE_MODEL.base, cacheName: BASE_MODEL.cacheName, makeWorker });
 
 // a visitor who downloaded the model before can use it at once: look in the cache when the page opens (a quick look,
 // no download)

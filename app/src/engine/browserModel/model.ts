@@ -11,6 +11,18 @@ export const BROWSER_MODEL = {
   bytes: 1_908_318_598,
 } as const;
 
+// The untrained model our fine-tuning started from, Qwen2.5-Coder-1.5B-Instruct, exported the same way (same
+// builder, same 8-bit weights, the same genai_config.json and tokenizer.json), for the before and after screen. Its
+// address comes from VITE_GKOD_BASE_MODEL; with none, that screen shows saved answers only.
+export const BASE_MODEL = {
+  id: 'qwen-base-browser',
+  label: 'Qwen2.5-Coder-1.5B-Instruct (untrained, 8-bit browser copy)',
+  base: (import.meta.env.VITE_GKOD_BASE_MODEL as string | undefined) ?? '',
+  cacheName: 'gkod-model-qwen-base-int8',
+  // model.onnx e6d14f6b…, model.onnx.data 4d422e8a…, and the tokenizer and config files
+  bytes: 1_908_318_562,
+} as const;
+
 export function sizeText(bytes: number): string {
   return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
 }
