@@ -19,7 +19,7 @@ export const examples: Example[] = [
 
 // Saved answers of our own fine-tuned model on dev requests, picked by ml/scripts/demo-examples.py (never by hand):
 // per family the first exactly right part in a fixed order, and for each family it never trained on the first answer
-// that prints. They open like the examples above: compiled here, with sliders, no key and no server.
+// that prints. They open like the examples above: compiled here, with sliders, no download and no server.
 export const modelExamples: Example[] = saved.examples.map((e) => ({
   id: e.id,
   name: e.name,

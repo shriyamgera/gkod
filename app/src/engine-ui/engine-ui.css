@@ -257,135 +257,133 @@
   font-size: 14px;
 }
 
-/* Engine dialog */
+/* The engine picker on the start screen, above the prompt */
 
-.engine-dialog {
-  width: min(540px, calc(100% - 32px));
-  max-height: calc(100% - 32px);
-  padding: 0;
-  border: var(--rule);
-  background: var(--surface);
-  color: var(--ink);
-}
-
-.engine-dialog::backdrop {
-  background: rgb(18 18 18 / 0.45);
-}
-
-.engine-dialog-body {
+.engine-pick {
   display: flex;
   flex-direction: column;
-  gap: 22px;
-  padding: 20px 22px 24px;
+  gap: 8px;
+  margin-bottom: 14px;
 }
 
-.engine-dialog-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.engine-dialog-head h2 {
-  font-stretch: var(--condensed);
-  font-weight: 800;
-  font-size: 34px;
-  line-height: 1;
-  text-transform: uppercase;
-}
-
-.engine-dialog-head h2:focus-visible {
-  outline: none;
-}
-
-.engine-dialog .key-panel {
-  padding-top: 18px;
-  border-top: var(--rule-soft);
-}
-
-.model-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.engine-pick-set {
+  min-width: 0;
   margin: 0;
-  padding: 18px 0 0;
+  padding: 0;
   border: none;
-  border-top: var(--rule-soft);
 }
 
-.model-menu legend {
-  float: left;
-  width: 100%;
-  margin-bottom: 8px;
-  padding: 0;
-  font-size: 20px;
+.engine-pick-name {
+  font-size: 15px;
   font-weight: 700;
 }
 
-.model-option {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  column-gap: 10px;
+.engine-pick-set legend {
+  margin-bottom: 6px;
+  padding: 0;
 }
 
-.model-option input {
-  width: 20px;
-  height: 20px;
+.engine-pick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.engine-pick-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.engine-pick-opt:hover {
+  background: var(--white);
+}
+
+.engine-pick-opt:has(input:checked) {
+  border-color: var(--ink);
+  background: var(--white);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  font-weight: 600;
+}
+
+.engine-pick-opt:has(input:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.engine-pick-opt:has(input:disabled) {
+  color: var(--muted);
+  cursor: progress;
+}
+
+.engine-pick-opt input {
+  flex: none;
+  width: 18px;
+  height: 18px;
   margin: 0;
   accent-color: var(--ink);
 }
 
-.model-option label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 10px;
-  min-height: var(--tap);
-  padding: 10px 0;
-  font-weight: 600;
-}
-
-.model-id {
-  font-weight: 400;
-}
-
-.model-note {
-  grid-column: 2;
-  margin-top: -8px;
-  padding-bottom: 6px;
-  font-size: 14px;
-}
-
-@media (max-width: 600px) {
-  .engine-dialog-body {
-    padding: 16px 16px 20px;
-  }
-}
-
-.model-fallback {
-  margin-top: 6px;
-  font-size: 14px;
-}
-
-/* Claude Code on the owner's Mac */
-
-.bridge-line {
+.engine-pick-one {
   font-size: 15px;
 }
 
-.bridge-look {
+.engine-pick-line-row {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding-top: 18px;
-  border-top: var(--rule-soft);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
 }
 
-.bridge-look p {
+.engine-pick-line {
   font-size: 14px;
 }
+
+.engine-pick-line.key-message {
+  padding: 8px 12px;
+}
+
+.engine-pick-small {
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+.engine-pick-model {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+}
+
+.engine-pick-model label {
+  font-weight: 700;
+}
+
+.engine-pick-model select {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--white);
+  font-size: 15px;
+}
+
+.engine-pick-looks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.engine-pick-note {
+  font-size: 13px;
+}
+
+/* Claude Code on the owner's Mac */
 
 .make-slow {
   font-size: 14px;

@@ -140,7 +140,7 @@ export function createBridgeStatus({
     snapshot: () => state,
     check,
     mayLookOnItsOwn,
-    // Whether the Engine dialog offers to look for the bridge at all. Visitors of the public site never see it:
+    // Whether the start screen's engine picker offers to look for the bridge at all. Visitors of the public site never see it:
     // only this computer's own pages, a browser that found the bridge before, or the owner opening the site with ?bridge.
     mayOffer: () => mayLookOnItsOwn() || attempt(ownerAsked, false),
     // after the pairing code is forgotten, the public site no longer looks for the bridge on its own

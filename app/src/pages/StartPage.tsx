@@ -13,6 +13,7 @@ import {
   needsCredential,
 } from '../engine';
 import { CredentialPanel } from '../engine-ui/CredentialPanel';
+import { EnginePicker } from '../engine-ui/EnginePicker';
 import { PromptBox } from '../engine-ui/PromptBox';
 import { chips, CLAUDE_SLOW_NOTE, otherModel, requestText, titleFromRequest } from '../engine-ui/rules';
 import { countSizes, examples, modelExamples } from '../examples';
@@ -210,6 +211,7 @@ export function StartPage() {
       <ModeChoice mode={mode} busy={busy} />
 
       <div className="start-make">
+        <EnginePicker busy={busy} />
         <PromptBox
           value={prompt}
           onChange={setPrompt}

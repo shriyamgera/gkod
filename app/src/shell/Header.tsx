@@ -1,11 +1,8 @@
-import { type MouseEvent, useState } from 'react';
-import { EngineDialog } from '../engine-ui/EngineDialog';
+import type { MouseEvent } from 'react';
 import { PROMPT_ID } from '../engine-ui/PromptBox';
 import { links, type Route } from '../router';
 
 export function Header({ route }: { route: Route }) {
-  const [engineOpen, setEngineOpen] = useState(false);
-
   // On the start screen the link is already "here", so it moves focus to the prompt instead.
   function onMake(event: MouseEvent) {
     if (route.page !== 'start') return;
@@ -38,14 +35,10 @@ export function Header({ route }: { route: Route }) {
         <a href={links.compare} aria-current={route.page === 'compare' ? 'page' : undefined}>
           Before vs after training
         </a>
-        <button type="button" className="nav-button" aria-haspopup="dialog" onClick={() => setEngineOpen(true)}>
-          Engine
-        </button>
         <a href={links.notices} aria-current={route.page === 'notices' ? 'page' : undefined}>
           Notices
         </a>
       </nav>
-      <EngineDialog open={engineOpen} onClose={() => setEngineOpen(false)} />
     </header>
   );
 }
