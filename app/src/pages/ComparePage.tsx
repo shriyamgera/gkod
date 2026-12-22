@@ -166,7 +166,7 @@ export function ComparePage() {
                 maxLength={500}
               />
               <button ref={compareButton} type="submit" className="eu-main" aria-disabled={running ? true : undefined}>
-                {toDownload.length > 0 ? `Download ${sizeText(downloadBytes)} and compare` : 'Compare'}
+                {running ? 'Comparing' : toDownload.length > 0 ? `Download ${sizeText(downloadBytes)} and compare` : 'Compare'}
               </button>
               {running && (
                 <button type="button" className="eu-quiet" onClick={stop}>
