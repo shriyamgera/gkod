@@ -27,7 +27,7 @@ function fakeCache(names: string[]): Cache {
   return { match: async (url: string) => (urls.has(url) ? new Response('x') : undefined) } as unknown as Cache;
 }
 
-function setup({ cached = [] as string[], supported = true, base = BASE } = {}) {
+function setup({ cached = [] as string[], supported = true, base = BASE, unloadWaitMs = 3000 } = {}) {
   const workers: FakeWorker[] = [];
   const store = createBrowserModelStatus({
     base,
@@ -35,6 +35,7 @@ function setup({ cached = [] as string[], supported = true, base = BASE } = {}) 
     supported: () => supported,
     openCache: async () => fakeCache(cached),
     deleteCache: async () => true,
+    unloadWaitMs,
     makeWorker: () => {
       const w = new FakeWorker();
       workers.push(w);
@@ -149,6 +150,57 @@ describe('browser model status', () => {
     worker().reply({ type: 'forgotten' });
     expect(worker().terminated).toBe(true);
     expect(store.snapshot().status).toBe('absent');
+  });
+});
+
+describe('unloading the model', () => {
+  it('releases the GPU, ends the worker and keeps the files', async () => {
+    const { store, worker } = setup({ cached: FILES });
+    await store.check();
+    const load = store.load();
+    worker().reply({ type: 'ready', gpu: 'gpu' });
+    await load;
+    expect(store.holdsWorker()).toBe(true);
+    const unloaded = store.unload();
+    expect(worker().sent.at(-1)).toEqual({ type: 'unload' });
+    expect(worker().terminated).toBe(false);
+    worker().reply({ type: 'unloaded' });
+    await unloaded;
+    expect(worker().terminated).toBe(true);
+    expect(store.holdsWorker()).toBe(false);
+    expect(store.snapshot().status).toBe('cached');
+  });
+
+  it('stops a download or an answer on the way, and a new load makes a new worker', async () => {
+    const { store, workers, worker } = setup({ unloadWaitMs: 5 });
+    await store.check();
+    const loading = store.load().catch((e: unknown) => e);
+    worker().reply({ type: 'progress', loaded: 10, total: 100 });
+    // the worker never answers: it is ended anyway after the wait
+    await store.unload();
+    expect(await loading).toBeInstanceOf(StoppedError);
+    expect(workers[0]?.terminated).toBe(true);
+    expect(store.snapshot().status).toBe('absent');
+    void store.load().catch(() => undefined);
+    expect(workers).toHaveLength(2);
+  });
+
+  it('fails an answer that was being written', async () => {
+    const { store, worker } = setup({ cached: FILES, unloadWaitMs: 5 });
+    await store.check();
+    const load = store.load();
+    worker().reply({ type: 'ready', gpu: 'gpu' });
+    await load;
+    const answer = store.generate('prompt').catch((e: unknown) => e);
+    await tick();
+    await store.unload();
+    expect(await answer).toBeInstanceOf(StoppedError);
+  });
+
+  it('does nothing when no model was started', async () => {
+    const { store, workers } = setup();
+    await store.unload();
+    expect(workers).toHaveLength(0);
   });
 });
 

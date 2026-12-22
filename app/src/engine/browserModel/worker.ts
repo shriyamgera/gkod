@@ -82,10 +82,21 @@ async function forget(cacheName: string) {
   reply({ type: 'forgotten' });
 }
 
+// The page ends this worker right after, which frees the GPU for another model; the session is released first so
+// its buffers go at once instead of whenever the browser gets round to it.
+async function unload() {
+  loading?.abort();
+  for (const c of answers.values()) c.abort();
+  await model?.dispose().catch(() => undefined);
+  model = null;
+  reply({ type: 'unloaded' });
+}
+
 scope.onmessage = ({ data }: MessageEvent<BrowserWorkerRequest>) => {
   if (data.type === 'load') void load(data.base, data.cacheName);
   else if (data.type === 'stop-download') loading?.abort();
   else if (data.type === 'generate') void generate(data.id, data.text, data.maxTokens);
   else if (data.type === 'stop') answers.get(data.id)?.abort();
   else if (data.type === 'forget') void forget(data.cacheName);
+  else if (data.type === 'unload') void unload();
 };

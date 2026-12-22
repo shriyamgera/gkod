@@ -42,6 +42,8 @@ type Deps = {
   supported?: () => boolean;
   openCache?: (name: string) => Promise<Cache | null>;
   deleteCache?: (name: string) => Promise<boolean>;
+  // how long unload waits for the worker to release the GPU before ending it anyway
+  unloadWaitMs?: number;
 };
 
 export class StoppedError extends Error {}
@@ -53,6 +55,7 @@ export function createBrowserModelStatus({
   supported = webgpuAvailable,
   openCache = (name) => (typeof caches === 'undefined' ? Promise.resolve(null) : caches.open(name).catch(() => null)),
   deleteCache = (name) => (typeof caches === 'undefined' ? Promise.resolve(false) : caches.delete(name).catch(() => false)),
+  unloadWaitMs = 3000,
 }: Deps) {
   const listeners = new Set<() => void>();
   let state: BrowserModelState = !base ? { status: 'off' } : supported() ? { status: 'checking' } : { status: 'unsupported' };
@@ -174,10 +177,44 @@ export function createBrowserModelStatus({
     return job;
   }
 
+  // Take the model out of this tab's GPU and end its worker, so another model can use the memory. The files stay in
+  // the cache, so the next load starts it from there. Whatever the worker was doing (a download, a start, an answer)
+  // stops, and its callers get a StoppedError.
+  function unload(): Promise<void> {
+    const w = worker;
+    if (!w) return Promise.resolve();
+    worker = null;
+    const stopped = new StoppedError(BROWSER_MESSAGES.stopped);
+    settleLoad(stopped);
+    for (const a of answers.values()) a.fail(stopped);
+    answers.clear();
+    update({ status: 'checking' });
+    return new Promise<void>((resolve) => {
+      const end = () => {
+        clearTimeout(timer);
+        w.onmessage = null;
+        w.onerror = null;
+        w.terminate();
+        resolve();
+      };
+      const timer = setTimeout(end, unloadWaitMs);
+      w.onmessage = (event) => {
+        if (event.data.type === 'unloaded') end();
+      };
+      w.onerror = end;
+      w.postMessage({ type: 'unload' });
+    }).then(async () => {
+      await check();
+    });
+  }
+
   return {
     check,
     load,
     generate,
+    unload,
+    // whether a worker (and so maybe a model on the GPU) is there
+    holdsWorker: () => worker !== null,
     stopDownload() {
       worker?.postMessage({ type: 'stop-download' });
     },
