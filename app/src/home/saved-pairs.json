@@ -1,0 +1,216 @@
+{
+ "printer": "Anycubic Kobra 2 Neo",
+ "bed": {
+  "x": 220,
+  "y": 220,
+  "z": 250
+ },
+ "pairs": [
+  {
+   "id": "s106-002015",
+   "request": "A hook, 5.5mm thick and 29mm wide, with a 37mm reach, a 69mm tall back plate and a 3mm countersunk hole",
+   "base": {
+    "status": "no-part",
+    "error": "Line 41: Parser error: syntax error",
+    "line": 41,
+    "checks": null,
+    "size": null,
+    "picture": null
+   },
+   "trained": {
+    "status": "ready",
+    "error": null,
+    "line": null,
+    "checks": {
+     "passed": 4,
+     "total": 4,
+     "failed": []
+    },
+    "size": [
+     37,
+     69,
+     29
+    ],
+    "picture": "s106-002015-trained.png"
+   }
+  },
+  {
+   "id": "s106-000057",
+   "request": "Design a dial knob for a 4 mm shaft, with a notched grip, 33 mm in diameter and 19.5 mm tall",
+   "base": {
+    "status": "no-part",
+    "error": "Line 9: variable \"chamfer\" not specified as parameter",
+    "line": 9,
+    "checks": null,
+    "size": null,
+    "picture": null
+   },
+   "trained": {
+    "status": "ready",
+    "error": null,
+    "line": null,
+    "checks": {
+     "passed": 4,
+     "total": 4,
+     "failed": []
+    },
+    "size": [
+     32.8,
+     32.8,
+     19.5
+    ],
+    "picture": "s106-000057-trained.png"
+   }
+  },
+  {
+   "id": "s106-001914",
+   "request": "Print a spacer, 14.5 mm outer diameter and 20.5 mm high, with a 3 mm bore",
+   "base": {
+    "status": "no-part",
+    "error": "The code does not make any solid shape.",
+    "line": null,
+    "checks": null,
+    "size": null,
+    "picture": null
+   },
+   "trained": {
+    "status": "ready",
+    "error": null,
+    "line": null,
+    "checks": {
+     "passed": 4,
+     "total": 4,
+     "failed": []
+    },
+    "size": [
+     14.5,
+     14.5,
+     20.5
+    ],
+    "picture": "s106-001914-trained.png"
+   }
+  },
+  {
+   "id": "s106-001922",
+   "request": "A wall shelf, 110mm wide and 61mm deep, with a 50mm tall back, two countersunk holes 70mm apart in the back and two gussets underneath",
+   "base": {
+    "status": "fails-checks",
+    "error": null,
+    "line": null,
+    "checks": {
+     "passed": 2,
+     "total": 4,
+     "failed": [
+      {
+       "id": "flat-base",
+       "detail": "Only about 56 mm² rests flat on the bed; it needs at least 123 mm² to stay put while printing."
+      },
+      {
+       "id": "overhang",
+       "detail": "3 areas underneath would sag while printing; the biggest is about 7686 mm² and 45 mm above the bed."
+      }
+     ]
+    },
+    "size": [
+     168,
+     73,
+     115
+    ],
+    "picture": "s106-001922-base.png"
+   },
+   "trained": {
+    "status": "ready",
+    "error": null,
+    "line": null,
+    "checks": {
+     "passed": 4,
+     "total": 4,
+     "failed": []
+    },
+    "size": [
+     110,
+     61,
+     50
+    ],
+    "picture": "s106-001922-trained.png"
+   }
+  },
+  {
+   "id": "s106-002058",
+   "request": "Design a cable tray, 106 mm long, 19 mm wide and 17 mm tall, with 1.6 mm walls and five screw holes of 4 mm in a line",
+   "base": {
+    "status": "fails-checks",
+    "error": null,
+    "line": null,
+    "checks": {
+     "passed": 3,
+     "total": 4,
+     "failed": [
+      {
+       "id": "overhang",
+       "detail": "An area underneath, about 1789 mm² and 13.8 mm above the bed, would sag while printing."
+      }
+     ]
+    },
+    "size": [
+     21,
+     212.4,
+     15.4
+    ],
+    "picture": "s106-002058-base.png"
+   },
+   "trained": {
+    "status": "ready",
+    "error": null,
+    "line": null,
+    "checks": {
+     "passed": 4,
+     "total": 4,
+     "failed": []
+    },
+    "size": [
+     19,
+     106,
+     17
+    ],
+    "picture": "s106-002058-trained.png"
+   }
+  },
+  {
+   "id": "s106-002480",
+   "request": "A pen cup, 59mm across the corners and 66mm high, with eight flat sides and a 4mm screw hole in the bottom",
+   "base": {
+    "status": "ready",
+    "error": null,
+    "line": null,
+    "checks": {
+     "passed": 4,
+     "total": 4,
+     "failed": []
+    },
+    "size": [
+     73.8,
+     29.5,
+     66
+    ],
+    "picture": "s106-002480-base.png"
+   },
+   "trained": {
+    "status": "ready",
+    "error": null,
+    "line": null,
+    "checks": {
+     "passed": 4,
+     "total": 4,
+     "failed": []
+    },
+    "size": [
+     59,
+     59,
+     66
+    ],
+    "picture": "s106-002480-trained.png"
+   }
+  }
+ ]
+}
