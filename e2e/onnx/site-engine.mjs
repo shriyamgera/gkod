@@ -56,7 +56,7 @@ try {
   // no Claude Code bridge or GKod API on this computer during the check
   await page.route('http://127.0.0.1:8765/**', (r) => r.abort());
   await page.route('http://127.0.0.1:8000/**', (r) => r.abort());
-  await page.goto(`http://127.0.0.1:${SITE_PORT}/gkod/`);
+  await page.goto(`http://127.0.0.1:${SITE_PORT}/gkod/#/make`);
 
   // our model in this browser is the engine the site starts on; Make asks for the download, then makes the part
   await page.getByText('Engine: GKod model, fine-tuned, runs in this browser').waitFor();
@@ -68,7 +68,9 @@ try {
   console.log(`downloaded, started and first part ready to print in ${((Date.now() - downloadStarted) / 1000).toFixed(1)} s`);
 
   // a new visit: the model comes from the browser's cache, with no second download
-  await page.goto(`http://127.0.0.1:${SITE_PORT}/gkod/`);
+  // a goto that only changes the hash is a jump within the page, so leave the page first to load it anew
+  await page.goto('about:blank');
+  await page.goto(`http://127.0.0.1:${SITE_PORT}/gkod/#/make`);
   const second = await makePart(page, 'a flat washer, 20 mm across with an 8 mm hole, 2 mm thick');
   console.log(`after a reload, a part ready to print in ${second} s (model weights fetched ${downloads} time)`);
   if (downloads !== 1) throw new Error(`The weights were fetched ${downloads} times; the cache should make it once.`);

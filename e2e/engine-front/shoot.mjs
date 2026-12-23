@@ -30,7 +30,7 @@ async function shot(name, { width, height, owner = false }) {
   const page = await context.newPage();
   // the owner has found our model on this Mac before, so the page looks for it on its own
   if (owner) await page.addInitScript(() => localStorage.setItem('gkod.modelSeen', '1'));
-  await page.goto(SITE);
+  await page.goto(`${SITE}#/make`);
   await page.locator('.engine-pick').waitFor();
   if (owner) await page.getByText(/GKod model found|Words only/).first().waitFor();
   await page.waitForTimeout(300);

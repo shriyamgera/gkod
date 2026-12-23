@@ -155,7 +155,7 @@ async function playBridge(page: Page, stl: Buffer, job: Job, engines = [{ name: 
 }
 
 async function toPictureScreen(page: Page, words: string) {
-  await page.goto('');
+  await page.goto('#/make');
   await page.getByRole('radio', { name: /A figurine/ }).check();
   await expect(page.getByText(/The 3D step runs on the owner's Mac\. It is on now, with nobody waiting\./)).toBeVisible();
   await page.getByLabel('Describe the figurine you want to print').fill(words);
@@ -338,7 +338,7 @@ test('stops a figurine that is still being made', async ({ page }, info) => {
 
 test('says figurines need the local engine when no bridge answers on this computer', async ({ page }) => {
   await page.route(`${BRIDGE}/**`, (route) => route.abort());
-  await page.goto('');
+  await page.goto('#/make');
   await page.getByRole('radio', { name: /A figurine/ }).check();
   await expect(page.getByRole('heading', { name: 'Figurines need the local engine' })).toBeVisible();
   await expect(page.getByText(/No GKod bridge answered on this computer\./)).toBeVisible();
@@ -371,7 +371,7 @@ test('on the public site a visitor is told plainly that figurines need the local
   const context = await browser.newContext();
   const bridgeCalls = await servePublicSite(context);
   const page = await context.newPage();
-  await page.goto(SITE);
+  await page.goto(`${SITE}#/make`);
   await page.getByRole('radio', { name: /A figurine/ }).check();
   await expect(page.getByRole('heading', { name: 'Figurines need the local engine' })).toBeVisible();
   await expect(page.getByText(/so figurines cannot be made from this page\. Parts still work\./)).toBeVisible();
@@ -380,7 +380,7 @@ test('on the public site a visitor is told plainly that figurines need the local
   expect(bridgeCalls).toEqual([]);
 
   // the owner opens the site with ?bridge
-  await page.goto(`${SITE}?bridge`);
+  await page.goto(`${SITE}?bridge#/make`);
   await page.getByRole('radio', { name: /A figurine/ }).check();
   await expect(page.getByText('Your browser may ask to let this page reach apps on this device.')).toBeVisible();
   expect(bridgeCalls).toEqual([]);

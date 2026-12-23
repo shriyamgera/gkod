@@ -39,7 +39,7 @@ test('our model makes a part through the GKod API', async ({ page }) => {
   // no Claude Code bridge on this computer during the test
   await page.route('http://127.0.0.1:8765/**', (route) => route.abort());
 
-  await page.goto('');
+  await page.goto('#/make');
   // the picker sits on the start screen, above the prompt; the header has no Engine button any more
   await expect(page.getByRole('banner').getByRole('button', { name: 'Engine' })).toHaveCount(0);
   const picker = page.getByRole('group', { name: 'Engine' });
@@ -70,7 +70,7 @@ test('the start screen picks our model in this browser by default, and asks for 
     return route.abort();
   });
 
-  await page.goto('');
+  await page.goto('#/make');
   // nothing else answers, so there is one engine: a line, not a one-option choice
   await expect(page.getByText('Engine: GKod model, fine-tuned, runs in this browser')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Engine' })).toHaveCount(0);
@@ -108,7 +108,7 @@ test('a tab that had chosen Gemini starts on our model in this browser, and an o
     sessionStorage.setItem('gkod.engine', 'gemini');
     localStorage.setItem('gkod.geminiKey', 'AQ.not-a-real-key-for-the-test');
   });
-  await page.goto('');
+  await page.goto('#/make');
   await expect(page.getByText('Engine: GKod model, fine-tuned, runs in this browser')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('gkod.geminiKey'))).toBeNull();
 });
@@ -129,7 +129,7 @@ test('on the public site a visitor sees only our model in this browser, and noth
     return route.abort();
   });
   const page = await context.newPage();
-  await page.goto(SITE);
+  await page.goto(`${SITE}#/make`);
   await expect(page.getByText('Engine: GKod model, fine-tuned, runs in this browser')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Look for/ })).toHaveCount(0);
   await expect(page.getByRole('banner').getByRole('button', { name: 'Engine' })).toHaveCount(0);

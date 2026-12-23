@@ -52,7 +52,7 @@ try {
   const context = await browser.newContext({ viewport: SIZE, recordVideo: { dir: videoDir, size: SIZE } });
   const page = await context.newPage();
 
-  await page.goto(BASE);
+  await page.goto(`${BASE}#/make`);
   await page.getByRole('heading', { name: /Made by our own model/ }).scrollIntoViewIfNeeded();
   await pause(2500);
   await page.getByRole('link', { name: new RegExp(`^${EXAMPLE}`) }).click();

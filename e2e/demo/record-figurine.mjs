@@ -109,7 +109,7 @@ try {
   await replayBridge(page);
 
   // the picture and the words
-  await page.goto(BASE);
+  await page.goto(`${BASE}#/make`);
   await page.getByRole('radio', { name: /A figurine/ }).check();
   await page.getByText(/The 3D step runs on the owner's Mac\./).waitFor();
   await pause(1200);
