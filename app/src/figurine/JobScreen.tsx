@@ -246,7 +246,7 @@ function Making({ saved, view, onStop, onRetry }: MakingProps) {
               Back to the picture
             </a>
           )}
-          <a className="back-link" href={links.start} onClick={() => makeMode.set('figurine')}>
+          <a className="back-link" href={links.make} onClick={() => makeMode.set('figurine')}>
             New figurine
           </a>
         </div>
@@ -296,7 +296,7 @@ function BridgeProblem({ problem, onRetry }: { problem: Failure; onRetry: () => 
             Try again
           </button>
         )}
-        <a className="eu-quiet" href={links.start} onClick={() => makeMode.set('figurine')}>
+        <a className="eu-quiet" href={links.make} onClick={() => makeMode.set('figurine')}>
           New figurine
         </a>
       </div>

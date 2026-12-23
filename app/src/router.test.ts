@@ -2,10 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { links, parseRoute } from './router';
 
 describe('parseRoute', () => {
-  it('reads the start screen from an empty or root hash', () => {
-    expect(parseRoute('')).toEqual({ page: 'start' });
-    expect(parseRoute('#')).toEqual({ page: 'start' });
-    expect(parseRoute('#/')).toEqual({ page: 'start' });
+  it('reads the home page from an empty or root hash', () => {
+    expect(parseRoute('')).toEqual({ page: 'home', section: null });
+    expect(parseRoute('#')).toEqual({ page: 'home', section: null });
+    expect(parseRoute('#/')).toEqual({ page: 'home', section: null });
+    expect(parseRoute(links.home)).toEqual({ page: 'home', section: null });
+  });
+
+  it('reads a part of the home page', () => {
+    expect(parseRoute('#/results')).toEqual({ page: 'home', section: 'results' });
+    expect(parseRoute('#/try/')).toEqual({ page: 'home', section: 'try' });
+    expect(parseRoute(links.section('built'))).toEqual({ page: 'home', section: 'built' });
+    expect(parseRoute('#/try/more')).toEqual({ page: 'notFound' });
+  });
+
+  it('reads the maker', () => {
+    expect(parseRoute('#/make')).toEqual({ page: 'make' });
+    expect(parseRoute('#/make/')).toEqual({ page: 'make' });
+    expect(parseRoute(links.make)).toEqual({ page: 'make' });
+    expect(parseRoute('#/make/x')).toEqual({ page: 'notFound' });
   });
 
   it('reads a part id', () => {

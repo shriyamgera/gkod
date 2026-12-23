@@ -44,7 +44,7 @@ function MissingModel() {
       </h1>
       <p>This part is not in this browser tab any more. Parts you make are kept only in the tab that made them.</p>
       <p>
-        <a href={links.start}>Make a new part</a>
+        <a href={links.make}>Make a new part</a>
       </p>
     </div>
   );
@@ -148,7 +148,7 @@ function ModelScreen({ model }: { model: SavedModel }) {
     <div className="part">
       <div className="part-head">
         <div className="part-heading">
-          <a className="back-link" href={links.start}>
+          <a className="back-link" href={links.make}>
             ← New model
           </a>
           <div className="part-title">

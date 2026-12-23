@@ -1,61 +1,83 @@
 import type { MouseEvent } from 'react';
 import { PROMPT_ID } from '../engine-ui/PromptBox';
-import { links, type Route } from '../router';
+import { links, type Route, type Section } from '../router';
+
+export const GITHUB = 'https://github.com/shriyamgera/gkod';
+
+const SECTION_LINKS: { section: Section; label: string }[] = [
+  { section: 'results', label: 'Results' },
+  { section: 'try', label: 'Try it live' },
+  { section: 'built', label: 'How it’s built' },
+];
+
+const making = (route: Route) => route.page === 'make' || route.page === 'figurine' || route.page === 'figurineJob';
 
 export function Header({ route }: { route: Route }) {
-  // On the start screen the link is already "here", so it moves focus to the prompt instead.
+  // On the maker the link is already "here", so it moves focus to the prompt instead.
   function onMake(event: MouseEvent) {
-    if (route.page !== 'start') return;
+    if (route.page !== 'make') return;
     event.preventDefault();
     window.scrollTo(0, 0);
     document.getElementById(PROMPT_ID)?.focus();
   }
 
-  function onExamples(event: MouseEvent) {
-    event.preventDefault();
-    goToExamples(route.page === 'start');
-  }
-
   return (
     <header className="site-header">
-      <a className="wordmark" href={links.start} aria-label="GKod, start screen">
+      <a className="wordmark" href={links.home} aria-label="GKod, home">
         GKOD
       </a>
       <nav className="site-nav" aria-label="Main">
-        <a
-          href={links.start}
-          onClick={onMake}
-          aria-current={route.page === 'start' || route.page === 'figurine' || route.page === 'figurineJob' ? 'page' : undefined}
-        >
-          Make
+        {SECTION_LINKS.map(({ section, label }) => (
+          <a
+            key={section}
+            className="site-nav-section"
+            href={links.section(section)}
+            onClick={(event) => sameSection(event, section)}
+            aria-current={route.page === 'home' && route.section === section ? 'location' : undefined}
+          >
+            {label}
+          </a>
+        ))}
+        <a className="site-nav-section" href={GITHUB}>
+          GitHub
         </a>
-        <a href={links.start} onClick={onExamples} aria-current={route.page === 'part' ? 'page' : undefined}>
-          Examples
-        </a>
-        <a href={links.compare} aria-current={route.page === 'compare' ? 'page' : undefined}>
-          Before vs after training
-        </a>
-        <a href={links.notices} aria-current={route.page === 'notices' ? 'page' : undefined}>
-          Notices
+        <a className="site-nav-cta" href={links.make} onClick={onMake} aria-current={making(route) ? 'page' : undefined}>
+          Make a part <span aria-hidden="true">→</span>
         </a>
       </nav>
     </header>
   );
 }
 
+// A link to the section the address already names makes no hashchange, so it scrolls there itself.
+export function sameSection(event: MouseEvent, section: Section) {
+  if (window.location.hash !== links.section(section)) return;
+  event.preventDefault();
+  showSection(section);
+}
+
+/** Scrolls a home page section into view and moves focus to its heading. */
+export function showSection(section: Section) {
+  const heading = document.getElementById(`${section}-heading`);
+  if (!heading) return;
+  heading.scrollIntoView({ block: 'start' });
+  heading.focus({ preventScroll: true });
+}
+
 let examplesAsked = false;
 
-// "Examples" scrolls to the list on the start screen, or opens the start screen first.
-function goToExamples(onStartScreen: boolean) {
-  if (onStartScreen) {
+/** Opens the maker at its list of examples (or scrolls there when it is already open). */
+export function goToExamples(event: MouseEvent) {
+  event.preventDefault();
+  if (window.location.hash === links.make) {
     focusExamples();
     return;
   }
   examplesAsked = true;
-  window.location.hash = links.start;
+  window.location.hash = links.make;
 }
 
-// Called by the start screen once it is on the page.
+// Called by the maker once it is on the page.
 export function showExamplesIfAsked() {
   if (!examplesAsked) return;
   examplesAsked = false;

@@ -26,6 +26,7 @@ import { links } from '../router';
 import { CANCEL_MESSAGE, compile, CRASH_MESSAGE, LOAD_MESSAGE } from '../scad/client';
 import { getPrinter } from '../slicer/printerChoice';
 import { showExamplesIfAsked } from '../shell/Header';
+import { makerHandoff } from '../engine-ui/handoff';
 
 // failures of the compiler itself, which get no repair request
 const BROWSER_FAILURES = [CANCEL_MESSAGE, CRASH_MESSAGE, LOAD_MESSAGE];
@@ -34,8 +35,10 @@ type Pending = { request: EngineRequest; title: string; text: string };
 type Failure = { problem: EngineProblem | 'compile'; message: string; model: string; engine: EngineId };
 type KeyAsk = { engine: EngineId; message?: string };
 
-export function StartPage() {
-  const [prompt, setPrompt] = useState('');
+export function MakePage() {
+  // words sent from the home page come in once, and are made at once (our model asks before it downloads)
+  const [handed] = useState(() => makerHandoff.take());
+  const [prompt, setPrompt] = useState(handed ?? '');
   const [image, setImage] = useState<ImageInput | null>(null);
   const [readingPhoto, setReadingPhoto] = useState(false);
   const [keyAsk, setKeyAsk] = useState<KeyAsk | null>(null);
@@ -50,6 +53,7 @@ export function StartPage() {
 
   useEffect(() => {
     showExamplesIfAsked();
+    if (handed) make();
     return () => {
       running.current?.abort();
       running.current = null;

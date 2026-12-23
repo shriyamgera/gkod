@@ -7,7 +7,7 @@ export function NotFoundPage() {
         Page not found
       </h1>
       <p>
-        There is nothing at this address. <a href={links.start}>Go to the start screen</a>
+        There is nothing at this address. <a href={links.home}>Go to the home page</a>
       </p>
     </div>
   );

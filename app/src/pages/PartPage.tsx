@@ -18,6 +18,7 @@ import { stlFileName, withValues } from '../part/sizes';
 import { useLiveCompile } from '../part/useLiveCompile';
 import '../part/part.css';
 import { links } from '../router';
+import { goToExamples } from '../shell/Header';
 import { slice } from '../slicer/client';
 import { useChosenPrinter } from '../slicer/printerChoice';
 import { printers } from '../slicer/printers';
@@ -101,7 +102,7 @@ function PartScreen({ example }: { example: Example }) {
     <div className="part">
       <div className="part-head">
         <div className="part-heading">
-          <a className="back-link" href={links.start}>
+          <a className="back-link" href={links.make} onClick={goToExamples}>
             ← All examples
           </a>
           <div className="part-title">

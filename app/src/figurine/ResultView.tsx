@@ -82,7 +82,7 @@ export function ResultView({ saved, known, stl, tookMs }: Props) {
     <div className="part">
       <div className="part-head">
         <div className="part-heading">
-          <a className="back-link" href={links.start} onClick={() => makeMode.set('figurine')}>
+          <a className="back-link" href={links.make} onClick={() => makeMode.set('figurine')}>
             ← New figurine
           </a>
           <div className="part-title">

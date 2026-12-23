@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 
+// The parts of the home page a link can open on.
+export const SECTIONS = ['results', 'try', 'built'] as const;
+export type Section = (typeof SECTIONS)[number];
+
 export type Route =
-  | { page: 'start' }
+  | { page: 'home'; section: Section | null }
+  | { page: 'make' }
   | { page: 'part'; exampleId: string }
   | { page: 'model'; modelId: string }
   | { page: 'figurine' }
@@ -10,12 +15,17 @@ export type Route =
   | { page: 'compare' }
   | { page: 'notFound' };
 
-// GitHub Pages has no rewrites, so the route lives in the hash: "#/", "#/part/<id>", "#/model/<id>", "#/notices",
-// "#/compare" (the untrained model and ours on one request, side by side), and for figurines "#/figurine" (the picture
-// and its settings) and "#/figurine/<job id>" (making it, then the result).
+// GitHub Pages has no rewrites, so the route lives in the hash: "#/" (the home page: the training's results, both
+// models live, how it is built), "#/results", "#/try" and "#/built" (the home page, at that section), "#/make" (the
+// maker: a prompt, the engine and the examples), "#/part/<id>", "#/model/<id>", "#/notices", "#/compare" (the
+// untrained model and ours on one request, side by side, or their saved answers), and for figurines "#/figurine" (the
+// picture and its settings) and "#/figurine/<job id>" (making it, then the result).
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, '').replace(/\/+$/, '');
-  if (path === '') return { page: 'start' };
+  if (path === '') return { page: 'home', section: null };
+  const section = SECTIONS.find((name) => path === `/${name}`);
+  if (section) return { page: 'home', section };
+  if (path === '/make') return { page: 'make' };
   if (path === '/notices') return { page: 'notices' };
   if (path === '/figurine') return { page: 'figurine' };
   if (path === '/compare') return { page: 'compare' };
@@ -33,7 +43,9 @@ export function parseRoute(hash: string): Route {
 }
 
 export const links = {
-  start: '#/',
+  home: '#/',
+  section: (section: Section) => `#/${section}`,
+  make: '#/make',
   notices: '#/notices',
   figurine: '#/figurine',
   compare: '#/compare',

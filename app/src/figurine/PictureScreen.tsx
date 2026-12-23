@@ -102,7 +102,7 @@ export function PictureScreen() {
     <div className="part">
       <div className="part-head">
         <div className="part-heading">
-          <a className="back-link" href={links.start} onClick={() => makeMode.set('figurine')}>
+          <a className="back-link" href={links.make} onClick={() => makeMode.set('figurine')}>
             ← Change the words
           </a>
           <div className="part-title">
