@@ -11,7 +11,7 @@ const BASE = 'https://huggingface.co/shriyamgera/qwen2.5-coder-1.5b-instruct-bro
 async function quiet(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  // no GKod API and no Claude Code bridge on this computer during the test
+  // nothing on this computer answers during the test (no GKod API, no local bridge)
   await page.route('http://127.0.0.1:8000/**', (route) => route.abort());
   await page.route('http://127.0.0.1:8765/**', (route) => route.abort());
   return errors;
