@@ -115,7 +115,8 @@ export function TryLive() {
                       </button>
                     )}
                     <button ref={button} type="submit" className="home-btn home-btn-primary" aria-disabled={running ? true : undefined}>
-                      {mainLabel} <span aria-hidden="true">→</span>
+                      {mainLabel}
+                      {!running && <span aria-hidden="true">→</span>}
                     </button>
                   </div>
                 </div>
