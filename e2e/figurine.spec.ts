@@ -343,6 +343,7 @@ test('says figurines need the local engine when no bridge answers on this comput
   await expect(page.getByRole('heading', { name: 'Figurines need the local engine' })).toBeVisible();
   await expect(page.getByText(/No GKod bridge answered on this computer\./)).toBeVisible();
   await page.locator('.prompt-bar input[type=file]').setInputFiles({ name: 'disc.png', mimeType: 'image/png', buffer: picture() });
+  await expect(page.getByRole('img', { name: 'Your picture' })).toBeVisible();
   await page.getByRole('button', { name: 'Make it' }).click();
   await expect(page.getByText('Figurines need the local engine on the owner’s Mac, so they cannot be made from this page.')).toBeVisible();
   // parts still work
@@ -367,12 +368,14 @@ async function servePublicSite(context: BrowserContext) {
   return bridgeCalls;
 }
 
-test('on the public site a visitor is told plainly that figurines need the local engine', async ({ browser }) => {
+test('on the public site a visitor is not offered figurines, and the figurine page says what they need', async ({ browser }) => {
   const context = await browser.newContext();
   const bridgeCalls = await servePublicSite(context);
   const page = await context.newPage();
   await page.goto(`${SITE}#/make`);
-  await page.getByRole('radio', { name: /A figurine/ }).check();
+  await expect(page.getByLabel('Describe the part you want to print')).toBeVisible();
+  await expect(page.getByRole('radio', { name: /A figurine/ })).toHaveCount(0);
+  await page.goto(`${SITE}#/figurine`);
   await expect(page.getByRole('heading', { name: 'Figurines need the local engine' })).toBeVisible();
   await expect(page.getByText(/so figurines cannot be made from this page\. Parts still work\./)).toBeVisible();
   // only the owner gets a button to look for the bridge

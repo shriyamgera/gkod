@@ -13,6 +13,8 @@ test('slices the test cube for the Kobra 2 Neo and the G-code passes the safety 
   const print = page.getByRole('region', { name: 'Print', exact: true });
   await print.getByLabel('Printer').selectOption({ label: 'Anycubic Kobra 2 Neo' });
   await expect(print.getByText('220 x 220 x 250 mm bed, PLA only')).toBeVisible();
+  await expect(print.getByText('Normal, 15% infill, no supports')).toBeVisible();
+  await print.getByText('Settings', { exact: true }).click();
   await expect(print.getByLabel('Normal')).toBeChecked();
   await print.getByLabel('Infill').selectOption('15');
   await expect(print.getByLabel('Print with supports')).not.toBeChecked();

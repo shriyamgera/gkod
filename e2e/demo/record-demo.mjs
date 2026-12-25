@@ -53,12 +53,15 @@ try {
   const page = await context.newPage();
 
   await page.goto(`${BASE}#/make`);
-  await page.getByRole('heading', { name: /Made by our own model/ }).scrollIntoViewIfNeeded();
+  const made = page.getByRole('button', { name: /parts the GKod model made/ });
+  await made.click();
+  await made.scrollIntoViewIfNeeded();
   await pause(2500);
   await page.getByRole('link', { name: new RegExp(`^${EXAMPLE}`) }).click();
   await page.getByRole('heading', { name: 'Ready to print' }).waitFor({ timeout: 60_000 });
   await pause(2500);
 
+  await page.getByRole('button', { name: /^Show all/ }).click();
   await moveSlider(page, 'Column count', 2, 'ArrowLeft');
   await pause(1500);
   await moveSlider(page, 'Row count', 1, 'ArrowLeft');

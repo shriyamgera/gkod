@@ -72,7 +72,7 @@ test('the start screen picks our model in this browser by default, and asks for 
 
   await page.goto('#/make');
   // nothing else answers, so there is one engine: a line, not a one-option choice
-  await expect(page.getByText('Engine: GKod model, fine-tuned, runs in this browser')).toBeVisible();
+  await expect(page.getByText('The GKod model runs in this browser.')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Engine' })).toHaveCount(0);
   await expect(page.getByText(/Gemini/)).toHaveCount(0);
   await expect(page.getByText(/no key needed/)).toHaveCount(0);
@@ -109,7 +109,7 @@ test('a tab that had chosen Gemini starts on our model in this browser, and an o
     localStorage.setItem('gkod.geminiKey', 'AQ.not-a-real-key-for-the-test');
   });
   await page.goto('#/make');
-  await expect(page.getByText('Engine: GKod model, fine-tuned, runs in this browser')).toBeVisible();
+  await expect(page.getByText('The GKod model runs in this browser.')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('gkod.geminiKey'))).toBeNull();
 });
 
@@ -130,8 +130,11 @@ test('on the public site a visitor sees only our model in this browser, and noth
   });
   const page = await context.newPage();
   await page.goto(`${SITE}#/make`);
-  await expect(page.getByText('Engine: GKod model, fine-tuned, runs in this browser')).toBeVisible();
+  await expect(page.getByText('The GKod model runs in this browser.')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Look for/ })).toHaveCount(0);
+  // pictures and figurines need the owner's Mac, so a visitor is not offered them
+  await expect(page.getByRole('button', { name: /photo or sketch/ })).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: /A figurine/ })).toHaveCount(0);
   await expect(page.getByRole('banner').getByRole('button', { name: 'Engine' })).toHaveCount(0);
   expect(local).toEqual([]);
   await context.close();

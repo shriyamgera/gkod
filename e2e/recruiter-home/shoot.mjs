@@ -1,6 +1,6 @@
 // Screenshots of the home page (full page, at desktop and phone width) and of the maker, from the build in app/dist
 // (npm run build first), as a visitor of the public site sees them. Nothing on this computer is called and no model is
-// downloaded: home-try-running is "Try it live" just after Compare, with the download held at its start.
+// downloaded: home-try-running is "Try it yourself" comparing, just after Compare, with the download held at its start.
 //
 //   node e2e/recruiter-home/shoot.mjs
 import { extname, join, resolve } from 'node:path';
@@ -33,7 +33,8 @@ async function shot(name, { width, height, hash = '', full = true, wait = 'h1', 
   });
   if (running) {
     await page.getByRole('button', { name: 'Cable clip' }).click();
-    await page.getByRole('button', { name: 'Compare live' }).click();
+    await page.getByLabel(/Compare with the untrained model/).check();
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
     await page.locator('.compare-base[data-step="downloading"]').waitFor();
   }
   await page.waitForTimeout(400);

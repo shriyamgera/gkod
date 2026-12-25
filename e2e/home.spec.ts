@@ -1,6 +1,6 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 
-// The home page in the built site: the headline numbers, the saved pairs, "Try it live" and the ways into the maker.
+// The home page in the built site: the headline numbers, the saved pairs, "Try it yourself" and the ways into the maker.
 // Hugging Face is played by the test and no model is ever downloaded: any request the test does not answer itself
 // cannot even find the host.
 test.use({ launchOptions: { args: ['--host-resolver-rules=MAP huggingface.co ~NOTFOUND'] } });
@@ -28,74 +28,76 @@ async function holdModelFiles(page: Page) {
   return { asked, release: () => Promise.all(held.map((route) => route.abort().catch(() => undefined))) };
 }
 
-test('the home page leads with the headline, the before and after numbers and the six saved pairs', async ({ page }) => {
+test('the home page leads with one request before and after training, and the two test numbers', async ({ page }) => {
   const errors = await quiet(page);
   const files = await holdModelFiles(page);
   await page.goto('');
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('I trained a small model to design printable 3D parts');
   await expect(page).toHaveTitle(/^GKod/);
-  const stats = page.getByRole('group', { name: 'Results on the locked test of 400 requests' });
-  await expect(stats).toContainText('Ready to print');
-  await expect(stats).toContainText('31.8%');
-  await expect(stats).toContainText('86.8%');
-  await expect(stats).toContainText('Exactly the right part');
-  await expect(stats).toContainText('13.0%');
-  await expect(stats).toContainText('27.3%');
 
-  // the big pair opens on the dial knob: the untrained code's error beside our part
-  const pair = page.getByRole('region', { name: 'Before vs after training · same request' });
-  await expect(pair).toContainText('Design a dial knob for a 4 mm shaft');
-  await expect(pair.getByRole('article', { name: 'Before training' })).toContainText('Didn’t compile');
-  await expect(pair.getByRole('article', { name: 'Before training' })).toContainText('Line 9: variable "chamfer" not specified');
-  await expect(pair.getByRole('article', { name: 'After training' })).toContainText('Ready to print');
-  await expect(pair.getByRole('article', { name: 'After training' })).toContainText('32.8 × 32.8 × 19.5 mm · 17 s in Chrome');
-  // a chip shows another saved request
-  await pair.getByRole('button', { name: 'Wall shelf' }).click();
-  await expect(pair.getByRole('button', { name: 'Wall shelf' })).toHaveAttribute('aria-pressed', 'true');
+  // it opens on the wall shelf, both answers with their picture
+  const pair = page.getByRole('region', { name: 'Before and after training' });
+  const before = pair.getByRole('article', { name: 'Before training' });
+  const after = pair.getByRole('article', { name: 'After training' });
   await expect(pair).toContainText('A wall shelf, 110mm wide');
-  await expect(pair.getByRole('article', { name: 'Before training' })).toContainText('Not ready to print');
-  await expect(pair.getByRole('article', { name: 'Before training' }).getByRole('img')).toHaveAttribute('alt', /closed box/);
+  await expect(before).toContainText('Not ready to print');
+  await expect(before.getByRole('img')).toHaveAttribute('alt', /closed box/);
+  await expect(after).toContainText('Ready to print');
+  await expect(after).toContainText('110 × 61 × 50 mm');
 
-  // all six pairs, each with its before and after
-  const results = page.getByRole('region', { name: 'Six requests, both models' });
-  await expect(results.locator('.home-mini')).toHaveCount(6);
-  await expect(results.locator('.home-side-after .home-st')).toHaveText(Array(6).fill(/Ready to print/));
-  await expect(results.locator('[data-status="no-part"]')).toHaveCount(3);
-  await expect(results).toContainText('not a random sample');
-  // every picture loads
-  const pictures = results.getByRole('img');
-  await expect(pictures).toHaveCount(9);
-  for (const img of await pictures.all()) {
-    await img.scrollIntoViewIfNeeded();
-    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+  // each chip shows its request, with every picture loaded; three untrained answers gave no part
+  await expect(pair.getByText('Picked examples')).toBeVisible();
+  const chips = pair.getByRole('button');
+  await expect(chips).toHaveCount(6);
+  let noPart = 0;
+  for (const chip of await chips.all()) {
+    await chip.click();
+    await expect(chip).toHaveAttribute('aria-pressed', 'true');
+    await expect(after).toContainText('Ready to print');
+    if (await before.getByText('No part', { exact: true }).first().isVisible()) noPart += 1;
+    for (const img of await pair.getByRole('img').all()) {
+      await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+    }
   }
-  await expect(results).toContainText('12 → 20 of 20');
-  await expect(results).toContainText('3 → 20 of 20');
-  await expect(results).toContainText('0 → 20 of 20');
+  expect(noPart).toBe(3);
+  await pair.getByRole('button', { name: 'Dial knob' }).click();
+  await expect(before).toContainText('Didn’t compile');
+
+  const stats = page.getByRole('group', { name: 'Before and after training, on 400 locked test prompts' });
+  await expect(stats).toContainText(/Ready to print.*31\.8%.*86\.8%/);
+  await expect(stats).toContainText(/Exactly the right part.*13%.*27\.3%/);
+
+  // the rest is closed until asked for
+  const how = page.getByRole('region', { name: 'How it works' });
+  await expect(how.getByText('8-bit copies of both models')).toBeHidden();
+  await how.getByRole('heading', { name: 'How it works' }).click();
+  await expect(how).toContainText('compiled 12 → 20, passed the print checks 3 → 20, had the sizes asked for 0 → 20, exactly the right part 0 → 2');
+  await expect(how.getByRole('link', { name: 'Full results and method' })).toBeVisible();
 
   // nothing was downloaded to show any of it
   expect(files.asked).toEqual([]);
   expect(errors).toEqual([]);
 });
 
-test('"Try it live" downloads the untrained model first and compares both on the visitor’s request', async ({ page }) => {
+test('"Try it yourself" compares when asked: it downloads the untrained model first, then runs both on the visitor’s request', async ({ page }) => {
   const errors = await quiet(page);
   const files = await holdModelFiles(page);
   await page.goto('#/try');
-  await expect(page.getByRole('heading', { name: 'Ask both models yourself' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Try it yourself' })).toBeFocused();
 
-  const tryIt = page.getByRole('region', { name: 'Ask both models yourself' });
-  await expect(tryIt.getByText('Both models, a one-time download of about 3.8 GB.')).toBeVisible();
-  await expect(tryIt.getByText('About 1.9 GB, once.')).toBeVisible();
+  const tryIt = page.getByRole('region', { name: 'Try it yourself' });
+  // our model is the default; comparing downloads the untrained one too
+  await expect(tryIt.getByLabel(/^GKod model.*1\.9 GB download, once/)).toBeChecked();
+  await tryIt.getByLabel(/^Compare with the untrained model.*3\.8 GB download, once/).check();
   // an empty box asks for words first
-  await tryIt.getByRole('button', { name: 'Compare live' }).click();
+  await tryIt.getByRole('button', { name: 'Compare', exact: true }).click();
   await expect(tryIt.getByRole('alert')).toHaveText('Type a part to print, or pick one below.');
   expect(files.asked).toEqual([]);
 
   await tryIt.getByRole('button', { name: 'Cable clip' }).click();
-  await expect(tryIt.getByLabel('Your request for both models')).toHaveValue('Cable clip');
-  await tryIt.getByRole('button', { name: 'Compare live' }).click();
+  await expect(tryIt.getByLabel('Your part')).toHaveValue('Cable clip');
+  await tryIt.getByRole('button', { name: 'Compare', exact: true }).click();
 
   await expect(tryIt.getByText('“Cable clip”')).toBeVisible();
   const before = tryIt.getByRole('region', { name: 'Before training' });
@@ -113,54 +115,64 @@ test('"Try it live" downloads the untrained model first and compares both on the
   await tryIt.getByRole('button', { name: 'Stop' }).click();
   await expect(before).toHaveAttribute('data-step', 'stopped');
   await expect(after).toHaveAttribute('data-step', 'stopped');
-  await expect(tryIt.getByRole('button', { name: 'Compare live' })).toBeVisible();
+  await expect(tryIt.getByRole('button', { name: 'Compare', exact: true })).toBeVisible();
   await files.release();
   expect(errors).toEqual([]);
 });
 
-test('"Only my fine-tuned model" opens the maker with the request and our model, which asks before it downloads', async ({ page }) => {
+test('the GKod model alone opens the maker with the request, which asks before it downloads', async ({ page }) => {
   const errors = await quiet(page);
   const files = await holdModelFiles(page);
   await page.goto('#/try');
-  const tryIt = page.getByRole('region', { name: 'Ask both models yourself' });
-  await tryIt.getByLabel('Your request for both models').fill('a block 30 x 20 x 10 mm');
-  await tryIt.getByLabel(/Only my fine-tuned model/).check();
-  await tryIt.getByRole('button', { name: 'Open the maker' }).click();
+  const tryIt = page.getByRole('region', { name: 'Try it yourself' });
+  await tryIt.getByLabel('Your part').fill('a block 30 x 20 x 10 mm');
+  await tryIt.getByRole('button', { name: 'Make it' }).click();
 
   await expect(page).toHaveURL(/#\/make$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to print?');
   await expect(page.getByLabel('Describe the part you want to print')).toHaveValue('a block 30 x 20 x 10 mm');
-  await expect(page.getByText('Engine: GKod model, fine-tuned, runs in this browser')).toBeVisible();
+  await expect(page.getByText('The GKod model runs in this browser.')).toBeVisible();
   const panel = page.getByRole('region', { name: 'Our model' });
   await expect(panel.getByRole('button', { name: /^Download our model/ })).toBeVisible();
   expect(files.asked).toEqual([]);
   expect(errors).toEqual([]);
 });
 
-test('the header, the maker band and old links all still lead where they should', async ({ page }) => {
+test('the header, the examples link and old links all still lead where they should', async ({ page }) => {
   const errors = await quiet(page);
   const files = await holdModelFiles(page);
   await page.goto('');
   const nav = page.getByRole('navigation', { name: 'Main' });
 
-  await nav.getByRole('link', { name: 'Results' }).click();
-  await expect(page).toHaveURL(/#\/results$/);
-  await expect(page.getByRole('heading', { name: 'Six requests, both models' })).toBeFocused();
-  await nav.getByRole('link', { name: 'How it’s built' }).click();
-  await expect(page.getByRole('heading', { name: 'From data to your browser' })).toBeFocused();
-  // the same link again, with no change of address, still goes there
+  // the header's link opens the closed section
+  await nav.getByRole('link', { name: 'How it works' }).click();
+  await expect(page).toHaveURL(/#\/built$/);
+  await expect(page.getByRole('heading', { name: 'How it works' })).toBeFocused();
+  await expect(page.getByText('8-bit copies of both models')).toBeVisible();
+  // the same link again, with no change of address, still goes there and opens it again
+  await page.getByRole('heading', { name: 'How it works' }).click();
+  await expect(page.getByText('8-bit copies of both models')).toBeHidden();
   await page.evaluate(() => window.scrollTo(0, 0));
-  await nav.getByRole('link', { name: 'How it’s built' }).click();
-  await expect(page.getByRole('heading', { name: 'From data to your browser' })).toBeInViewport();
+  await nav.getByRole('link', { name: 'How it works' }).click();
+  await expect(page.getByText('8-bit copies of both models')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'How it works' })).toBeInViewport();
+  // an old link to the results lands on the comparison
+  await page.goto('#/results');
+  await expect(page.getByRole('heading', { name: 'Before and after training' })).toBeFocused();
 
-  // the maker band opens an example, and "All examples" opens the maker at its list
-  const band = page.getByRole('region', { name: 'Just want to print something?' });
-  await band.getByRole('link', { name: '20 mm test cube' }).click();
+  // "open an example" opens the maker at its examples, and an example's way back does too
+  await page.getByRole('link', { name: 'open an example' }).click();
+  await expect(page).toHaveURL(/#\/make$/);
+  await expect(page.getByRole('heading', { name: 'Or open an example' })).toBeFocused();
+  await page.getByRole('link', { name: 'Test cube' }).click();
   await expect(page).toHaveURL(/#\/part\/test_cube$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Test cube' })).toBeVisible();
   await page.getByRole('link', { name: '← All examples' }).click();
   await expect(page).toHaveURL(/#\/make$/);
   await expect(page.getByRole('heading', { name: 'Or open an example' })).toBeFocused();
+  // the model's saved answers are one press away
+  await page.getByRole('button', { name: '13 parts the GKod model made' }).click();
+  await expect(page.getByRole('link', { name: /^Battery organizer/ })).toBeVisible();
 
   // "Make a part" is the current page on the maker, and moves focus to the prompt there
   await expect(nav.getByRole('link', { name: 'Make a part' })).toHaveAttribute('aria-current', 'page');
