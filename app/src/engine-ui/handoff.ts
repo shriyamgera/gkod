@@ -1,4 +1,4 @@
-// A request handed to the maker by another screen: the home page's "Only my fine-tuned model" sends the visitor's
+// A request handed to the maker by another screen: the home page's "Try it yourself" sends the visitor's
 // words there, with our model in this browser as the engine. The maker takes it once, when it opens.
 
 let pending: string | null = null;
