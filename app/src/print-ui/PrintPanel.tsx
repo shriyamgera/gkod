@@ -144,64 +144,72 @@ export function PrintPanel(props: PrintPanelProps) {
         </p>
       </div>
 
-      <fieldset className="print-field print-quality">
-        <legend>Quality</legend>
-        <div className="print-choices">
-          {QUALITY_CHOICES.map((item) => (
-            <label key={item.value} className="print-choice">
-              <input
-                type="radio"
-                name={`${id}quality`}
-                value={item.value}
-                checked={quality === item.value}
-                onChange={() => setQuality(item.value)}
-              />
-              <span>
-                {item.label}
-                <span className="print-help">{item.help}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
-      <div className="print-row">
-        <div className="print-label">
-          <label htmlFor={ids.infill}>Infill</label>
-          <span id={`${ids.infill}-help`} className="print-help">
-            More is stronger and slower
+      <details className="print-more">
+        <summary>
+          <span className="print-more-name">Settings</span>
+          <span className="print-help">
+            {quality === 'fine' ? 'Fine' : 'Normal'}, {infill}% infill, {supports ? 'with supports' : 'no supports'}
           </span>
-        </div>
-        <select
-          id={ids.infill}
-          className="print-select print-select-small"
-          aria-describedby={`${ids.infill}-help`}
-          value={infill}
-          onChange={(event) => setInfill(Number(event.target.value) as Infill)}
-        >
-          {INFILLS.map((value) => (
-            <option key={value} value={value}>
-              {value}%
-            </option>
-          ))}
-        </select>
-      </div>
+        </summary>
+        <fieldset className="print-field print-quality">
+          <legend>Quality</legend>
+          <div className="print-choices">
+            {QUALITY_CHOICES.map((item) => (
+              <label key={item.value} className="print-choice">
+                <input
+                  type="radio"
+                  name={`${id}quality`}
+                  value={item.value}
+                  checked={quality === item.value}
+                  onChange={() => setQuality(item.value)}
+                />
+                <span>
+                  {item.label}
+                  <span className="print-help">{item.help}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
 
-      <div className="print-check">
-        <input
-          id={ids.supports}
-          type="checkbox"
-          checked={supports}
-          aria-describedby={`${ids.supports}-help`}
-          onChange={(event) => onSupportsChange(event.target.checked)}
-        />
-        <div className="print-label">
-          <label htmlFor={ids.supports}>Print with supports</label>
-          <span id={`${ids.supports}-help`} className="print-help">
-            Holds up parts that would sag. You break them off after printing.
-          </span>
+        <div className="print-row">
+          <div className="print-label">
+            <label htmlFor={ids.infill}>Infill</label>
+            <span id={`${ids.infill}-help`} className="print-help">
+              More is stronger and slower
+            </span>
+          </div>
+          <select
+            id={ids.infill}
+            className="print-select print-select-small"
+            aria-describedby={`${ids.infill}-help`}
+            value={infill}
+            onChange={(event) => setInfill(Number(event.target.value) as Infill)}
+          >
+            {INFILLS.map((value) => (
+              <option key={value} value={value}>
+                {value}%
+              </option>
+            ))}
+          </select>
         </div>
-      </div>
+
+        <div className="print-check">
+          <input
+            id={ids.supports}
+            type="checkbox"
+            checked={supports}
+            aria-describedby={`${ids.supports}-help`}
+            onChange={(event) => onSupportsChange(event.target.checked)}
+          />
+          <div className="print-label">
+            <label htmlFor={ids.supports}>Print with supports</label>
+            <span id={`${ids.supports}-help`} className="print-help">
+              Holds up parts that would sag. You break them off after printing.
+            </span>
+          </div>
+        </div>
+      </details>
 
       {showButton && (
         <div className="print-go">

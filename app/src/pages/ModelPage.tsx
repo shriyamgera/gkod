@@ -240,10 +240,9 @@ function ModelScreen({ model }: { model: SavedModel }) {
               <pre className="code" tabIndex={0} aria-label={`OpenSCAD code for ${model.title}, version ${version.v}`}>
                 {withValues(version.code, values)}
               </pre>
+              {shown && <p className="mono muted code-time">Compiled on this device in {Math.max(1, Math.round(shown.ms))} ms</p>}
             </Disclosure>
           </div>
-
-          {shown && <p className="mono muted">Compiled on this device in {Math.max(1, Math.round(shown.ms))} ms</p>}
         </aside>
       </div>
     </div>

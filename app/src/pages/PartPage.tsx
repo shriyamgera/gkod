@@ -176,10 +176,9 @@ function PartScreen({ example }: { example: Example }) {
               <pre className="code" tabIndex={0} aria-label={`OpenSCAD code for ${example.name}`}>
                 {withValues(example.source, values)}
               </pre>
+              {shown && <p className="mono muted code-time">Compiled on this device in {Math.max(1, Math.round(shown.ms))} ms</p>}
             </Disclosure>
           </div>
-
-          {shown && <p className="mono muted">Compiled on this device in {Math.max(1, Math.round(shown.ms))} ms</p>}
         </aside>
       </div>
     </div>
@@ -194,11 +193,9 @@ function ModelNote({ byModel }: { byModel: NonNullable<Example['byModel']> }) {
         <span className="muted">Request: </span>“{byModel.request}”
       </p>
       <p className="muted">
-        Our fine-tuned model (Qwen2.5-Coder-1.5B with our own LoRA) wrote this code. This is its saved answer, compiled
-        here in your browser.{' '}
         {byModel.rightPart
-          ? 'It is exactly the part asked for: every stated size right and the same shape as the reference.'
-          : `This kind of part was never in its training. The answer prints, but it is not the part asked for (it overlaps the reference part by ${Math.round(byModel.overlap * 100)}%).`}
+          ? 'A saved answer. It is exactly the part asked for.'
+          : 'A saved answer. The model never trained on this kind of part: this prints, but it is not the part asked for.'}
       </p>
     </div>
   );

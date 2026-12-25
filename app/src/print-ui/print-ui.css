@@ -67,6 +67,43 @@
   font-size: 14px;
 }
 
+/* quality, infill and supports: closed, with the choices in one line */
+.print-more summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--tap);
+  list-style: none;
+  cursor: pointer;
+}
+
+.print-more summary::-webkit-details-marker {
+  display: none;
+}
+
+.print-more summary::after {
+  content: '+';
+  font-size: 20px;
+}
+
+.print-more[open] summary::after {
+  content: '−';
+}
+
+.print-more-name {
+  font-weight: 600;
+}
+
+.print-more summary .print-help {
+  flex: 1;
+  text-align: right;
+}
+
+.print-more > :not(summary) {
+  margin-top: 14px;
+}
+
 /* Quality: two radio buttons that read as one choice */
 .print-choices {
   display: grid;

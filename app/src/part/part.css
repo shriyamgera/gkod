@@ -194,8 +194,10 @@
   color: var(--muted);
 }
 
-.sizes-reset {
-  align-self: flex-start;
+.sizes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 4px;
 }
 
