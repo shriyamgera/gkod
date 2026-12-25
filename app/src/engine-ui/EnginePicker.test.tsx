@@ -37,8 +37,7 @@ describe('EnginePicker', () => {
   it('shows our model in this browser as a single line when it is the only engine', () => {
     const html = render();
     expect(radios(html)).toHaveLength(0);
-    expect(text(html)).toContain('Engine: GKod model, fine-tuned, runs in this browser');
-    expect(text(html)).toContain('Downloads once');
+    expect(text(html)).toContain('The GKod model runs in this browser. It downloads once, about 1.9 GB.');
     expect(text(html)).not.toMatch(/Gemini|key/i);
   });
 
@@ -50,7 +49,7 @@ describe('EnginePicker', () => {
   it('offers to remove a downloaded model', () => {
     seen.browser = { status: 'cached' };
     const html = render();
-    expect(text(html)).toContain('Downloaded.');
+    expect(text(html)).toContain('The GKod model is downloaded.');
     expect(html).toMatch(/<button[^>]*>Remove it \(/);
   });
 

@@ -15,7 +15,7 @@ type Props = {
   textareaRef?: Ref<HTMLTextAreaElement>;
   buttonRef?: Ref<HTMLButtonElement>;
   describedBy?: string;
-  // for another kind of thing to make (a figurine): its own words and its own picture button
+  // for another kind of thing to make (a figurine): its own words and its own picture button; null for no picture
   label?: string;
   placeholder?: string;
   keysHint?: string;
@@ -36,7 +36,7 @@ export function PromptBox({
   buttonRef,
   describedBy,
   label = 'Describe the part you want to print',
-  placeholder = 'e.g. a phone stand for a 9 mm thick phone, tilted back a little, with a slot for the cable',
+  placeholder = 'e.g. a phone stand for a 9 mm thick phone',
   keysHint = 'Enter makes the part. Shift and Enter adds a new line.',
   photo,
 }: Props) {
@@ -67,7 +67,7 @@ export function PromptBox({
         {keysHint}
       </p>
       <div className="prompt-bar">
-        {photo ?? <PhotoButton image={image ?? null} onChange={onImage ?? (() => undefined)} onReading={onReading} />}
+        {photo === undefined ? <PhotoButton image={image ?? null} onChange={onImage ?? (() => undefined)} onReading={onReading} /> : photo}
         <button
           ref={buttonRef}
           type="button"

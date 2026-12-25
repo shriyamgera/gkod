@@ -68,15 +68,6 @@
   font-size: 13px;
 }
 
-.tag-new {
-  margin-left: auto;
-  align-self: flex-start;
-  padding: 1px 6px;
-  background: var(--accent-fill);
-  font-size: 12px;
-  font-weight: 700;
-}
-
 @media (max-width: 600px) {
   .mode {
     grid-template-columns: 1fr;

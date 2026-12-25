@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  bridgeStatus,
   currentEngine,
   type EngineId,
   type EngineProblem,
@@ -11,14 +12,16 @@ import {
   type ImageInput,
   makePart,
   needsCredential,
+  useEngineChoice,
 } from '../engine';
 import { CredentialPanel } from '../engine-ui/CredentialPanel';
 import { EnginePicker } from '../engine-ui/EnginePicker';
 import { PromptBox } from '../engine-ui/PromptBox';
-import { chips, CLAUDE_SLOW_NOTE, otherModel, requestText, titleFromRequest } from '../engine-ui/rules';
-import { countSizes, examples, modelExamples } from '../examples';
+import { CLAUDE_SLOW_NOTE, otherModel, requestText, titleFromRequest } from '../engine-ui/rules';
+import { examples, modelExamples } from '../examples';
 import { FigurineStart } from '../figurine/FigurineStart';
 import { makeMode, type MakeMode, useMakeMode } from '../figurine/store';
+import { Disclosure } from '../part/Disclosure';
 import { compiledModels } from '../models/compiled';
 import { modelStore } from '../models/store';
 import { shownOf } from '../part/liveCompile';
@@ -50,6 +53,8 @@ export function MakePage() {
   const running = useRef<AbortController | null>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const makeButton = useRef<HTMLButtonElement>(null);
+  // only Claude Code on the owner's Mac reads pictures; the GKod model reads words
+  const photos = useEngineChoice() === 'claude-code';
 
   useEffect(() => {
     showExamplesIfAsked();
@@ -76,7 +81,7 @@ export function MakePage() {
     }
     const job = currentJob();
     if (!job) {
-      setNote('Type what you want to print, or add a photo.');
+      setNote(photos ? 'Type what you want to print, or add a photo.' : 'Type what you want to print.');
       textarea.current?.focus();
     }
     return job;
@@ -181,15 +186,6 @@ export function MakePage() {
     if (job) void run(job, modelId);
   }
 
-  function fillChip(chip: string) {
-    setPrompt(chip);
-    setNote('');
-    const box = textarea.current;
-    if (!box) return;
-    box.focus();
-    requestAnimationFrame(() => box.setSelectionRange(chip.length, chip.length));
-  }
-
   const busy = stage !== null;
   // A limit is per model, so another may still work. Busy is only reported once every model was tried.
   const other = failure?.problem === 'rate-limit' ? otherModel(ENGINES[failure.engine].models, failure.model) : undefined;
@@ -212,7 +208,7 @@ export function MakePage() {
       <h1 className="display" tabIndex={-1}>
         What do you want to print?
       </h1>
-      <ModeChoice mode={mode} busy={busy} />
+      {bridgeStatus.mayOffer() && <ModeChoice mode={mode} busy={busy} />}
 
       <div className="start-make">
         <EnginePicker busy={busy} />
@@ -226,6 +222,7 @@ export function MakePage() {
           onSubmit={make}
           textareaRef={textarea}
           buttonRef={makeButton}
+          photo={photos || image ? undefined : null}
         />
 
         {keyAsk && <CredentialPanel engine={keyAsk.engine} message={keyAsk.message} onSet={keySet} onCancel={cancelKey} />}
@@ -273,81 +270,34 @@ export function MakePage() {
         )}
       </div>
 
-      <div className="chips" role="group" aria-labelledby="chips-label">
-        <span className="muted" id="chips-label">
-          Or try
-        </span>
-        {chips.map((chip) => (
-          <button key={chip} type="button" className="chip" onClick={() => fillChip(chip)}>
-            {chip}
-          </button>
-        ))}
-      </div>
-
       <section className="start-examples" aria-labelledby="examples">
         <h2 id="examples" tabIndex={-1}>
           Or open an example
         </h2>
-        <ul className="example-list">
+        <ul className="example-grid">
           {examples.map((example) => (
             <li key={example.id}>
-              <a href={links.part(example.id)}>
-                <span className="example-name">{example.name}</span>
-                <span className="example-meta mono">
-                  {countSizes(example.source)} sizes
-                  <svg width="20" height="14" viewBox="0 0 20 14" aria-hidden="true">
-                    <path d="M0 7h18M12 1l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.2" />
-                  </svg>
-                </span>
-              </a>
+              <a href={links.part(example.id)}>{example.name}</a>
             </li>
           ))}
         </ul>
+        <Disclosure title={`${modelExamples.length} parts the GKod model made`}>
+          <p className="start-examples-note muted">
+            Saved answers to requests it never saw in training. “New kind” means it never trained on that kind of part: it
+            prints, but is not the part asked for.
+          </p>
+          <ul className="example-list">
+            {modelExamples.map((example) => (
+              <li key={example.id}>
+                <a href={links.part(example.id)}>
+                  <span className="example-name">{example.name}</span>
+                  <span className="example-meta mono">{example.byModel?.rightPart ? 'exact' : 'new kind'}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Disclosure>
       </section>
-
-      <section className="start-examples" aria-labelledby="model-examples">
-        <h2 id="model-examples" tabIndex={-1}>
-          Made by our own model <span className="muted">(saved answers)</span>
-        </h2>
-        <p className="start-examples-note muted">
-          GKod's fine-tuned model, a 1.5B code model we trained on parts our own generator made, wrote these from the
-          requests shown, none of which it saw in training. On 400 test requests, scored once at the end, it gets 27.3%
-          exactly right (the untrained model: 13%) and 86.8% ready to print.
-        </p>
-        <ul className="example-list">
-          {modelExamples.map((example) => (
-            <li key={example.id}>
-              <a href={links.part(example.id)}>
-                <span className="example-name">{example.name}</span>
-                <span className="example-meta mono">
-                  {example.byModel?.rightPart ? 'exact' : 'new kind'}
-                  <svg width="20" height="14" viewBox="0 0 20 14" aria-hidden="true">
-                    <path d="M0 7h18M12 1l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.2" />
-                  </svg>
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <ol className="steps" aria-label="How it works">
-        <li>
-          <span className="mono muted">1</span>
-          <strong>Describe it</strong>
-          <span className="step-text">In words, or with a photo or a sketch.</span>
-        </li>
-        <li>
-          <span className="mono muted">2</span>
-          <strong>Change it live</strong>
-          <span className="step-text">Type “make it wider”, or move a size slider.</span>
-        </li>
-        <li>
-          <span className="mono muted">3</span>
-          <strong>Download and print</strong>
-          <span className="step-text">The part is built on your device and saved as an STL file for your slicer.</span>
-        </li>
-      </ol>
     </div>
   );
 }
@@ -377,7 +327,6 @@ function ModeChoice({ mode, busy }: { mode: MakeMode; busy: boolean }) {
           <strong>A figurine</strong>
           <span className="mode-help">Characters, animals, toys</span>
         </span>
-        <span className="tag-new">New</span>
       </label>
     </fieldset>
   );

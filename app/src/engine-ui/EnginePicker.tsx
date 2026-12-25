@@ -23,9 +23,8 @@ import {
 import { bridgeProblem } from './rules';
 import './engine-ui.css';
 
-// What the line says when there is only one engine to use.
-const ONLY_ENGINE: Record<EngineId, string> = {
-  browser: 'GKod model, fine-tuned, runs in this browser',
+// What the line says when there is only one engine to use. Our model in this browser has its own line (BrowserLine).
+const ONLY_ENGINE: Record<Exclude<EngineId, 'browser'>, string> = {
   gkod: 'GKod model, fine-tuned, on this Mac',
   'claude-code': 'Claude Code, on this Mac',
 };
@@ -77,9 +76,11 @@ export function EnginePicker({ busy = false }: { busy?: boolean }) {
           </div>
         </fieldset>
       ) : (
-        <p className="engine-pick-one">
-          <span className="engine-pick-name">Engine:</span> {ONLY_ENGINE[engine]}
-        </p>
+        engine !== 'browser' && (
+          <p className="engine-pick-one">
+            <span className="engine-pick-name">Engine:</span> {ONLY_ENGINE[engine]}
+          </p>
+        )
       )}
       <div id={`${id}-status`} className="engine-pick-status">
         {engine === 'browser' ? (
@@ -102,8 +103,7 @@ function BrowserLine({ state }: { state: BrowserModelState }) {
   if (state.status === 'off' || state.status === 'unsupported') {
     return (
       <p role="status" className="key-message engine-pick-line">
-        Our model needs WebGPU (recent Chrome, Edge or Safari), which this browser does not have. The examples below
-        work in any browser.
+        Our model needs WebGPU, in a recent Chrome, Edge or Safari. The examples below work in any browser.
       </p>
     );
   }
@@ -112,15 +112,15 @@ function BrowserLine({ state }: { state: BrowserModelState }) {
     state.status === 'checking'
       ? 'Looking for our model in this browser…'
       : state.status === 'absent'
-        ? `Words only. Downloads once (about ${size}) when you make your first part; nothing you type leaves this computer.`
+        ? `The GKod model runs in this browser. It downloads once, about ${size}.`
         : state.status === 'downloading'
           ? `Downloading our model: ${sizeText(state.loaded)} of ${state.total ? sizeText(state.total) : size}.`
           : state.status === 'starting'
             ? 'Starting our model on this computer’s graphics chip…'
             : state.status === 'ready'
-              ? `Ready on this computer (${state.gpu}). Words only, works offline.`
+              ? 'The GKod model is ready in this browser.'
               : state.status === 'cached'
-                ? 'Downloaded. Words only; it starts on this computer’s graphics chip when you make a part.'
+                ? 'The GKod model is downloaded.'
                 : `The download or start failed: ${state.message}`;
   return (
     <div className="engine-pick-line-row">

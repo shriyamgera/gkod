@@ -10,8 +10,6 @@ type Props = {
   autoFocus?: boolean;
 };
 
-const README = 'https://github.com/shriyamgera/gkod/blob/main/ml/README.md#our-model-in-the-browser';
-
 // Our model in this browser: download it once, watch it arrive, then it is ready; or take it out again.
 export function BrowserModelPanel({ title = 'Download our model once', titleAs: Title = 'h3', onReady, onCancel, autoFocus = false }: Props) {
   const state = useBrowserModel(browserModelStatus);
@@ -108,8 +106,8 @@ export function BrowserModelPanel({ title = 'Download our model once', titleAs: 
         </p>
       )}
       <p>
-        About {size}. Your browser keeps it, so the next visit starts at once. A part takes about 15 s on a recent laptop.
-        Nothing you type leaves this computer.
+        Your browser keeps it for next time. A part then takes about 15 s on a recent laptop, and nothing you type leaves
+        this computer.
       </p>
       <div className="key-actions">
         <button ref={main} type="button" className="eu-main" aria-disabled={state.status === 'checking' ? true : undefined} onClick={state.status === 'checking' ? undefined : download}>
@@ -121,15 +119,6 @@ export function BrowserModelPanel({ title = 'Download our model once', titleAs: 
           </button>
         )}
       </div>
-      <p className="muted browser-note">
-        An 8-bit copy of the model we tested, made for the browser. On 50 practice requests it made the same 9 exact parts
-        and 50 ready to print, as the tested model did; details in the{' '}
-        <a href={README} target="_blank" rel="noreferrer">
-          model notes
-          <span className="visually-hidden"> (opens in a new tab)</span>
-        </a>
-        .
-      </p>
     </div>
   );
 }

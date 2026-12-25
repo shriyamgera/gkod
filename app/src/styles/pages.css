@@ -3,14 +3,14 @@
 .start {
   max-width: 880px;
   margin: 0 auto;
-  padding: 72px 24px 16px;
+  padding: 48px 24px 16px;
   display: flex;
   flex-direction: column;
   gap: 26px;
 }
 
 .start h1 {
-  font-size: clamp(52px, 7.5vw, 96px);
+  font-size: clamp(40px, 6vw, 68px);
 }
 
 .start-make {
@@ -161,6 +161,41 @@
   }
 }
 
+/* the built-in examples: a tile each */
+.example-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.example-grid a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.example-grid a:hover {
+  background: var(--white);
+  color: var(--ink);
+}
+
+@media (max-width: 600px) {
+  .example-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.start-examples .example-list {
+  margin-top: 12px;
+}
+
 .example-list {
   list-style: none;
   padding: 0;
@@ -178,8 +213,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 4px 16px;
-  min-height: 64px;
-  padding: 10px 20px;
+  min-height: 48px;
+  padding: 6px 16px;
   text-decoration: none;
 }
 
@@ -193,7 +228,7 @@
 }
 
 .example-name {
-  font-size: 24px;
+  font-size: 17px;
   font-weight: 600;
 }
 
@@ -202,10 +237,6 @@
   align-items: center;
   gap: 14px;
   color: var(--muted);
-}
-
-.example-meta svg {
-  color: var(--ink);
 }
 
 .steps {
@@ -337,6 +368,10 @@
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.6;
+}
+
+.code-time {
+  margin-top: 8px;
 }
 
 /* Text pages */

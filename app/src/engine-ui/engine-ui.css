@@ -93,6 +93,11 @@
   }
 }
 
+/* at the right end, with or without the picture button beside it */
+.make-button {
+  margin-left: auto;
+}
+
 /* Photo or sketch */
 
 .photo {
