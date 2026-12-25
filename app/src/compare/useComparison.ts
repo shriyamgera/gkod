@@ -5,7 +5,7 @@ import { getPrinter } from '../slicer/printerChoice';
 import { build, runComparison, type Side, SIDES, type Step } from './run';
 import type { SavedComparison } from './saved';
 
-// The state of one before and after comparison, shared by the home page's "Try it live" and the #/compare screen:
+// The state of one before and after comparison, shared by the home page's "Try it yourself" and the #/compare screen:
 // the two browser models, run one after the other on the same request, or two saved answers compiled here.
 
 export const COMPARE_MODELS = { base: baseModelStatus, trained: browserModelStatus };

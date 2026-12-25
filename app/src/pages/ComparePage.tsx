@@ -7,7 +7,7 @@ import { baseModelStatus, type BrowserModelState, browserModelStatus, sizeText, 
 
 // Before vs after training: one request to the untrained model and to ours, both in this browser, side by side.
 // Where they cannot run here, saved answers from our test run stand in, compiled and checked here all the same.
-// The home page's "Try it live" runs the same comparison; this screen keeps the saved answers for any browser.
+// The home page's "Try it yourself" runs the same comparison; this screen keeps the saved answers for any browser.
 
 const TRAINING_README = 'https://github.com/shriyamgera/gkod#the-fine-tuned-model';
 
@@ -76,11 +76,7 @@ export function ComparePage() {
         <h1 className="display" tabIndex={-1}>
           Before vs after training
         </h1>
-        <p>
-          One request goes to two models: Qwen2.5-Coder-1.5B-Instruct as it comes, and the same model after my fine-tuning.
-          {live ? ' Both run here in your browser. ' : ' '}
-          Each answer is compiled and put through the print checks on this device, so you can see what the training changed.
-        </p>
+        <p>One request, two models: Qwen2.5-Coder-1.5B-Instruct as it comes, and the same model after my fine-tuning.</p>
       </div>
 
       {live ? (
@@ -150,22 +146,11 @@ export function ComparePage() {
 
       <div className="compare-numbers">
         <p>
-          On 400 test requests, scored once: exact part 13.0% → 27.3%, ready to print 31.8% → 86.8%.{' '}
+          On 400 test requests, scored once: exactly the right part 13% → 27.3%, ready to print 31.8% → 86.8%.{' '}
           <a href={TRAINING_README} target="_blank" rel="noreferrer">
             How I trained it →<span className="visually-hidden"> (opens in a new tab)</span>
           </a>
         </p>
-        <p className="muted">
-          These same browser copies, on 20 practice requests in Chrome: the untrained model’s code compiled for 12, passed
-          the print checks for 3, had the sizes asked for in none and was the exact part in none. After training: 20
-          compiled, 20 passed, 20 had the sizes asked for, and 2 were the exact part.
-        </p>
-        {canRun && (
-          <p className="muted">
-            Runs on your computer. The first time downloads about {sizeText(MODEL_BYTES.base + MODEL_BYTES.trained)}, then it starts
-            in seconds.
-          </p>
-        )}
       </div>
     </div>
   );
@@ -186,8 +171,7 @@ function SavedPicker({ reason, savedId, onPick, onLive }: PickerProps) {
     <div className="compare-saved">
       <p className="compare-saved-tag mono">Saved answers from our test run</p>
       <p>
-        {reason} Both answers to each request were written in Chrome on WebGPU by the same browser copies of the two
-        models. Your browser compiles and checks them now. Pick a request:
+        {reason} Your browser compiles and checks them now.
       </p>
       <div className="chips" role="group" aria-label="Saved requests">
         {savedComparisons.map((row) => (

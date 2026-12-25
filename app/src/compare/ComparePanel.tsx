@@ -19,11 +19,11 @@ import { answerMeta, progressText, type Verdict, verdictOf } from './verdict';
 import './compare.css';
 
 // One side of a before and after comparison (the 3D view, how far it got, the verdict, the checks and the code), and
-// the note on what a live comparison downloads. Used by the home page's "Try it live" and by the #/compare screen.
+// the note on what a live comparison downloads. Used by the home page's "Try it yourself" and by the #/compare screen.
 
 const SIDE_TEXT: Record<Side, { title: string; about: string; model: string; label: string }> = {
   base: { title: 'Before training', about: 'Qwen2.5-Coder-1.5B-Instruct, as is', model: BASE_MODEL.id, label: 'From the untrained model' },
-  trained: { title: 'After training (GKod)', about: 'The same model with my fine-tuning (run 1)', model: BROWSER_MODEL.id, label: 'First version' },
+  trained: { title: 'After training (GKod)', about: 'The same model with my fine-tuning', model: BROWSER_MODEL.id, label: 'First version' },
 };
 
 const SIDES: Side[] = ['base', 'trained'];
@@ -206,8 +206,7 @@ export function DownloadNote({ states, running, onSaved, savedLabel = 'See saved
     <div className="compare-download">
       <p>{downloadLine(states)}</p>
       <p className="muted">
-        They run one after the other, never both at once, so a laptop’s memory is enough. Nothing you type leaves this
-        computer.
+        Nothing you type leaves this computer.
       </p>
       <div className="compare-download-actions">
         {onSaved && (
