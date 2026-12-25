@@ -69,23 +69,9 @@
   text-underline-offset: 6px;
 }
 
-.site-nav a.site-nav-cta {
-  gap: 6px;
-  margin-left: 8px;
-  padding: 0 14px;
-  border: var(--rule);
-  font-weight: 600;
-}
-
-.site-nav a.site-nav-cta[aria-current] {
-  text-decoration: none;
-  background: var(--ink);
-  color: var(--surface);
-}
-
-/* on a phone the home page's sections are a scroll away, so the header keeps only the way into the maker */
+/* on a phone there is room for two links; the code is linked under "How it works" too */
 @media (max-width: 600px) {
-  .site-nav a.site-nav-section {
+  .site-nav a.site-nav-wide {
     display: none;
   }
 }

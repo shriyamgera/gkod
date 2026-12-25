@@ -14,13 +14,11 @@ export const LOCKED_TEST = {
 export const BROWSER_COPIES = {
   requests: 20,
   rows: [
-    { label: 'Code compiles', before: 12, after: 20 },
-    { label: 'Passes the print checks', before: 3, after: 20 },
-    { label: 'Has the sizes asked for', before: 0, after: 20 },
+    { label: 'compiled', before: 12, after: 20 },
+    { label: 'passed the print checks', before: 3, after: 20 },
+    { label: 'had the sizes asked for', before: 0, after: 20 },
+    { label: 'exactly the right part', before: 0, after: 2 },
   ],
 } as const;
 
-/** The dial knob request, run live on the before and after screen in Chrome: how long each model took to write its answer. */
-export const LIVE_KNOB = { id: 's106-000057', baseSeconds: 14, trainedSeconds: 17 } as const;
-
-export const percent = (value: number) => `${value.toFixed(1)}%`;
+export const percent = (value: number) => `${value}%`;

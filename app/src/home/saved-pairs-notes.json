@@ -1,15 +1,15 @@
 {
- "s106-000057": {
-  "chip": "Dial knob",
-  "baseAlt": null,
-  "trainedAlt": "The fine-tuned model's dial knob: a round knob with grip notches around its side and a shaft hole in the top, on a 10 mm grid",
-  "baseWrong": null
- },
  "s106-001922": {
   "chip": "Wall shelf",
   "baseAlt": "The untrained model's wall shelf: a closed box held above the bed and four loose pegs, its underside marked in orange where it would sag",
   "trainedAlt": "The fine-tuned model's wall shelf: a flat shelf with a back plate, two holes in the back and gussets underneath",
   "baseWrong": "A floating box and loose pegs, not a shelf"
+ },
+ "s106-000057": {
+  "chip": "Dial knob",
+  "baseAlt": null,
+  "trainedAlt": "The fine-tuned model's dial knob: a round knob with grip notches around its side and a shaft hole in the top, on a 10 mm grid",
+  "baseWrong": null
  },
  "s106-002058": {
   "chip": "Cable tray",

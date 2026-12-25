@@ -15,11 +15,11 @@ export type Route =
   | { page: 'compare' }
   | { page: 'notFound' };
 
-// GitHub Pages has no rewrites, so the route lives in the hash: "#/" (the home page: the training's results, both
-// models live, how it is built), "#/results", "#/try" and "#/built" (the home page, at that section), "#/make" (the
-// maker: a prompt, the engine and the examples), "#/part/<id>", "#/model/<id>", "#/notices", "#/compare" (the
-// untrained model and ours on one request, side by side, or their saved answers), and for figurines "#/figurine" (the
-// picture and its settings) and "#/figurine/<job id>" (making it, then the result).
+// GitHub Pages has no rewrites, so the route lives in the hash: "#/" (the home page: one request before and after
+// training, a box to try the model, how it works), "#/results", "#/try" and "#/built" (the home page, at that section),
+// "#/make" (the maker: a prompt, the engine and the examples), "#/part/<id>", "#/model/<id>", "#/notices", "#/compare"
+// (the untrained model and ours on one request, side by side, or their saved answers), and for figurines "#/figurine"
+// (the picture and its settings) and "#/figurine/<job id>" (making it, then the result).
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, '').replace(/\/+$/, '');
   if (path === '') return { page: 'home', section: null };

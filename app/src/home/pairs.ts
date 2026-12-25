@@ -1,4 +1,3 @@
-import { savedComparisons } from '../compare/saved';
 import notesFile from './saved-pairs-notes.json';
 import measuredFile from './saved-pairs.json';
 
@@ -29,7 +28,7 @@ export type Side = {
   wrong: string | null;
 };
 
-export type Pair = { id: string; request: string; chip: string; code: string | null; base: Side; trained: Side };
+export type Pair = { id: string; request: string; chip: string; base: Side; trained: Side };
 
 const pictures = import.meta.glob<string>('./pictures/*.png', { eager: true, query: '?url', import: 'default' });
 const notes = notesFile as Record<string, Note>;
@@ -41,7 +40,7 @@ function side(measured: Measured, alt: string | null, wrong: string | null): Sid
 
 const measured = measuredFile.pairs as { id: string; request: string; base: Measured; trained: Measured }[];
 
-// in the order of the notes file: the dial knob (run live too) first
+// in the order of the notes file: the wall shelf first, as both of its answers have a picture
 export const pairs: Pair[] = Object.entries(notes).map(([id, note]) => {
   const row = measured.find((m) => m.id === id);
   if (!row) throw new Error(`${id} is not in saved-pairs.json; run node scripts/saved-pairs.mjs`);
@@ -49,8 +48,6 @@ export const pairs: Pair[] = Object.entries(notes).map(([id, note]) => {
     id: row.id,
     request: row.request,
     chip: note.chip,
-    // the untrained answer's code, read out as the site reads it, for the excerpt beside a compile error
-    code: savedComparisons.find((saved) => saved.id === row.id)?.answers.base.code ?? null,
     base: side(row.base, note.baseAlt, note.baseWrong),
     trained: side(row.trained, note.trainedAlt, null),
   };
@@ -59,50 +56,26 @@ export const pairs: Pair[] = Object.entries(notes).map(([id, note]) => {
 export const sizeText = (size: number[]) => `${size.join(' × ')} mm`;
 
 const FAILED: Record<CheckId, string> = {
-  closed: 'has holes in its surface',
-  'fits-bed': 'too big for the bed',
-  'flat-base': 'doesn’t sit flat',
-  overhang: 'would sag',
+  closed: 'It has holes in its surface',
+  'fits-bed': 'It is too big for the bed',
+  'flat-base': 'It does not sit flat',
+  overhang: 'It would sag',
 };
 
-export type Status = { tone: 'ok' | 'no' | 'warn'; title: string; detail: string };
+export type Status = { ok: boolean; title: string; detail: string };
 
-/** What one side's answer came to, in a few words: for the small cards and the big pair. */
-export function statusOf(side: Side): Status {
-  const m = side.measured;
-  const size = m.size ? sizeText(m.size) : '';
+/** What one side's answer came to, in a few words. */
+export function statusOf({ measured: m, wrong }: Side): Status {
   switch (m.status) {
     case 'no-code':
-      return { tone: 'no', title: 'No code', detail: m.error ?? '' };
+      return { ok: false, title: 'No code', detail: '' };
     case 'no-part':
       return m.line !== null
-        ? { tone: 'no', title: 'Didn’t compile', detail: m.error ?? '' }
-        : { tone: 'no', title: 'No part', detail: m.error ?? '' };
-    case 'fails-checks': {
-      const checks = m.checks!;
-      return {
-        tone: 'no',
-        title: `${checks.passed} of ${checks.total} checks`,
-        detail: `${size}; ${checks.failed.map((f) => FAILED[f.id]).join(', ')}`,
-      };
-    }
+        ? { ok: false, title: 'Didn’t compile', detail: 'The code has an error' }
+        : { ok: false, title: 'No part', detail: 'The code makes no solid shape' };
+    case 'fails-checks':
+      return { ok: false, title: 'Not ready to print', detail: wrong ?? FAILED[m.checks!.failed[0]!.id] };
     case 'ready':
-      return side.wrong ? { tone: 'warn', title: 'Prints, wrong part', detail: `${side.wrong}; ${size}` } : { tone: 'ok', title: 'Ready to print', detail: size };
+      return wrong ? { ok: false, title: 'Wrong part', detail: wrong } : { ok: true, title: 'Ready to print', detail: m.size ? sizeText(m.size) : '' };
   }
-}
-
-/** The lines of code around a compile error (or the start of the code when no line is named), numbered. */
-export function codeExcerpt(code: string, line: number | null, count = 10): { n: number; text: string; bad: boolean }[] {
-  const lines = code.split('\n');
-  const first = line === null ? 0 : Math.max(0, Math.min(line - 5, lines.length - count));
-  return lines.slice(first, first + count).map((text, i) => ({ n: first + i + 1, text, bad: first + i + 1 === line }));
-}
-
-/** "three answers gave no part at all": counts of the untrained answers, for the Results summary. */
-export function beforeCounts(list: Pair[] = pairs) {
-  const noPart = list.filter((p) => p.base.measured.status === 'no-part' || p.base.measured.status === 'no-code').length;
-  // a part that fails the checks, or one that passes them but is not what was asked for
-  const wrong = list.filter((p) => p.base.measured.status === 'fails-checks' || (p.base.measured.status === 'ready' && p.base.wrong !== null)).length;
-  const afterReady = list.filter((p) => p.trained.measured.status === 'ready').length;
-  return { noPart, wrong, afterReady, total: list.length };
 }

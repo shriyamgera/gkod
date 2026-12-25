@@ -4,12 +4,6 @@ import { links, type Route, type Section } from '../router';
 
 export const GITHUB = 'https://github.com/shriyamgera/gkod';
 
-const SECTION_LINKS: { section: Section; label: string }[] = [
-  { section: 'results', label: 'Results' },
-  { section: 'try', label: 'Try it live' },
-  { section: 'built', label: 'How it’s built' },
-];
-
 const making = (route: Route) => route.page === 'make' || route.page === 'figurine' || route.page === 'figurineJob';
 
 export function Header({ route }: { route: Route }) {
@@ -27,22 +21,18 @@ export function Header({ route }: { route: Route }) {
         GKOD
       </a>
       <nav className="site-nav" aria-label="Main">
-        {SECTION_LINKS.map(({ section, label }) => (
-          <a
-            key={section}
-            className="site-nav-section"
-            href={links.section(section)}
-            onClick={(event) => sameSection(event, section)}
-            aria-current={route.page === 'home' && route.section === section ? 'location' : undefined}
-          >
-            {label}
-          </a>
-        ))}
-        <a className="site-nav-section" href={GITHUB}>
+        <a
+          href={links.section('built')}
+          onClick={(event) => sameSection(event, 'built')}
+          aria-current={route.page === 'home' && route.section === 'built' ? 'location' : undefined}
+        >
+          How it works
+        </a>
+        <a className="site-nav-wide" href={GITHUB}>
           GitHub
         </a>
-        <a className="site-nav-cta" href={links.make} onClick={onMake} aria-current={making(route) ? 'page' : undefined}>
-          Make a part <span aria-hidden="true">→</span>
+        <a href={links.make} onClick={onMake} aria-current={making(route) ? 'page' : undefined}>
+          Make a part
         </a>
       </nav>
     </header>
@@ -56,10 +46,12 @@ export function sameSection(event: MouseEvent, section: Section) {
   showSection(section);
 }
 
-/** Scrolls a home page section into view and moves focus to its heading. */
+/** Scrolls a home page section into view, opened if it was closed, and moves focus to its heading. */
 export function showSection(section: Section) {
   const heading = document.getElementById(`${section}-heading`);
   if (!heading) return;
+  const closed = heading.closest('details');
+  if (closed) closed.open = true;
   heading.scrollIntoView({ block: 'start' });
   heading.focus({ preventScroll: true });
 }
