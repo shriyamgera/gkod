@@ -33,7 +33,7 @@ test('the home page leads with one request before and after training, and the tw
   const files = await holdModelFiles(page);
   await page.goto('');
 
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('I trained a small model to design printable 3D parts');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Trained a small model to design printable 3D parts');
   await expect(page).toHaveTitle(/^GKod/);
 
   // it opens on the wall shelf, both answers with their picture
@@ -181,7 +181,7 @@ test('the header, the examples link and old links all still lead where they shou
 
   // the wordmark goes home; notices stay in the footer; the old before and after address still works
   await page.getByRole('link', { name: 'GKod, home' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('I trained a small model to design printable 3D parts');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Trained a small model to design printable 3D parts');
   await page.getByRole('contentinfo').getByRole('link', { name: 'Third-party notices' }).click();
   await expect(page).toHaveURL(/#\/notices$/);
   await page.goto('#/compare');

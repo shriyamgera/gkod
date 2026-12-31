@@ -148,7 +148,7 @@ export function ComparePage() {
         <p>
           On 400 test requests, scored once: exactly the right part 13% → 27.3%, ready to print 31.8% → 86.8%.{' '}
           <a href={TRAINING_README} target="_blank" rel="noreferrer">
-            How I trained it →<span className="visually-hidden"> (opens in a new tab)</span>
+            How it was trained →<span className="visually-hidden"> (opens in a new tab)</span>
           </a>
         </p>
       </div>

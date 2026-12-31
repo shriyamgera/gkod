@@ -23,7 +23,7 @@ export function HomePage({ section }: { section: Section | null }) {
     <div className="home">
       <div className="home-hero home-wrap">
         <h1 className="display" tabIndex={-1}>
-          I trained a small model to design <em>printable</em> 3D parts
+          Trained a small model to design <em>printable</em> 3D parts
         </h1>
         <p className="home-lede">Type a part and it writes the 3D model. Here is one request, before and after training.</p>
         <Comparison />
